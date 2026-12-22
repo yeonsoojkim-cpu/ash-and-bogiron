@@ -3,6 +3,8 @@
 
   var NS = (root.AshBogiron = root.AshBogiron || {});
   var RNG = NS.RNG || (typeof require === 'function' ? require('./rng.js') : null);
+  var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
+  var Input = NS.Input || (typeof require === 'function' ? require('./input.js') : null);
   var Content = NS.Content || (typeof require === 'function' ? require('./content.js') : null);
   var MapGen = NS.MapGen || (typeof require === 'function' ? require('./mapgen.js') : null);
   var Engine = NS.Engine || (typeof require === 'function' ? require('./engine.js') : null);
@@ -526,6 +528,397 @@
               ')'
           );
         }
+      }
+    },
+    {
+      name: 'i18n parity: English and Korean have identical keys, identical placeholders, and no empty values',
+      run: function () {
+        var enDict = I18n.STRINGS.en;
+        var koDict = I18n.STRINGS.ko;
+        var enKeys = Object.keys(enDict).sort();
+        var koKeys = Object.keys(koDict).sort();
+
+        assertEqual(
+          JSON.stringify(enKeys),
+          JSON.stringify(koKeys),
+          'EN and KO key sets must match exactly'
+        );
+
+        for (var i = 0; i < enKeys.length; i++) {
+          var key = enKeys[i];
+          var enVal = enDict[key];
+          var koVal = koDict[key];
+          assert(
+            typeof enVal === 'string' && enVal.trim().length > 0,
+            'EN key "' + key + '" must be a non-empty string'
+          );
+          assert(
+            typeof koVal === 'string' && koVal.trim().length > 0,
+            'KO key "' + key + '" must be a non-empty string'
+          );
+          var enPh = I18n.extractPlaceholders(enVal);
+          var koPh = I18n.extractPlaceholders(koVal);
+          assertEqual(
+            JSON.stringify(koPh),
+            JSON.stringify(enPh),
+            'Placeholder mismatch on key "' + key + '"'
+          );
+          assert(
+            !/을\(를\)|이\(가\)|은\(는\)|과\(와\)|\(으\)로/.test(koVal),
+            'KO key "' + key + '" must not contain parenthetical particle forms'
+          );
+        }
+      }
+    },
+    {
+      name: 'Korean scripted runs: no missing keys, unresolved placeholders, or leftover English words across 30 seeds',
+      run: function () {
+        var allowedTokens = [
+          'Ash & Bogiron',
+          'WASD',
+          'Space',
+          'Enter'
+        ];
+
+        function checkKoreanText(text, seed, label) {
+          assert(typeof text === 'string' && text.trim().length > 0, label + ' must be non-empty');
+          assert(!/\{[^}]+\}/.test(text), label + ' has unresolved placeholder: ' + text);
+          assert(
+            !/을\(를\)|이\(가\)|은\(는\)|과\(와\)|\(으\)로/.test(text),
+            label + ' has awkward particle brackets: ' + text
+          );
+          assert(
+            !/^(log|hud|ui|title|end|help|death|floor|contract|monster|gear|perk|canvas|slot)\./.test(text),
+            label + ' leaked raw i18n key: ' + text
+          );
+
+          var cleaned = text;
+          for (var a = 0; a < allowedTokens.length; a++) {
+            cleaned = cleaned.split(allowedTokens[a]).join('');
+          }
+          if (seed) {
+            cleaned = cleaned.split(seed).join('');
+          }
+          // Disallow any 2+ consecutive ASCII letters (single-letter key/glyph tags like D/W/R/B/Q/O/F/E/R are allowed)
+          var leftover = cleaned.match(/[A-Za-z]{2,}/g);
+          assert(
+            !leftover,
+            label + ' contains leftover English word(s) ' + JSON.stringify(leftover) + ' in: ' + text
+          );
+        }
+
+        // Check static/help/UI Korean strings
+        var allKoKeys = Object.keys(I18n.STRINGS.ko);
+        for (var k = 0; k < allKoKeys.length; k++) {
+          var key = allKoKeys[k];
+          var val = I18n.STRINGS.ko[key];
+          if (I18n.extractPlaceholders(val).length === 0) {
+            checkKoreanText(val, '', 'Static KO key ' + key);
+          }
+        }
+
+        // Scripted runs over 30 seeds covering contracts, combat, items, perks, boss, death & victory
+        for (var s = 1; s <= 30; s++) {
+          var seed = 'KO-RUN-' + s;
+          var g = Engine.createGame(seed);
+          var c = I18n.resolveContract('ko', g.contract);
+          checkKoreanText(c.title, seed, 'Contract title');
+          checkKoreanText(c.summary, seed, 'Contract summary');
+          checkKoreanText(c.village, seed, 'Contract village');
+          checkKoreanText(c.employer, seed, 'Contract employer');
+          checkKoreanText(c.ruin, seed, 'Contract ruin');
+          checkKoreanText(c.bossName, seed, 'Contract bossName');
+          checkKoreanText(c.reward, seed, 'Contract reward');
+
+          var script = [
+            { type: 'swap_blade', blade: 'silver' },
+            { type: 'swap_blade', blade: 'silver' },
+            { type: 'oil' },
+            { type: 'fire' },
+            { type: 'potion' },
+            { type: 'stairs' },
+            { type: 'wait' },
+            { type: 'move', dx: 1, dy: 0 },
+            { type: 'move', dx: -1, dy: 0 },
+            { type: 'move', dx: 0, dy: 1 },
+            { type: 'move', dx: 0, dy: -1 }
+          ];
+          for (var aIdx = 0; aIdx < script.length; aIdx++) {
+            var res = Engine.stepTurn(g, script[aIdx]);
+            if (g.status === 'levelup') {
+              Engine.choosePerk(g, 0);
+            }
+            for (var ei = 0; ei < res.events.length; ei++) {
+              var ev = res.events[ei];
+              if (ev.textKey) {
+                var evText = ev.slotKey
+                  ? I18n.t('ko', ev.textKey, { slot: I18n.t('ko', 'slot.' + ev.slotKey) })
+                  : I18n.t('ko', ev.textKey);
+                checkKoreanText(evText, seed, 'Canvas event ' + ev.textKey);
+              }
+            }
+          }
+
+          for (var li = 0; li < g.log.length; li++) {
+            checkKoreanText(I18n.resolveLogEntry('ko', g.log[li]), seed, 'Log ' + g.log[li].key);
+          }
+        }
+
+        // Exercise combat/boss/mist/flee/gear/perk/death/victory logs in Korean
+        var arena = setupArena('KO-SCENARIO');
+        arena.floor = 5;
+        arena.player.x = 3;
+        arena.player.y = 5;
+        arena.player.hp = 200;
+        arena.player.maxHp = 200;
+        arena.player.potions = 3;
+        arena.player.oils = 1;
+        var boss = MapGen.makeMonster('boss', 'b_ko', 7, 5, 5, arena.contract.bossName, arena.contract.bossIndex);
+        boss.awake = true;
+        boss.rootCooldown = 0;
+        boss.summonCooldown = 0;
+        var wraith = MapGen.makeMonster('wraith', 'r_ko', 4, 5, 5);
+        wraith.awake = true;
+        var wolf = MapGen.makeMonster('wolf', 'w_ko', 3, 4, 5);
+        wolf.hp = 10;
+        wolf.awake = true;
+        arena.map.monsters.push(boss, wraith, wolf);
+        arena.map.items.push({
+          id: 'g_ko',
+          type: 'gear',
+          gearId: 'boarhide_vest',
+          name: 'Boarhide Brigandine',
+          glyph: 'A',
+          x: 2,
+          y: 5
+        });
+        Engine.recomputeFov(arena);
+
+        Engine.stepTurn(arena, { type: 'move', dx: 1, dy: 0 }); // wrong blade steel vs wraith -> mist
+        Engine.stepTurn(arena, { type: 'move', dx: 1, dy: 0 }); // miss into mist
+        Engine.stepTurn(arena, { type: 'move', dx: 0, dy: -1 }); // steel vs wolf -> flee
+        Engine.stepTurn(arena, { type: 'move', dx: -1, dy: 0 }); // pick up gear & dodge root
+        Engine.stepTurn(arena, { type: 'swap_blade', blade: 'silver' });
+        Engine.stepTurn(arena, { type: 'oil' });
+        // Clear any blocking monster on the tile east of the player and finish the boss
+        arena.map.monsters = [boss];
+        boss.x = arena.player.x + 1;
+        boss.y = arena.player.y;
+        boss.hp = 4;
+        Engine.stepTurn(arena, { type: 'move', dx: 1, dy: 0 }); // kill boss -> victory
+        assertEqual(arena.status, 'victory', 'Scenario should reach victory');
+
+        for (var al = 0; al < arena.log.length; al++) {
+          checkKoreanText(I18n.resolveLogEntry('ko', arena.log[al]), 'KO-SCENARIO', 'Scenario log ' + arena.log[al].key);
+        }
+
+        // Check all 3 causes of death in Korean
+        var causes = [
+          { key: 'death.monster', params: { monsterKind: 'drowned', floor: 2 } },
+          { key: 'death.root', params: { monsterKind: 'boss', bossIndex: 2, floor: 5 } },
+          { key: 'death.toxicity', params: {} }
+        ];
+        for (var ci = 0; ci < causes.length; ci++) {
+          checkKoreanText(I18n.resolveCauseOfDeath('ko', causes[ci]), '', 'Cause ' + causes[ci].key);
+        }
+      }
+    },
+    {
+      name: 'Language independence: same seed and inputs give identical state regardless of active language',
+      run: function () {
+        var fakeStore = (function () {
+          var data = {};
+          return {
+            getItem: function (k) { return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
+            setItem: function (k, v) { data[k] = String(v); }
+          };
+        })();
+
+        I18n.saveLanguage('en', fakeStore);
+        var gEn = Engine.createGame('LANG-DET-77');
+        var seq = [
+          { type: 'wait' },
+          { type: 'swap_blade', blade: 'silver' },
+          { type: 'oil' },
+          { type: 'fire' },
+          { type: 'potion' },
+          { type: 'move', dx: 1, dy: 0 },
+          { type: 'move', dx: 0, dy: 1 }
+        ];
+        for (var i = 0; i < seq.length; i++) Engine.stepTurn(gEn, seq[i]);
+
+        I18n.saveLanguage('ko', fakeStore);
+        var gKo = Engine.createGame('LANG-DET-77');
+        for (var j = 0; j < seq.length; j++) Engine.stepTurn(gKo, seq[j]);
+
+        assertEqual(snapshotState(gEn), snapshotState(gKo), 'Game state must be identical in EN and KO');
+        assertEqual(JSON.stringify(gEn.log), JSON.stringify(gKo.log), 'Structured log entries must be identical');
+
+        // Verify language detection priority: URL > saved > navigator > en
+        assertEqual(
+          I18n.detectInitialLanguage({ search: '?lang=en', storage: fakeStore, navigatorLanguage: 'ko-KR' }),
+          'en',
+          'URL ?lang=en should override saved and navigator'
+        );
+        assertEqual(
+          I18n.detectInitialLanguage({ search: '', storage: fakeStore, navigatorLanguage: 'en-US' }),
+          'ko',
+          'Saved language should override navigator'
+        );
+        assertEqual(
+          I18n.detectInitialLanguage({ search: '', storage: null, navigatorLanguage: 'ko-KR' }),
+          'ko',
+          'Korean navigator.language should default to ko'
+        );
+        assertEqual(
+          I18n.detectInitialLanguage({ search: '', storage: null, navigatorLanguage: 'fr-FR' }),
+          'en',
+          'Non-Korean navigator.language should default to en'
+        );
+
+        // Saving language with broken storage must fail safely
+        var throwingStore = {
+          getItem: function () { throw new Error('blocked'); },
+          setItem: function () { throw new Error('blocked'); }
+        };
+        assertEqual(I18n.saveLanguage('ko', throwingStore), false, 'saveLanguage should return false safely');
+
+        // Loading a legacy English-only saved best run works cleanly
+        var legacyStore = {
+          getItem: function () {
+            return JSON.stringify({
+              victory: false,
+              seed: 'OLD-1',
+              floor: 3,
+              kills: 7,
+              turns: 44,
+              causeOfDeath: 'Slain by Drowned One on Floor 3'
+            });
+          },
+          setItem: function () {}
+        };
+        var loadedLegacy = Storage.loadBestRun(legacyStore);
+        assertEqual(loadedLegacy.seed, 'OLD-1', 'Legacy saved best run must load without error');
+        assertEqual(
+          I18n.resolveCauseOfDeath('ko', loadedLegacy.causeOfDeathInfo, loadedLegacy.causeOfDeath),
+          'Slain by Drowned One on Floor 3',
+          'Legacy causeOfDeath fallback should still resolve cleanly'
+        );
+      }
+    },
+    {
+      name: 'Korean particle helper: handles ㄹ exception, batchim, no-batchim, and digits',
+      run: function () {
+        // Ends in ㄹ (rieul): 으로/로 -> 로, others treat as having batchim
+        assertEqual(I18n.withParticle('잿불', '으로/로'), '잿불로');
+        assertEqual(I18n.withParticle('진흙여울', '으로/로'), '진흙여울로');
+        assertEqual(I18n.withParticle('칼', '으로/로'), '칼로');
+        assertEqual(I18n.withParticle('잿불', '을/를'), '잿불을');
+        assertEqual(I18n.withParticle('잿불', '이/가'), '잿불이');
+        assertEqual(I18n.withParticle('잿불', '은/는'), '잿불은');
+        assertEqual(I18n.withParticle('잿불', '과/와'), '잿불과');
+
+        // Non-ㄹ batchim
+        assertEqual(I18n.withParticle('은검', '으로/로'), '은검으로');
+        assertEqual(I18n.withParticle('수지 망령', '이/가'), '수지 망령이');
+        assertEqual(I18n.withParticle('가시나무 영감', '을/를'), '가시나무 영감을');
+        assertEqual(I18n.withParticle('늙은 고목관', '은/는'), '늙은 고목관은');
+        assertEqual(I18n.withParticle('강철검', '과/와'), '강철검과');
+
+        // No final consonant (vowel ending)
+        assertEqual(I18n.withParticle('익사체', '으로/로'), '익사체로');
+        assertEqual(I18n.withParticle('익사체', '이/가'), '익사체가');
+        assertEqual(I18n.withParticle('늪지 늑대', '을/를'), '늪지 늑대를');
+        assertEqual(I18n.withParticle('이끼뿔 집달리', '은/는'), '이끼뿔 집달리는');
+        assertEqual(I18n.withParticle('과부 마르파', '과/와'), '과부 마르파와');
+
+        // Digits (0 영, 1 일(ㄹ), 2 이, 3 삼, 4 사, 5 오, 6 육, 7 칠(ㄹ), 8 팔(ㄹ), 9 구)
+        assertEqual(I18n.withParticle(0, '으로/로'), '0으로');
+        assertEqual(I18n.withParticle(1, '으로/로'), '1로');
+        assertEqual(I18n.withParticle(2, '으로/로'), '2로');
+        assertEqual(I18n.withParticle(3, '으로/로'), '3으로');
+        assertEqual(I18n.withParticle(6, '으로/로'), '6으로');
+        assertEqual(I18n.withParticle(7, '으로/로'), '7로');
+        assertEqual(I18n.withParticle(8, '으로/로'), '8로');
+        assertEqual(I18n.withParticle(10, '을/를'), '10을');
+        assertEqual(I18n.withParticle(11, '으로/로'), '11로');
+        assertEqual(I18n.withParticle(12, '을/를'), '12를');
+        assertEqual(I18n.withParticle(23, '이/가'), '23이');
+      }
+    },
+    {
+      name: 'Keyboard mapping: Hangul IME ev.key values, modifiers, and seed input IME composition',
+      run: function () {
+        var playCtx = { screen: 'playing', helpOpen: false, inTextInput: false };
+
+        // Hangul jamo & Process ev.key with physical ev.code
+        var hangulCases = [
+          [{ code: 'KeyW', key: 'ㅈ' }, 'move', 0, -1],
+          [{ code: 'KeyA', key: 'ㅁ' }, 'move', -1, 0],
+          [{ code: 'KeyS', key: 'ㄴ' }, 'move', 0, 1],
+          [{ code: 'KeyD', key: 'ㅇ' }, 'move', 1, 0],
+          [{ code: 'KeyQ', key: 'ㅂ' }, 'potion'],
+          [{ code: 'KeyO', key: 'ㅐ' }, 'oil'],
+          [{ code: 'KeyF', key: 'Process', keyCode: 229 }, 'fire'],
+          [{ code: 'KeyE', key: 'ㄷ' }, 'stairs'],
+          [{ code: 'Digit1', key: '1' }, 'swap_blade'],
+          [{ code: 'Numpad2', key: '2' }, 'swap_blade'],
+          [{ code: 'Period', key: '.' }, 'wait'],
+          [{ code: 'Space', key: ' ' }, 'wait']
+        ];
+
+        for (var i = 0; i < hangulCases.length; i++) {
+          var hc = hangulCases[i];
+          var res = Input.mapKeyEvent(hc[0], playCtx);
+          assert(res && res.type === 'action', 'Expected action for ' + hc[0].code);
+          assertEqual(res.action.type, hc[1], 'Wrong action type for ' + hc[0].code);
+          if (hc[1] === 'move') {
+            assertEqual(res.action.dx, hc[2], 'Wrong dx for ' + hc[0].code);
+            assertEqual(res.action.dy, hc[3], 'Wrong dy for ' + hc[0].code);
+          }
+        }
+
+        // Restart with Hangul key 'ㄱ' on end screen
+        var restartRes = Input.mapKeyEvent(
+          { code: 'KeyR', key: 'ㄱ' },
+          { screen: 'end', helpOpen: false, inTextInput: false }
+        );
+        assert(restartRes && restartRes.type === 'restart', 'KeyR with Hangul key should restart on end screen');
+
+        // Help toggle via Shift+Slash even when ev.key is Process
+        var helpRes = Input.mapKeyEvent(
+          { code: 'Slash', shiftKey: true, key: 'Process' },
+          playCtx
+        );
+        assert(helpRes && helpRes.type === 'toggle_help', 'Shift+Slash should toggle help');
+
+        // Level-up perk selection with Numpad3
+        var perkRes = Input.mapKeyEvent(
+          { code: 'Numpad3', key: '3' },
+          { screen: 'levelup', helpOpen: false, inTextInput: false }
+        );
+        assert(perkRes && perkRes.type === 'choose_perk' && perkRes.index === 2, 'Numpad3 should pick perk 2');
+
+        // Ignore game keys when Ctrl, Alt, or Meta is held
+        assertEqual(Input.mapKeyEvent({ code: 'KeyW', key: 'w', ctrlKey: true }, playCtx), null);
+        assertEqual(Input.mapKeyEvent({ code: 'KeyR', key: 'r', metaKey: true }, { screen: 'end', helpOpen: false, inTextInput: false }), null);
+        assertEqual(Input.mapKeyEvent({ code: 'KeyF', key: 'f', altKey: true }, playCtx), null);
+
+        // Seed input: IME composition Enter must NOT start game; normal Enter starts game
+        var inputCtx = { screen: 'title', helpOpen: false, inTextInput: true };
+        assertEqual(
+          Input.mapKeyEvent({ code: 'Enter', key: 'Enter', isComposing: true }, inputCtx),
+          null,
+          'isComposing Enter in seed input must not start game'
+        );
+        assertEqual(
+          Input.mapKeyEvent({ code: 'Enter', key: 'Process', keyCode: 229 }, inputCtx),
+          null,
+          'keyCode 229 Enter in seed input must not start game'
+        );
+        var startRes = Input.mapKeyEvent({ code: 'Enter', key: 'Enter', isComposing: false }, inputCtx);
+        assert(startRes && startRes.type === 'start_game', 'Confirmed Enter in seed input should start game');
+        assertEqual(Input.mapKeyEvent({ code: 'KeyW', key: 'ㅈ' }, inputCtx), null, 'Typing in seed input must not trigger game keys');
       }
     }
   ];

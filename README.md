@@ -46,6 +46,8 @@ Accept a village contract from the notice board (or enter a custom seed to repla
 - `index.html` — Playable game entry point (classic `<script>` tags, `file://` compatible).
 - `style.css` — Candlelight/parchment styling laid out for 1280×720+ without page scrolling.
 - `src/rng.js` — Single seeded PRNG (FNV-1a hash + Mulberry32) used for all rule randomness.
+- `src/i18n.js` — English/Korean localization tables, particle helper (`을/를`, `이/가`, `은/는`, `과/와`, `으로/로`), and language detection/persistence.
+- `src/input.js` — Pure DOM-free keyboard mapper using physical `ev.code` (Hangul IME-safe) and respecting modifier keys.
 - `src/content.js` — Original folklore contracts, monster definitions, 8 perks, and 6 pieces of gear.
 - `src/fov.js` — Deterministic recursive shadowcasting field of view and torch distance map.
 - `src/mapgen.js` — Seeded 5-floor room-and-corridor generator with BFS reachability guarantees.
@@ -56,3 +58,15 @@ Accept a village contract from the notice board (or enter a custom seed to repla
 - `src/tests-core.js` — Shared headless rule test suite.
 - `tests.js` — CLI runner for `bun tests.js` / `node tests.js`.
 - `tests.html` — Browser test runner for `file://`.
+
+---
+
+## 한국어 안내 (Ash & Bogiron — 재와 늪철)
+
+별도 설치나 빌드 없이 `index.html`을 더블클릭해 바로 즐길 수 있는 턴제 청부 던전 로그라이크입니다.
+
+- **언어 전환**: 타이틀 화면과 상단 바의 `한국어 / English` 버튼으로 게임 도중에도 즉시 언어를 바꿀 수 있습니다. URL 매개변수(`?lang=ko`, `?lang=en`)로 시작 언어를 지정할 수도 있습니다.
+- **플레이 방법**: 마을 의뢰를 받아 지하 5층까지 내려가 5층의 숲 원령 우두머리를 처치하면 청부가 완수됩니다. 죽음은 영구적입니다.
+- **검 상성과 전투**: 강철검(`1`)은 짐승(늪지 늑대)에게, 은검(`2`)은 저주받은 존재(익사체, 촛농 망령, 우두머리)에게 강합니다. 검 교체는 1턴을 소모합니다.
+- **한글 입력기 지원**: 물리 키(`ev.code`) 기준으로 조작을 인식하므로 한글 입력 상태에서도 `WASD`, `Q`(물약), `O`(기름), `F`(화덕불꽃), `E`(계단), `R`(새 청부), `?`(도움말)가 정상 작동합니다.
+- **테스트 실행**: 브라우저에서 `tests.html`을 열거나, `monster-hunter-roguelike` 폴더에서 `bun tests.js`를 실행하세요.

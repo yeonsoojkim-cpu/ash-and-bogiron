@@ -6,6 +6,7 @@
   var Content = NS.Content || (typeof require === 'function' ? require('./content.js') : null);
   var FOV = NS.FOV || (typeof require === 'function' ? require('./fov.js') : null);
   var MapGen = NS.MapGen || (typeof require === 'function' ? require('./mapgen.js') : null);
+  var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
 
   var MAX_FLOOR = 5;
   var MAX_LOG = 60;
@@ -104,10 +105,11 @@
     };
   }
 
-  function addLog(state, text, tone) {
+  function addLog(state, key, params, tone) {
     state.log.push({
       turn: state.turns,
-      text: text,
+      key: key,
+      params: params || {},
       tone: tone || 'info'
     });
     if (state.log.length > MAX_LOG) {
@@ -214,6 +216,7 @@
     }
     return MapGen.generateFloor(floorRng, floor, {
       bossName: state.contract.bossName,
+      bossIndex: state.contract.bossIndex,
       ownedGear: ownedGear,
       spawnedGearIds: state.spawnedGearIds
     });
@@ -238,6 +241,7 @@
       kills: 0,
       status: 'playing', // 'playing' | 'levelup' | 'dead' | 'victory'
       causeOfDeath: null,
+      causeOfDeathInfo: null,
       spawnedGearIds: {},
       pendingPerks: null,
       pendingRoots: [],
@@ -274,12 +278,17 @@
     state.player.y = state.map.startPos.y;
     recomputeFov(state);
 
-    addLog(state, 'Contract accepted from ' + contract.employer + ' of ' + contract.village + '.', 'story');
-    addLog(state, Content.FLOOR_NOTES[0], 'story');
+    addLog(
+      state,
+      'log.contract_accepted',
+      { employerIndex: contract.employerIndex, villageIndex: contract.villageIndex },
+      'story'
+    );
+    addLog(state, 'floor.note.0', {}, 'story');
     return state;
   }
 
-  function damagePlayer(state, rawAmount, cause, events, options) {
+  function damagePlayer(state, rawAmount, causeInfo, events, options) {
     options = options || {};
     var player = state.player;
     var stats = getStats(player);
@@ -293,11 +302,22 @@
     });
     if (player.hp <= 0 && state.status !== 'dead') {
       state.status = 'dead';
-      state.causeOfDeath = cause;
-      addLog(state, 'You fall in the dark. ' + cause + '.', 'danger');
-      pushEvent(events, 'death', { cause: cause });
+      state.causeOfDeathInfo = causeInfo;
+      state.causeOfDeath = I18n
+        ? I18n.resolveCauseOfDeath('en', causeInfo)
+        : causeInfo.key;
+      addLog(state, 'log.fall_dark', { causeInfo: causeInfo }, 'danger');
+      pushEvent(events, 'death', { causeInfo: causeInfo });
     }
     return amount;
+  }
+
+  function monsterParams(monster) {
+    return {
+      monsterKind: monster.kind,
+      bossIndex: monster.bossIndex,
+      monsterFallback: monster.name
+    };
   }
 
   function handleMonsterDeath(state, monster, events) {
@@ -307,22 +327,20 @@
       x: monster.x,
       y: monster.y,
       kind: monster.kind,
-      name: monster.name
+      bossIndex: monster.bossIndex
     });
 
     if (monster.isBoss) {
       state.pendingRoots = [];
       state.status = 'victory';
-      addLog(
-        state,
-        monster.name + ' collapses into wet bark and ash! The contract is fulfilled.',
-        'victory'
-      );
-      pushEvent(events, 'victory', { bossName: monster.name });
+      addLog(state, 'log.boss_defeated', monsterParams(monster), 'victory');
+      pushEvent(events, 'victory', { bossIndex: monster.bossIndex });
       return;
     }
 
-    addLog(state, monster.name + ' falls (+' + monster.xp + ' XP).', 'good');
+    var mp = monsterParams(monster);
+    mp.xp = monster.xp;
+    addLog(state, 'log.monster_fall', mp, 'good');
     checkLevelUp(state, events);
   }
 
@@ -344,13 +362,13 @@
       }
     }
     if (pool.length === 0) {
-      addLog(state, 'Level ' + player.level + '! (+5 Max HP, healed 8).', 'level');
+      addLog(state, 'log.level_maxed', { level: player.level }, 'level');
       return;
     }
     var picks = state.rng.shuffle(pool).slice(0, Math.min(3, pool.length));
     state.pendingPerks = picks;
     state.status = 'levelup';
-    addLog(state, 'Level ' + player.level + ' reached! Choose a hunter\'s perk.', 'level');
+    addLog(state, 'log.level_up', { level: player.level }, 'level');
     pushEvent(events, 'levelup', { level: player.level, perks: picks });
   }
 
@@ -372,7 +390,7 @@
 
     state.pendingPerks = null;
     state.status = 'playing';
-    addLog(state, 'Perk learned: ' + perk.name + ' (' + perk.summary + ')', 'level');
+    addLog(state, 'log.perk_learned', { perkId: perk.id }, 'level');
     recomputeFov(state);
     return { ok: true, perk: perk };
   }
@@ -380,11 +398,11 @@
   function attackMonster(state, monster, events) {
     var player = state.player;
     if (monster.intangibleTurns > 0) {
-      addLog(state, 'Your blade slices cold mist—' + monster.name + ' is intangible!', 'warn');
+      addLog(state, 'log.wraith_mist_miss', monsterParams(monster), 'warn');
       pushEvent(events, 'float_text', {
         x: monster.x,
         y: monster.y,
-        text: 'MIST!',
+        textKey: 'canvas.mist_bang',
         tone: 'mist'
       });
       return;
@@ -397,23 +415,22 @@
     if (calc.oilActive) {
       player.oilCharges[player.blade] = Math.max(0, player.oilCharges[player.blade] - 1);
       if (player.oilCharges[player.blade] === 0) {
-        addLog(state, 'The oil wipes clean from your ' + player.blade + ' blade.', 'info');
+        addLog(state, 'log.oil_worn_off', { bladeKey: player.blade }, 'info');
       }
     }
 
-    var bladeLabel = player.blade === 'steel' ? 'Steel' : 'Silver';
+    var hitParams = monsterParams(monster);
+    hitParams.bladeKey = player.blade;
+    hitParams.amount = calc.damage;
     if (calc.effective) {
       addLog(
         state,
-        bladeLabel + ' bites ' + monster.name + ' for ' + calc.damage + ' damage' + (calc.oilActive ? ' (oiled).' : '.'),
+        calc.oilActive ? 'log.melee_effective_oiled' : 'log.melee_effective',
+        hitParams,
         'combat'
       );
     } else {
-      addLog(
-        state,
-        bladeLabel + ' scrapes ' + monster.name + ' for only ' + calc.damage + '—wrong blade!',
-        'warn'
-      );
+      addLog(state, 'log.melee_wrong_blade', hitParams, 'warn');
     }
 
     pushEvent(events, 'monster_hit', {
@@ -432,11 +449,11 @@
     // Wraith becomes briefly intangible after taking a hit
     if (monster.kind === 'wraith') {
       monster.intangibleTurns = Content.MONSTERS.wraith.intangibleTurns;
-      addLog(state, monster.name + ' dissolves into lantern-mist!', 'warn');
+      addLog(state, 'log.wraith_turns_mist', monsterParams(monster), 'warn');
       pushEvent(events, 'float_text', {
         x: monster.x,
         y: monster.y,
-        text: 'MIST',
+        textKey: 'canvas.mist',
         tone: 'mist'
       });
     }
@@ -446,11 +463,11 @@
       var threshold = Math.ceil(monster.maxHp * Content.MONSTERS.wolf.fleeThreshold);
       if (monster.hp <= threshold && !monster.fleeing) {
         monster.fleeing = true;
-        addLog(state, monster.name + ' yelps and turns to flee!', 'info');
+        addLog(state, 'log.wolf_flees', monsterParams(monster), 'info');
         pushEvent(events, 'float_text', {
           x: monster.x,
           y: monster.y,
-          text: 'FLEE!',
+          textKey: 'canvas.flee',
           tone: 'warn'
         });
       }
@@ -465,12 +482,17 @@
 
     if (item.type === 'potion') {
       state.player.potions += 1;
-      addLog(state, 'Picked up ' + item.name + ' (' + state.player.potions + ' carried).', 'good');
-      pushEvent(events, 'pickup', { x: item.x, y: item.y, text: '+POT' });
+      addLog(
+        state,
+        'log.pickup_potion',
+        { itemKey: 'potion', count: state.player.potions },
+        'good'
+      );
+      pushEvent(events, 'pickup', { x: item.x, y: item.y, textKey: 'canvas.pickup_potion' });
     } else if (item.type === 'oil') {
       state.player.oils += 1;
-      addLog(state, 'Picked up ' + item.name + ' (' + state.player.oils + ' carried).', 'good');
-      pushEvent(events, 'pickup', { x: item.x, y: item.y, text: '+OIL' });
+      addLog(state, 'log.pickup_oil', { itemKey: 'oil', count: state.player.oils }, 'good');
+      pushEvent(events, 'pickup', { x: item.x, y: item.y, textKey: 'canvas.pickup_oil' });
     } else if (item.type === 'gear') {
       var def = Content.getGearById(item.gearId);
       if (def && !hasGear(state.player, def.id)) {
@@ -479,8 +501,13 @@
           state.player.maxHp += def.effects.maxHp;
           state.player.hp = Math.min(state.player.maxHp, state.player.hp + def.effects.maxHp);
         }
-        addLog(state, 'Equipped ' + def.name + ': ' + def.summary, 'level');
-        pushEvent(events, 'pickup', { x: item.x, y: item.y, text: def.slot.toUpperCase() });
+        addLog(state, 'log.pickup_gear', { gearId: def.id }, 'level');
+        pushEvent(events, 'pickup', {
+          x: item.x,
+          y: item.y,
+          textKey: 'canvas.pickup_gear',
+          slotKey: def.slotKey || def.slot.toLowerCase()
+        });
       }
     }
   }
@@ -533,7 +560,7 @@
     var player = state.player;
     var stats = getStats(player);
     if (player.stamina < stats.fireCost) {
-      addLog(state, 'Too winded for Hearthspark (need ' + stats.fireCost + ' stamina).', 'warn');
+      addLog(state, 'log.fire_no_stamina', { cost: stats.fireCost }, 'warn');
       return false;
     }
 
@@ -542,7 +569,7 @@
     pushEvent(events, 'fire_cone', { tiles: cone });
 
     if (cone.length === 0) {
-      addLog(state, 'Your Hearthspark sputters uselessly against stone.', 'warn');
+      addLog(state, 'log.fire_wall', {}, 'warn');
       return true;
     }
 
@@ -552,13 +579,20 @@
       if (!m) continue;
       hitCount++;
       if (m.intangibleTurns > 0) {
-        addLog(state, 'Flame washes straight through ' + m.name + '\'s mist!', 'warn');
-        pushEvent(events, 'float_text', { x: m.x, y: m.y, text: 'MIST!', tone: 'mist' });
+        addLog(state, 'log.fire_mist', monsterParams(m), 'warn');
+        pushEvent(events, 'float_text', {
+          x: m.x,
+          y: m.y,
+          textKey: 'canvas.mist_bang',
+          tone: 'mist'
+        });
         continue;
       }
       m.hp = Math.max(0, m.hp - stats.fireDamage);
       m.awake = true;
-      addLog(state, 'Hearthspark sears ' + m.name + ' for ' + stats.fireDamage + ' fire damage!', 'fire');
+      var fp = monsterParams(m);
+      fp.amount = stats.fireDamage;
+      addLog(state, 'log.fire_hit', fp, 'fire');
       pushEvent(events, 'monster_hit', {
         x: m.x,
         y: m.y,
@@ -570,18 +604,18 @@
         handleMonsterDeath(state, m, events);
       } else if (m.kind === 'wraith') {
         m.intangibleTurns = Content.MONSTERS.wraith.intangibleTurns;
-        addLog(state, m.name + ' scatters into scorched mist!', 'warn');
+        addLog(state, 'log.wraith_fire_mist', monsterParams(m), 'warn');
       } else if (m.kind === 'wolf') {
         var fleeHp = Math.ceil(m.maxHp * Content.MONSTERS.wolf.fleeThreshold);
         if (m.hp <= fleeHp && !m.fleeing) {
           m.fleeing = true;
-          addLog(state, m.name + ' yelps from the flames and bolts!', 'info');
+          addLog(state, 'log.wolf_fire_flees', monsterParams(m), 'info');
         }
       }
     }
 
     if (hitCount === 0) {
-      addLog(state, 'You loose a cone of Hearthspark into the damp dark.', 'fire');
+      addLog(state, 'log.fire_empty', {}, 'fire');
     }
     return true;
   }
@@ -607,17 +641,21 @@
         var dmg = damagePlayer(
           state,
           rootTrap.damage,
-          'Snared by ' + rootTrap.sourceName + '\'s roots on Floor ' + state.floor,
+          {
+            key: 'death.root',
+            params: {
+              monsterKind: 'boss',
+              bossIndex: rootTrap.sourceBossIndex,
+              monsterFallback: rootTrap.sourceName,
+              floor: state.floor
+            }
+          },
           events,
           { kind: 'root' }
         );
-        addLog(
-          state,
-          'Thorny roots erupt and snare you for ' + dmg + ' damage (' + player.rootedTurns + 't rooted)!',
-          'danger'
-        );
+        addLog(state, 'log.root_hit', { amount: dmg, turns: player.rootedTurns }, 'danger');
       } else {
-        addLog(state, 'Briar roots snap shut over empty stone behind you.', 'info');
+        addLog(state, 'log.root_dodged', {}, 'info');
       }
     }
 
@@ -638,7 +676,7 @@
     if (player.rootedTurns > 0) {
       player.rootedTurns = Math.max(0, player.rootedTurns - 1);
       if (player.rootedTurns === 0) {
-        addLog(state, 'You wrench your boots free of the briars.', 'info');
+        addLog(state, 'log.root_freed', {}, 'info');
       }
     }
 
@@ -649,11 +687,11 @@
       damagePlayer(
         state,
         toxDmg,
-        'Alchemical toxicity (overdosed on bitterroot draughts)',
+        { key: 'death.toxicity', params: {} },
         events,
         { ignoreArmor: true, kind: 'toxic' }
       );
-      addLog(state, 'Toxic bile burns through your gut! (-' + toxDmg + ' HP)', 'danger');
+      addLog(state, 'log.toxic_burn', { amount: toxDmg }, 'danger');
     }
 
     if (player.toxicity > 0) {
@@ -666,19 +704,28 @@
     var stats = getStats(player);
 
     if (stats.dodgeChance > 0 && state.rng.chance(stats.dodgeChance)) {
-      addLog(state, 'You sidestep ' + monster.name + '\'s blow!', 'good');
-      pushEvent(events, 'float_text', { x: player.x, y: player.y, text: 'DODGE', tone: 'good' });
+      addLog(state, 'log.dodge', monsterParams(monster), 'good');
+      pushEvent(events, 'float_text', {
+        x: player.x,
+        y: player.y,
+        textKey: 'canvas.dodge',
+        tone: 'good'
+      });
       return;
     }
 
+    var deathParams = monsterParams(monster);
+    deathParams.floor = state.floor;
     var dmg = damagePlayer(
       state,
       monster.atk,
-      'Slain by ' + monster.name + ' on Floor ' + state.floor,
+      { key: 'death.monster', params: deathParams },
       events,
       { kind: 'melee' }
     );
-    addLog(state, monster.name + ' strikes you for ' + dmg + ' damage!', 'danger');
+    var strikeParams = monsterParams(monster);
+    strikeParams.amount = dmg;
+    addLog(state, 'log.monster_strike', strikeParams, 'danger');
   }
 
   function canMonsterEnter(state, monster, x, y) {
@@ -943,14 +990,11 @@
         turnsRemaining: 1,
         damage: Content.MONSTERS.boss.rootDamage,
         duration: Content.MONSTERS.boss.rootDuration,
-        sourceName: boss.name
+        sourceName: boss.name,
+        sourceBossIndex: boss.bossIndex
       });
       boss.rootCooldown = Content.MONSTERS.boss.rootCooldown;
-      addLog(
-        state,
-        boss.name + ' strikes the flagstones! Pale roots tremble beneath your feet—step clear!',
-        'warn'
-      );
+      addLog(state, 'log.boss_root_warn', monsterParams(boss), 'warn');
       pushEvent(events, 'root_warn', { x: player.x, y: player.y, bossX: boss.x, bossY: boss.y });
       return;
     }
@@ -985,7 +1029,7 @@
         wolf.awake = true;
         state.map.monsters.push(wolf);
         boss.summonCooldown = Content.MONSTERS.boss.summonCooldown;
-        addLog(state, boss.name + ' howls through hollow bark—a Mire Wolf bounds from the roots!', 'warn');
+        addLog(state, 'log.boss_summon_wolf', monsterParams(boss), 'warn');
         pushEvent(events, 'summon', { x: sx, y: sy, kind: 'wolf' });
         return;
       }
@@ -1095,11 +1139,7 @@
         attackMonster(state, targetMonster, events);
         acted = true;
       } else if (player.rootedTurns > 0) {
-        addLog(
-          state,
-          'Briar roots pin your boots (' + player.rootedTurns + 't left)! Attack, cast fire, or wait.',
-          'warn'
-        );
+        addLog(state, 'log.rooted_blocked', { turns: player.rootedTurns }, 'warn');
         return { acted: false, events: events };
       } else if (
         MapGen.inBounds(nx, ny, map.width, map.height) &&
@@ -1110,34 +1150,30 @@
         acted = true;
         pickupItemIfPresent(state, events);
         if (map.tiles[MapGen.idx(nx, ny, map.width)] === MapGen.TILE.STAIRS) {
-          addLog(state, 'Stone steps descend into deeper mire. Press E or Enter to go down.', 'story');
+          addLog(state, 'log.stairs_hint', {}, 'story');
         }
       } else {
         return { acted: false, events: events };
       }
     } else if (action.type === 'wait') {
       acted = true;
-      addLog(state, 'You steady your breath and listen to the dark.', 'info');
+      addLog(state, 'log.wait', {}, 'info');
     } else if (action.type === 'swap_blade') {
       var targetBlade = action.blade;
       if (targetBlade !== 'steel' && targetBlade !== 'silver') {
         return { acted: false, events: events };
       }
       if (player.blade === targetBlade) {
-        addLog(state, 'You already hold the ' + targetBlade + ' blade.', 'info');
+        addLog(state, 'log.blade_already', { bladeKey: targetBlade }, 'info');
         return { acted: false, events: events };
       }
       player.blade = targetBlade;
       acted = true;
-      addLog(
-        state,
-        'You draw your ' + (targetBlade === 'steel' ? 'steel blade (beasts)' : 'silver blade (cursed)') + '.',
-        'info'
-      );
+      addLog(state, 'log.blade_swap', { bladeKey: targetBlade }, 'info');
       pushEvent(events, 'blade_swap', { blade: targetBlade });
     } else if (action.type === 'potion') {
       if (player.potions <= 0) {
-        addLog(state, 'Your belt is out of bitterroot draughts.', 'warn');
+        addLog(state, 'log.no_potions', {}, 'warn');
         return { acted: false, events: events };
       }
       var stats = getStats(player);
@@ -1149,13 +1185,14 @@
       acted = true;
       addLog(
         state,
-        'You swallow a bitterroot draught (+' + healed + ' HP, +' + stats.potionTox + ' toxicity).',
+        'log.drink_potion',
+        { healed: healed, tox: stats.potionTox },
         player.toxicity > stats.toxThreshold ? 'warn' : 'good'
       );
       pushEvent(events, 'heal', { x: player.x, y: player.y, amount: healed });
     } else if (action.type === 'oil') {
       if (player.oils <= 0) {
-        addLog(state, 'No blade-oil left in your satchel.', 'warn');
+        addLog(state, 'log.no_oils', {}, 'warn');
         return { acted: false, events: events };
       }
       var oilStats = getStats(player);
@@ -1164,22 +1201,22 @@
       acted = true;
       addLog(
         state,
-        'You smear tallow oil onto your ' +
-          player.blade +
-          ' blade (+' +
-          oilStats.oilDamage +
-          ' dmg for ' +
-          oilStats.oilHits +
-          ' hits).',
+        'log.apply_oil',
+        { bladeKey: player.blade, bonus: oilStats.oilDamage, hits: oilStats.oilHits },
         'good'
       );
-      pushEvent(events, 'float_text', { x: player.x, y: player.y, text: 'OILED', tone: 'good' });
+      pushEvent(events, 'float_text', {
+        x: player.x,
+        y: player.y,
+        textKey: 'canvas.oiled',
+        tone: 'good'
+      });
     } else if (action.type === 'fire') {
       acted = castFire(state, events);
       if (!acted) return { acted: false, events: events };
     } else if (action.type === 'stairs') {
       if (map.tiles[MapGen.idx(player.x, player.y, map.width)] !== MapGen.TILE.STAIRS) {
-        addLog(state, 'No stairs beneath your boots.', 'info');
+        addLog(state, 'log.no_stairs', {}, 'info');
         return { acted: false, events: events };
       }
       if (state.floor >= MAX_FLOOR) {
@@ -1193,7 +1230,10 @@
       player.y = state.map.startPos.y;
       acted = true;
       descended = true;
-      addLog(state, Content.FLOOR_NOTES[state.floor - 1] || 'You descend deeper.', 'story');
+      var noteKey = state.floor - 1 < Content.FLOOR_NOTES.length
+        ? 'floor.note.' + (state.floor - 1)
+        : 'floor.note.default';
+      addLog(state, noteKey, {}, 'story');
       pushEvent(events, 'descend', { floor: state.floor });
     }
 

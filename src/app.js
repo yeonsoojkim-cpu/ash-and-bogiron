@@ -13,9 +13,14 @@
   function initApp() {
     var canvas = document.getElementById('game-canvas');
     var renderer = NS.Renderer.createRenderer(canvas);
+    var I18n = NS.I18n;
 
     var els = {
       titleOverlay: document.getElementById('title-overlay'),
+      brandSub: document.getElementById('brand-sub'),
+      titleSub: document.getElementById('title-sub'),
+      langToggleTop: document.getElementById('lang-toggle-top'),
+      langToggleTitle: document.getElementById('lang-toggle-title'),
       contractTitle: document.getElementById('contract-title'),
       contractSummary: document.getElementById('contract-summary'),
       contractMeta: document.getElementById('contract-meta'),
@@ -77,46 +82,15 @@
       endTitleBtn: document.getElementById('end-title-btn')
     };
 
+    var currentLang = I18n.detectInitialLanguage();
     var previewSeed = generateRandomSeedLabel();
     var state = null;
     var helpOpen = false;
     var runRecorded = false;
+    var lastSavedBest = null;
 
-    function formatBestRun(best) {
-      if (!best) return 'No ledger record yet.';
-      var tag = best.victory ? 'CONTRACT CLEARED' : 'FALLEN ON FLOOR ' + best.floor;
-      return (
-        'Best Run: ' +
-        tag +
-        ' · ' +
-        best.kills +
-        ' kills · ' +
-        best.turns +
-        ' turns · Seed ' +
-        best.seed
-      );
-    }
-
-    function updateContractPreview(seedStr) {
-      previewSeed = seedStr || generateRandomSeedLabel();
-      var rng = NS.RNG.createRng(previewSeed);
-      var contract = NS.Content.generateContract(rng);
-      els.contractTitle.textContent = contract.title;
-      els.contractSummary.textContent = contract.summary;
-      els.contractMeta.innerHTML =
-        '<span><strong>Employer:</strong> ' +
-        escapeHtml(contract.employer) +
-        '</span>' +
-        '<span><strong>Site:</strong> ' +
-        escapeHtml(contract.ruin) +
-        '</span>' +
-        '<span><strong>Quarry:</strong> ' +
-        escapeHtml(contract.bossName) +
-        '</span>' +
-        '<span><strong>Pay:</strong> ' +
-        escapeHtml(contract.reward) +
-        '</span>';
-      els.contractBest.textContent = formatBestRun(NS.Storage.loadBestRun());
+    function t(key, params) {
+      return I18n.t(currentLang, key, params);
     }
 
     function escapeHtml(str) {
@@ -127,6 +101,193 @@
         .replace(/"/g, '&quot;');
     }
 
+    function formatBestRun(best) {
+      if (!best) return t('best.none');
+      var tag = best.victory
+        ? t('best.cleared')
+        : t('best.fallen', { floor: best.floor || 1 });
+      return t('best.line', {
+        tag: tag,
+        kills: best.kills || 0,
+        turns: best.turns || 0,
+        seed: best.seed || '—'
+      });
+    }
+
+    function updateLangToggleButtons() {
+      var buttons = [els.langToggleTop, els.langToggleTitle];
+      for (var i = 0; i < buttons.length; i++) {
+        var btn = buttons[i];
+        if (!btn) continue;
+        btn.setAttribute('aria-label', t('ui.lang_aria'));
+        var koSpan = btn.querySelector('[data-lang-opt="ko"]');
+        var enSpan = btn.querySelector('[data-lang-opt="en"]');
+        if (koSpan) koSpan.classList.toggle('lang-active', currentLang === 'ko');
+        if (enSpan) enSpan.classList.toggle('lang-active', currentLang === 'en');
+      }
+    }
+
+    function applyStaticTranslations() {
+      document.documentElement.lang = currentLang;
+      document.title = t('page.title');
+
+      var nodes = document.querySelectorAll('[data-i18n]');
+      for (var i = 0; i < nodes.length; i++) {
+        nodes[i].textContent = t(nodes[i].getAttribute('data-i18n'));
+      }
+      var placeholders = document.querySelectorAll('[data-i18n-placeholder]');
+      for (var p = 0; p < placeholders.length; p++) {
+        placeholders[p].setAttribute(
+          'placeholder',
+          t(placeholders[p].getAttribute('data-i18n-placeholder'))
+        );
+      }
+      var titles = document.querySelectorAll('[data-i18n-title]');
+      for (var ti = 0; ti < titles.length; ti++) {
+        titles[ti].setAttribute('title', t(titles[ti].getAttribute('data-i18n-title')));
+      }
+      var arias = document.querySelectorAll('[data-i18n-aria]');
+      for (var ai = 0; ai < arias.length; ai++) {
+        arias[ai].setAttribute('aria-label', t(arias[ai].getAttribute('data-i18n-aria')));
+      }
+
+      if (els.brandSub) {
+        els.brandSub.textContent = currentLang === 'ko' ? t('game.title_sub') : '';
+        els.brandSub.classList.toggle('hidden', currentLang !== 'ko');
+      }
+      if (els.titleSub) {
+        els.titleSub.textContent = t('game.title_sub');
+      }
+      if (!state) {
+        els.headerRuin.textContent = t('ui.contract_pending');
+        els.headerSeed.textContent = t('ui.seed_label', { seed: '—' });
+      }
+      updateLangToggleButtons();
+    }
+
+    function updateContractPreview(seedStr) {
+      previewSeed = seedStr || generateRandomSeedLabel();
+      var rng = NS.RNG.createRng(previewSeed);
+      var rawContract = NS.Content.generateContract(rng);
+      var contract = I18n.resolveContract(currentLang, rawContract);
+      els.contractTitle.textContent = contract.title;
+      els.contractSummary.textContent = contract.summary;
+      els.contractMeta.innerHTML =
+        '<span><strong>' +
+        escapeHtml(t('title.employer')) +
+        '</strong> ' +
+        escapeHtml(contract.employer) +
+        '</span>' +
+        '<span><strong>' +
+        escapeHtml(t('title.site')) +
+        '</strong> ' +
+        escapeHtml(contract.ruin) +
+        '</span>' +
+        '<span><strong>' +
+        escapeHtml(t('title.quarry')) +
+        '</strong> ' +
+        escapeHtml(contract.bossName) +
+        '</span>' +
+        '<span><strong>' +
+        escapeHtml(t('title.pay')) +
+        '</strong> ' +
+        escapeHtml(contract.reward) +
+        '</span>';
+      els.contractBest.textContent = formatBestRun(NS.Storage.loadBestRun());
+    }
+
+    function renderEndScreen() {
+      if (!state || (state.status !== 'dead' && state.status !== 'victory')) return;
+      var isWin = state.status === 'victory';
+      var contract = I18n.resolveContract(currentLang, state.contract);
+
+      els.endBanner.textContent = isWin ? t('end.victory_banner') : t('end.death_banner');
+      els.endBanner.className = 'end-banner ' + (isWin ? 'end-win' : 'end-loss');
+      els.endFlavor.textContent = isWin
+        ? t('end.victory_flavor', {
+            boss: contract.bossName,
+            employer: contract.employer,
+            reward: contract.reward
+          })
+        : t('end.death_flavor', { ruin: contract.ruin });
+
+      var causeText = I18n.resolveCauseOfDeath(
+        currentLang,
+        state.causeOfDeathInfo,
+        state.causeOfDeath
+      );
+      var causeRow = isWin
+        ? '<div class="end-row"><span>' +
+          escapeHtml(t('end.pay')) +
+          '</span><strong>' +
+          escapeHtml(contract.reward) +
+          '</strong></div>'
+        : '<div class="end-row"><span>' +
+          escapeHtml(t('end.cause')) +
+          '</span><strong>' +
+          escapeHtml(causeText) +
+          '</strong></div>';
+
+      els.endStats.innerHTML =
+        '<div class="end-row"><span>' +
+        escapeHtml(t('end.seed')) +
+        '</span><strong>' +
+        escapeHtml(state.seed) +
+        '</strong></div>' +
+        '<div class="end-row"><span>' +
+        escapeHtml(t('end.floor_reached')) +
+        '</span><strong>' +
+        state.floor +
+        ' / ' +
+        NS.Engine.MAX_FLOOR +
+        '</strong></div>' +
+        '<div class="end-row"><span>' +
+        escapeHtml(t('end.kills')) +
+        '</span><strong>' +
+        state.kills +
+        '</strong></div>' +
+        '<div class="end-row"><span>' +
+        escapeHtml(t('end.turns')) +
+        '</span><strong>' +
+        state.turns +
+        '</strong></div>' +
+        causeRow;
+
+      var bestLine = formatBestRun(lastSavedBest ? lastSavedBest.best : NS.Storage.loadBestRun());
+      els.endBest.textContent =
+        lastSavedBest && lastSavedBest.isNewBest
+          ? t('best.new_record', { line: bestLine })
+          : bestLine;
+      els.endOverlay.classList.remove('hidden');
+    }
+
+    function setLanguage(nextLang, persist) {
+      currentLang = nextLang === 'ko' ? 'ko' : 'en';
+      if (persist) {
+        I18n.saveLanguage(currentLang);
+      }
+      applyStaticTranslations();
+      updateContractPreview(els.seedInput.value.trim() || previewSeed);
+      if (state) {
+        updateHud();
+        if (state.status === 'dead' || state.status === 'victory') {
+          renderEndScreen();
+        }
+      }
+    }
+
+    function handleLangToggleClick(ev) {
+      var targetSpan = ev.target.closest('[data-lang-opt]');
+      var desired;
+      if (targetSpan) {
+        var opt = targetSpan.getAttribute('data-lang-opt');
+        desired = opt === currentLang ? (currentLang === 'ko' ? 'en' : 'ko') : opt;
+      } else {
+        desired = currentLang === 'ko' ? 'en' : 'ko';
+      }
+      setLanguage(desired, true);
+    }
+
     function startNewRun(explicitSeed) {
       var chosenSeed = explicitSeed;
       if (!chosenSeed) {
@@ -135,6 +296,7 @@
       }
       state = NS.Engine.createGame(chosenSeed);
       runRecorded = false;
+      lastSavedBest = null;
       helpOpen = false;
       renderer.clearEffects();
 
@@ -160,10 +322,13 @@
       if (!state) return;
       var p = state.player;
       var stats = NS.Engine.getStats(p);
+      var contract = I18n.resolveContract(currentLang, state.contract);
 
-      els.headerRuin.textContent =
-        state.contract.ruin + ' · Quarry: ' + state.contract.bossName;
-      els.headerSeed.textContent = 'Seed: ' + state.seed;
+      els.headerRuin.textContent = t('title.header_ruin', {
+        ruin: contract.ruin,
+        boss: contract.bossName
+      });
+      els.headerSeed.textContent = t('ui.seed_label', { seed: state.seed });
 
       els.statFloor.textContent = state.floor + ' / ' + NS.Engine.MAX_FLOOR;
       els.statTurn.textContent = String(state.turns);
@@ -184,24 +349,36 @@
       els.toxMark.style.left = threshPct + '%';
 
       var isToxic = p.toxicity > stats.toxThreshold;
-      els.toxBadge.textContent = isToxic ? 'TOXIC!' : p.toxicity > 0 ? 'FADING' : 'CLEAR';
+      els.toxBadge.textContent = isToxic
+        ? t('hud.tox_toxic')
+        : p.toxicity > 0
+          ? t('hud.tox_fading')
+          : t('hud.tox_clear');
       els.toxBadge.className = 'badge ' + (isToxic ? 'badge-danger' : 'badge-muted');
 
-      els.xpText.textContent = 'LVL ' + p.level + ' · ' + p.xp + '/' + p.nextXp + ' XP';
+      els.xpText.textContent = t('hud.xp_value', {
+        level: p.level,
+        xp: p.xp,
+        nextXp: p.nextXp
+      });
       els.xpFill.style.width = Math.max(0, Math.min(100, (p.xp / p.nextXp) * 100)) + '%';
 
       // Blades
       els.bladeSteel.classList.toggle('active-blade', p.blade === 'steel');
       els.bladeSilver.classList.toggle('active-blade', p.blade === 'silver');
       els.steelOil.textContent =
-        p.oilCharges.steel > 0 ? 'OIL ×' + p.oilCharges.steel : 'dry';
+        p.oilCharges.steel > 0
+          ? t('hud.oil_charges', { count: p.oilCharges.steel })
+          : t('hud.oil_dry');
       els.silverOil.textContent =
-        p.oilCharges.silver > 0 ? 'OIL ×' + p.oilCharges.silver : 'dry';
+        p.oilCharges.silver > 0
+          ? t('hud.oil_charges', { count: p.oilCharges.silver })
+          : t('hud.oil_dry');
 
       // Satchel
       els.potionCount.textContent = String(p.potions);
       els.oilCount.textContent = String(p.oils);
-      els.fireCostLabel.textContent = stats.fireCost + ' STA';
+      els.fireCostLabel.textContent = t('hud.fire_cost', { cost: stats.fireCost });
       els.btnPotion.disabled = p.potions <= 0 || state.status !== 'playing';
       els.btnOil.disabled = p.oils <= 0 || state.status !== 'playing';
       els.btnFire.disabled = p.stamina < stats.fireCost || state.status !== 'playing';
@@ -212,34 +389,40 @@
 
       // Status pills
       var pills = [];
-      pills.push('<span class="pill">ATK ' + stats.meleeDamage + '</span>');
-      pills.push('<span class="pill">ARM ' + stats.armor + '</span>');
+      pills.push('<span class="pill">' + escapeHtml(t('hud.pill_atk', { val: stats.meleeDamage })) + '</span>');
+      pills.push('<span class="pill">' + escapeHtml(t('hud.pill_arm', { val: stats.armor })) + '</span>');
       if (p.rootedTurns > 0) {
-        pills.push('<span class="pill pill-warn">ROOTED ' + p.rootedTurns + 't</span>');
+        pills.push(
+          '<span class="pill pill-warn">' +
+            escapeHtml(t('hud.pill_rooted', { turns: p.rootedTurns })) +
+            '</span>'
+        );
       }
       if (isToxic) {
-        pills.push('<span class="pill pill-danger">TOXIC!</span>');
+        pills.push('<span class="pill pill-danger">' + escapeHtml(t('hud.pill_toxic')) + '</span>');
       }
       if (state.pendingRoots.length > 0) {
-        pills.push('<span class="pill pill-warn">! ROOT WARNING !</span>');
+        pills.push('<span class="pill pill-warn">' + escapeHtml(t('hud.pill_root_warn')) + '</span>');
       }
       els.statusPills.innerHTML = pills.join('');
 
       // Gear
       if (p.gear.length === 0) {
-        els.gearList.innerHTML = '<div class="empty-note">No relics equipped yet.</div>';
+        els.gearList.innerHTML = '<div class="empty-note">' + escapeHtml(t('hud.no_gear')) + '</div>';
       } else {
         var gHtml = '';
         for (var g = 0; g < p.gear.length; g++) {
           var gDef = NS.Content.getGearById(p.gear[g]);
           if (!gDef) continue;
+          var gText = I18n.resolveGear(currentLang, gDef.id);
+          var slotName = t('slot.' + (gDef.slotKey || gDef.slot.toLowerCase()));
           gHtml +=
             '<div class="item-row"><strong>[' +
-            escapeHtml(gDef.slot) +
+            escapeHtml(slotName) +
             '] ' +
-            escapeHtml(gDef.name) +
+            escapeHtml(gText.name) +
             '</strong><span>' +
-            escapeHtml(gDef.summary) +
+            escapeHtml(gText.summary) +
             '</span></div>';
         }
         els.gearList.innerHTML = gHtml;
@@ -247,36 +430,38 @@
 
       // Perks
       if (p.perks.length === 0) {
-        els.perkList.innerHTML = '<div class="empty-note">Gain XP to earn perks.</div>';
+        els.perkList.innerHTML = '<div class="empty-note">' + escapeHtml(t('hud.no_perks')) + '</div>';
       } else {
         var pkHtml = '';
         for (var k = 0; k < p.perks.length; k++) {
           var pk = NS.Content.getPerkById(p.perks[k]);
           if (!pk) continue;
+          var pkText = I18n.resolvePerk(currentLang, pk.id);
           pkHtml +=
             '<span class="perk-chip" title="' +
-            escapeHtml(pk.summary) +
+            escapeHtml(pkText.summary) +
             '">[' +
-            escapeHtml(pk.tag) +
+            escapeHtml(pkText.tag) +
             '] ' +
-            escapeHtml(pk.name) +
+            escapeHtml(pkText.name) +
             '</span>';
         }
         els.perkList.innerHTML = pkHtml;
       }
 
-      // Log
+      // Log (re-formatted dynamically in currentLang so old lines switch instantly)
       var logHtml = '';
       var startIdx = Math.max(0, state.log.length - 14);
       for (var li = startIdx; li < state.log.length; li++) {
         var entry = state.log[li];
+        var lineText = I18n.resolveLogEntry(currentLang, entry);
         logHtml +=
           '<div class="log-line tone-' +
           escapeHtml(entry.tone) +
           '"><span class="log-turn">[' +
           entry.turn +
           ']</span> ' +
-          escapeHtml(entry.text) +
+          escapeHtml(lineText) +
           '</div>';
       }
       els.messageLog.innerHTML = logHtml;
@@ -287,6 +472,7 @@
         var cardsHtml = '';
         for (var pi = 0; pi < state.pendingPerks.length; pi++) {
           var perk = state.pendingPerks[pi];
+          var pInfo = I18n.resolvePerk(currentLang, perk.id);
           cardsHtml +=
             '<button class="perk-card" data-perk-index="' +
             pi +
@@ -294,13 +480,13 @@
             '<div class="perk-card-head"><span class="perk-key">[' +
             (pi + 1) +
             ']</span><span class="perk-tag">' +
-            escapeHtml(perk.tag) +
+            escapeHtml(pInfo.tag) +
             '</span></div>' +
             '<div class="perk-card-title">' +
-            escapeHtml(perk.name) +
+            escapeHtml(pInfo.name) +
             '</div>' +
             '<div class="perk-card-desc">' +
-            escapeHtml(perk.summary) +
+            escapeHtml(pInfo.summary) +
             '</div>' +
             '</button>';
         }
@@ -313,56 +499,17 @@
       // End screen
       if ((state.status === 'dead' || state.status === 'victory') && !runRecorded) {
         runRecorded = true;
-        var isWin = state.status === 'victory';
         var runRecord = {
-          victory: isWin,
+          victory: state.status === 'victory',
           seed: state.seed,
           floor: state.floor,
           kills: state.kills,
           turns: state.turns,
-          causeOfDeath: state.causeOfDeath
+          causeOfDeath: state.causeOfDeath,
+          causeOfDeathInfo: state.causeOfDeathInfo
         };
-        var saved = NS.Storage.saveRunResult(runRecord);
-
-        els.endBanner.textContent = isWin ? 'CONTRACT FULFILLED' : 'HUNTER FALLEN';
-        els.endBanner.className = 'end-banner ' + (isWin ? 'end-win' : 'end-loss');
-        els.endFlavor.textContent = isWin
-          ? state.contract.bossName +
-            ' lies in wet splinters. ' +
-            state.contract.employer +
-            ' owes you ' +
-            state.contract.reward +
-            '.'
-          : 'The candle gutters out in ' + state.contract.ruin + '. No one is coming down for your boots.';
-
-        var causeRow = isWin
-          ? '<div class="end-row"><span>Contract Pay</span><strong>' +
-            escapeHtml(state.contract.reward) +
-            '</strong></div>'
-          : '<div class="end-row"><span>Cause of Death</span><strong>' +
-            escapeHtml(state.causeOfDeath || 'Unknown') +
-            '</strong></div>';
-
-        els.endStats.innerHTML =
-          '<div class="end-row"><span>Seed</span><strong>' +
-          escapeHtml(state.seed) +
-          '</strong></div>' +
-          '<div class="end-row"><span>Floor Reached</span><strong>' +
-          state.floor +
-          ' / ' +
-          NS.Engine.MAX_FLOOR +
-          '</strong></div>' +
-          '<div class="end-row"><span>Monsters Slain</span><strong>' +
-          state.kills +
-          '</strong></div>' +
-          '<div class="end-row"><span>Turns Taken</span><strong>' +
-          state.turns +
-          '</strong></div>' +
-          causeRow;
-
-        els.endBest.textContent =
-          (saved.isNewBest ? 'NEW RECORD! ' : '') + formatBestRun(saved.best);
-        els.endOverlay.classList.remove('hidden');
+        lastSavedBest = NS.Storage.saveRunResult(runRecord);
+        renderEndScreen();
       }
     }
 
@@ -389,7 +536,22 @@
       els.helpOverlay.classList.toggle('hidden', !helpOpen);
     }
 
+    function getCurrentScreen() {
+      if (!els.titleOverlay.classList.contains('hidden')) return 'title';
+      if (!state) return 'title';
+      if (state.status === 'dead' || state.status === 'victory') return 'end';
+      if (state.status === 'levelup') return 'levelup';
+      return 'playing';
+    }
+
     // Event listeners
+    if (els.langToggleTop) {
+      els.langToggleTop.addEventListener('click', handleLangToggleClick);
+    }
+    if (els.langToggleTitle) {
+      els.langToggleTitle.addEventListener('click', handleLangToggleClick);
+    }
+
     els.rerollBtn.addEventListener('click', function () {
       previewSeed = generateRandomSeedLabel();
       els.seedInput.value = '';
@@ -399,13 +561,6 @@
     els.seedInput.addEventListener('input', function () {
       var val = els.seedInput.value.trim();
       updateContractPreview(val || previewSeed);
-    });
-
-    els.seedInput.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Enter') {
-        ev.preventDefault();
-        startNewRun();
-      }
     });
 
     els.startBtn.addEventListener('click', function () {
@@ -456,103 +611,40 @@
       handlePerkChoice(parseInt(btn.getAttribute('data-perk-index'), 10));
     });
 
-    var GAME_KEYS = {
-      ArrowUp: true,
-      ArrowDown: true,
-      ArrowLeft: true,
-      ArrowRight: true,
-      ' ': true,
-      Spacebar: true
-    };
-
     window.addEventListener('keydown', function (ev) {
-      // Do not hijack typing inside seed input
-      if (document.activeElement === els.seedInput) {
-        return;
-      }
-
-      if (GAME_KEYS[ev.key]) {
+      var mapped = NS.Input.mapKeyEvent(ev, {
+        screen: getCurrentScreen(),
+        helpOpen: helpOpen,
+        inTextInput: document.activeElement === els.seedInput
+      });
+      if (!mapped) return;
+      if (mapped.preventDefault) {
         ev.preventDefault();
       }
-
-      if (ev.key === '?' || (ev.key === '/' && ev.shiftKey)) {
-        ev.preventDefault();
+      if (mapped.type === 'toggle_help') {
         toggleHelp();
-        return;
-      }
-      if (ev.key === 'Escape' && helpOpen) {
-        ev.preventDefault();
+      } else if (mapped.type === 'close_help') {
         toggleHelp(false);
-        return;
-      }
-
-      if (!els.titleOverlay.classList.contains('hidden')) {
-        if (ev.key === 'Enter') {
-          ev.preventDefault();
-          startNewRun();
-        }
-        return;
-      }
-
-      if (!state || helpOpen) return;
-
-      if (state.status === 'dead' || state.status === 'victory') {
-        if (ev.key === 'r' || ev.key === 'R') {
-          ev.preventDefault();
-          startNewRun(generateRandomSeedLabel());
-        }
-        return;
-      }
-
-      if (state.status === 'levelup') {
-        if (ev.key === '1') {
-          ev.preventDefault();
-          handlePerkChoice(0);
-        } else if (ev.key === '2') {
-          ev.preventDefault();
-          handlePerkChoice(1);
-        } else if (ev.key === '3') {
-          ev.preventDefault();
-          handlePerkChoice(2);
-        }
-        return;
-      }
-
-      var key = ev.key;
-      if (key === 'ArrowUp' || key === 'w' || key === 'W') {
-        dispatchAction({ type: 'move', dx: 0, dy: -1 });
-      } else if (key === 'ArrowDown' || key === 's' || key === 'S') {
-        dispatchAction({ type: 'move', dx: 0, dy: 1 });
-      } else if (key === 'ArrowLeft' || key === 'a' || key === 'A') {
-        dispatchAction({ type: 'move', dx: -1, dy: 0 });
-      } else if (key === 'ArrowRight' || key === 'd' || key === 'D') {
-        dispatchAction({ type: 'move', dx: 1, dy: 0 });
-      } else if (key === '.' || key === ' ' || key === 'Spacebar') {
-        dispatchAction({ type: 'wait' });
-      } else if (key === '1') {
-        dispatchAction({ type: 'swap_blade', blade: 'steel' });
-      } else if (key === '2') {
-        dispatchAction({ type: 'swap_blade', blade: 'silver' });
-      } else if (key === 'q' || key === 'Q') {
-        dispatchAction({ type: 'potion' });
-      } else if (key === 'o' || key === 'O') {
-        dispatchAction({ type: 'oil' });
-      } else if (key === 'f' || key === 'F') {
-        dispatchAction({ type: 'fire' });
-      } else if (key === 'e' || key === 'E' || key === 'Enter') {
-        ev.preventDefault();
-        dispatchAction({ type: 'stairs' });
+      } else if (mapped.type === 'start_game') {
+        startNewRun();
+      } else if (mapped.type === 'restart') {
+        startNewRun(generateRandomSeedLabel());
+      } else if (mapped.type === 'choose_perk') {
+        handlePerkChoice(mapped.index);
+      } else if (mapped.type === 'action') {
+        dispatchAction(mapped.action);
       }
     });
 
     // Animation loop (non-blocking)
     function tick(now) {
       if (state) {
-        renderer.render(state, now);
+        renderer.render(state, now, currentLang);
       }
       requestAnimationFrame(tick);
     }
 
+    applyStaticTranslations();
     updateContractPreview(previewSeed);
     requestAnimationFrame(tick);
   }

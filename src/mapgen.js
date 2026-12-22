@@ -117,7 +117,7 @@
     );
   }
 
-  function makeMonster(kind, id, x, y, floor, bossName) {
+  function makeMonster(kind, id, x, y, floor, bossName, bossIndex) {
     var base = Content.MONSTERS[kind];
     var hpBonus = kind === 'boss' ? 0 : Math.floor((floor - 1) * 1.5);
     var atkBonus = kind === 'boss' ? 0 : floor >= 4 ? 1 : 0;
@@ -125,6 +125,7 @@
       id: id,
       kind: kind,
       name: kind === 'boss' && bossName ? bossName : base.name,
+      bossIndex: kind === 'boss' && typeof bossIndex === 'number' ? bossIndex : null,
       category: base.category,
       glyph: base.glyph,
       x: x,
@@ -395,7 +396,15 @@
     if (floor === 5 && bossPos) {
       monsterOccupied[bossPos.x + ',' + bossPos.y] = true;
       monsters.push(
-        makeMonster('boss', 'm_' + floor + '_' + nextMonsterId++, bossPos.x, bossPos.y, floor, options.bossName)
+        makeMonster(
+          'boss',
+          'm_' + floor + '_' + nextMonsterId++,
+          bossPos.x,
+          bossPos.y,
+          floor,
+          options.bossName,
+          options.bossIndex
+        )
       );
     }
 

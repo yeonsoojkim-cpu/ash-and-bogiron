@@ -185,6 +185,7 @@
       id: 'boarhide_vest',
       name: 'Boarhide Brigandine',
       slot: 'Chest',
+      slotKey: 'chest',
       glyph: 'A',
       summary: '+1 Armor, +6 Max HP.',
       effects: { armor: 1, maxHp: 6 }
@@ -193,6 +194,7 @@
       id: 'salt_charm',
       name: 'Salt-Woven Charm',
       slot: 'Charm',
+      slotKey: 'charm',
       glyph: 'C',
       summary: '-10 toxicity per potion, +1 toxicity fade/turn.',
       effects: { potionToxReduction: 10, toxDecay: 1 }
@@ -201,6 +203,7 @@
       id: 'flint_ring',
       name: 'Flint-Spark Ring',
       slot: 'Ring',
+      slotKey: 'ring',
       glyph: 'G',
       summary: 'Fire costs 2 less stamina and deals +2 damage.',
       effects: { fireCostReduction: 2, fireDamageBonus: 2 }
@@ -209,6 +212,7 @@
       id: 'whetstone_gloves',
       name: 'Whetstone Gloves',
       slot: 'Hands',
+      slotKey: 'hands',
       glyph: 'H',
       summary: '+2 melee damage with steel and silver blades.',
       effects: { meleeDamage: 2 }
@@ -217,6 +221,7 @@
       id: 'bog_boots',
       name: 'Bog-Treader Boots',
       slot: 'Feet',
+      slotKey: 'feet',
       glyph: 'T',
       summary: '15% chance to dodge melee blows; -1 root duration.',
       effects: { dodgeChance: 0.15, rootReduction: 1 }
@@ -225,6 +230,7 @@
       id: 'silver_medallion',
       name: 'Silver-Etched Locket',
       slot: 'Neck',
+      slotKey: 'neck',
       glyph: 'L',
       summary: '+1 torchlight vision radius; +3 damage vs cursed.',
       effects: { visionBonus: 1, cursedDamageBonus: 3 }
@@ -232,12 +238,20 @@
   ];
 
   function generateContract(rng) {
-    var village = rng.pick(VILLAGES);
-    var employer = rng.pick(EMPLOYERS);
-    var ruin = rng.pick(RUINS);
-    var bossName = rng.pick(BOSS_NAMES);
-    var reward = rng.pick(REWARDS);
-    var hookTemplate = rng.pick(HOOKS);
+    // Keep exact RNG call order and ranges identical to v1 so seeds produce the exact same contracts & maps.
+    var villageIndex = rng.int(0, VILLAGES.length - 1);
+    var employerIndex = rng.int(0, EMPLOYERS.length - 1);
+    var ruinIndex = rng.int(0, RUINS.length - 1);
+    var bossIndex = rng.int(0, BOSS_NAMES.length - 1);
+    var rewardIndex = rng.int(0, REWARDS.length - 1);
+    var hookIndex = rng.int(0, HOOKS.length - 1);
+
+    var village = VILLAGES[villageIndex];
+    var employer = EMPLOYERS[employerIndex];
+    var ruin = RUINS[ruinIndex];
+    var bossName = BOSS_NAMES[bossIndex];
+    var reward = REWARDS[rewardIndex];
+    var hookTemplate = HOOKS[hookIndex];
     var hook = hookTemplate
       .replace(/\{village\}/g, village)
       .replace(/\{employer\}/g, employer)
@@ -245,6 +259,12 @@
       .replace(/\{boss\}/g, bossName);
 
     return {
+      villageIndex: villageIndex,
+      employerIndex: employerIndex,
+      ruinIndex: ruinIndex,
+      bossIndex: bossIndex,
+      rewardIndex: rewardIndex,
+      hookIndex: hookIndex,
       village: village,
       employer: employer,
       ruin: ruin,

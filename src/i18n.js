@@ -1,0 +1,917 @@
+(function (root) {
+  'use strict';
+
+  var NS = (root.AshBogiron = root.AshBogiron || {});
+  var LANG_STORAGE_KEY = 'ash_bogiron_lang_v1';
+
+  // Determine Korean final consonant (batchim) and rieul (ㄹ) status for particle selection.
+  function analyzeEnding(word) {
+    var str = String(word === undefined || word === null ? '' : word).trim();
+    // Strip trailing punctuation/brackets so particles match the word before them
+    str = str.replace(/[\s)\]}"'”’.,!?]+$/g, '');
+    if (!str) return { hasBatchim: false, isRieul: false };
+
+    var ch = str.charAt(str.length - 1);
+    var code = ch.charCodeAt(0);
+
+    // Hangul syllables: U+AC00..U+D7A3
+    if (code >= 0xac00 && code <= 0xd7a3) {
+      var jong = (code - 0xac00) % 28;
+      return {
+        hasBatchim: jong !== 0,
+        isRieul: jong === 8
+      };
+    }
+
+    // Digits read in Sino-Korean (0 영, 1 일, 2 이, 3 삼, 4 사, 5 오, 6 육, 7 칠, 8 팔, 9 구)
+    if (ch >= '0' && ch <= '9') {
+      var d = ch.charCodeAt(0) - 48;
+      if (d === 1 || d === 7 || d === 8) {
+        return { hasBatchim: true, isRieul: true };
+      }
+      if (d === 0 || d === 3 || d === 6) {
+        return { hasBatchim: true, isRieul: false };
+      }
+      return { hasBatchim: false, isRieul: false };
+    }
+
+    // ASCII letters fallback
+    var lower = ch.toLowerCase();
+    if (lower === 'l' || lower === 'r') {
+      return { hasBatchim: true, isRieul: true };
+    }
+    if (lower === 'm' || lower === 'n') {
+      return { hasBatchim: true, isRieul: false };
+    }
+    return { hasBatchim: false, isRieul: false };
+  }
+
+  function pickParticle(word, pair) {
+    var end = analyzeEnding(word);
+    if (pair === '을/를' || pair === '를/을') {
+      return end.hasBatchim ? '을' : '를';
+    }
+    if (pair === '이/가' || pair === '가/이') {
+      return end.hasBatchim ? '이' : '가';
+    }
+    if (pair === '은/는' || pair === '는/은') {
+      return end.hasBatchim ? '은' : '는';
+    }
+    if (pair === '과/와' || pair === '와/과') {
+      return end.hasBatchim ? '과' : '와';
+    }
+    if (pair === '으로/로' || pair === '로/으로') {
+      return end.hasBatchim && !end.isRieul ? '으로' : '로';
+    }
+    return pair;
+  }
+
+  function withParticle(word, pair) {
+    var str = String(word === undefined || word === null ? '' : word);
+    return str + pickParticle(str, pair);
+  }
+
+  var STRINGS = {
+    en: {
+      'page.title': 'Ash & Bogiron — Contract Roguelike',
+      'game.title_sub': 'A Contract Hunter\'s Ledger',
+      'game.tagline': 'A grim turn-based contract dungeon. Death is permanent.',
+
+      'ui.contract_pending': 'Contract pending...',
+      'ui.seed_label': 'Seed: {seed}',
+      'ui.help_btn': '[?] Help',
+      'ui.title_btn': 'Title / Contract',
+      'ui.lang_aria': 'Switch language between Korean and English',
+      'ui.canvas_aria': 'Dungeon view',
+
+      'hud.floor': 'Floor',
+      'hud.turns': 'Turns',
+      'hud.kills': 'Kills',
+      'hud.vitals_title': 'Hunter Vitals',
+      'hud.hp': 'HP',
+      'hud.stamina': 'Stamina',
+      'hud.toxicity': 'Toxicity',
+      'hud.tox_mark_title': 'Toxicity damage threshold',
+      'hud.xp': 'Experience',
+      'hud.xp_value': 'LVL {level} · {xp}/{nextXp} XP',
+      'hud.tox_clear': 'CLEAR',
+      'hud.tox_fading': 'FADING',
+      'hud.tox_toxic': 'TOXIC!',
+
+      'hud.blades_title': 'Blades & Satchel',
+      'hud.swap_cost': 'Swap = 1 turn',
+      'hud.blade_steel_name': '[1] STEEL',
+      'hud.blade_steel_sub': 'Beasts / Flesh',
+      'hud.blade_silver_name': '[2] SILVER',
+      'hud.blade_silver_sub': 'Cursed / Spirits',
+      'hud.oil_dry': 'dry',
+      'hud.oil_charges': 'OIL ×{count}',
+      'hud.btn_potion': '[Q] Potion',
+      'hud.btn_oil': '[O] Oil',
+      'hud.btn_fire': '[F] Fire',
+      'hud.fire_cost': '{cost} STA',
+      'hud.btn_stairs': '[E] Stairs',
+
+      'hud.state_title': 'Gear, Perks & State',
+      'hud.pill_atk': 'ATK {val}',
+      'hud.pill_arm': 'ARM {val}',
+      'hud.pill_rooted': 'ROOTED {turns}t',
+      'hud.pill_toxic': 'TOXIC!',
+      'hud.pill_root_warn': '! ROOT WARNING !',
+      'hud.no_gear': 'No relics equipped yet.',
+      'hud.no_perks': 'Gain XP to earn perks.',
+
+      'legend.drowned': 'Drowned',
+      'legend.wolf': 'Wolf',
+      'legend.wraith': 'Wraith',
+      'legend.boss': 'Boss',
+      'legend.potion': 'Pot',
+      'legend.oil': 'Oil',
+
+      'title.seed_label': 'Contract Seed (optional):',
+      'title.seed_placeholder': 'Leave blank for random seed',
+      'title.reroll': 'Reroll',
+      'title.quick_keys': 'Arrows/WASD move · 1/2 blades · Q potion · O oil · F fire · ? help',
+      'title.start': 'Accept Contract (Start)',
+      'title.employer': 'Employer:',
+      'title.site': 'Site:',
+      'title.quarry': 'Quarry:',
+      'title.pay': 'Pay:',
+      'title.notice': 'Notice from {village}',
+      'title.header_ruin': '{ruin} · Quarry: {boss}',
+
+      'best.none': 'No ledger record yet.',
+      'best.cleared': 'CONTRACT CLEARED',
+      'best.fallen': 'FALLEN ON FLOOR {floor}',
+      'best.line': 'Best Run: {tag} · {kills} kills · {turns} turns · Seed {seed}',
+      'best.new_record': 'NEW RECORD! {line}',
+
+      'levelup.title': 'LEVEL UP — CHOOSE A PERK',
+      'levelup.subtitle': 'Press 1, 2, or 3 (or click a card) to claim one hunter\'s knack.',
+
+      'help.title': 'HUNTER\'S FIELD NOTES',
+      'help.subtitle': 'Keep your candle dry and your silver sharp.',
+      'help.controls_heading': 'Controls',
+      'help.foes_heading': 'Foes & Rules',
+      'help.ctrl_move': 'Arrows / WASD: Move or bump to attack',
+      'help.ctrl_wait': '. or Space: Wait a turn (+stamina)',
+      'help.ctrl_blades': '1 / 2: Swap to Steel / Silver (1 turn)',
+      'help.ctrl_potion': 'Q: Drink Bitterroot Potion (+HP, +Toxicity)',
+      'help.ctrl_oil': 'O: Oil current blade (+damage for 8 hits)',
+      'help.ctrl_fire': 'F: Cast Hearthspark fire cone (facing dir)',
+      'help.ctrl_stairs': 'E / Enter: Descend stairs when standing on ▼',
+      'help.ctrl_perk': '1 / 2 / 3 (level-up): Choose one of three perks',
+      'help.ctrl_restart': 'R: Start a new run after death or victory',
+      'help.ctrl_help': '?: Toggle this help sheet',
+      'help.foe_blades': 'Steel [1] cuts Beasts (Wolves); Silver [2] cuts Cursed foes (Drowned, Wraiths, Boss). Wrong blade deals heavily reduced damage.',
+      'help.foe_drowned': 'Drowned One (D): Cursed. Slow (acts every 2nd turn), hits hard, appears in groups.',
+      'help.foe_wolf': 'Mire Wolf (W): Beast. Fast, flanks, flees when badly hurt.',
+      'help.foe_wraith': 'Tallow Wraith (R): Cursed. Walks through walls; turns to intangible MIST briefly after being hit.',
+      'help.foe_boss': 'Floor 5 Boss (B): Cursed forest spirit. Summons wolves and telegraphs roots with a 1-turn warning—step off the marked tile!',
+      'help.foe_tox': 'Toxicity: Fades each turn. Exceeding the yellow mark hurts every turn.',
+      'help.close': 'Back to the Dark',
+
+      'end.victory_banner': 'CONTRACT FULFILLED',
+      'end.death_banner': 'HUNTER FALLEN',
+      'end.victory_flavor': '{boss} lies in wet splinters. {employer} owes you {reward}.',
+      'end.death_flavor': 'The candle gutters out in {ruin}. No one is coming down for your boots.',
+      'end.pay': 'Contract Pay',
+      'end.cause': 'Cause of Death',
+      'end.cause_unknown': 'Unknown',
+      'end.seed': 'Seed',
+      'end.floor_reached': 'Floor Reached',
+      'end.kills': 'Monsters Slain',
+      'end.turns': 'Turns Taken',
+      'end.restart': 'New Run [R]',
+      'end.to_title': 'Return to Contract Board',
+
+      'contract.village.0': 'Siltford',
+      'contract.village.1': 'Krukovo',
+      'contract.village.2': 'Vranja Hollow',
+      'contract.village.3': 'Cinderbrook',
+      'contract.village.4': 'Toadhollow',
+      'contract.village.5': 'Borshchiv Fen',
+      'contract.village.6': 'Mirewatch',
+      'contract.village.7': 'Rye-End',
+      'contract.village.8': 'Sootmill',
+      'contract.village.9': 'Brambleford',
+
+      'contract.employer.0': 'Alderman Branko',
+      'contract.employer.1': 'Widow Marfa',
+      'contract.employer.2': 'Miller Olek',
+      'contract.employer.3': 'Swineherd Dobro',
+      'contract.employer.4': 'Sexton Vasek',
+      'contract.employer.5': 'Tanner Zora',
+      'contract.employer.6': 'Gravedigger Toma',
+      'contract.employer.7': 'Beekeeper Lida',
+
+      'contract.ruin.0': 'the Sunken Granary',
+      'contract.ruin.1': 'the Drowned Abbey',
+      'contract.ruin.2': 'the Salt-Mine Ossuary',
+      'contract.ruin.3': 'the Weeping Barrow',
+      'contract.ruin.4': 'the Half-Swallowed Watchtower',
+      'contract.ruin.5': 'the Peat-Cellars of Old Kruk',
+      'contract.ruin.6': 'the Collapsed Tollhouse',
+
+      'contract.boss.0': 'Old Snag-Crown',
+      'contract.boss.1': 'Grandfather Bramble',
+      'contract.boss.2': 'The Moss-Horned Bailiff',
+      'contract.boss.3': 'The Briar-Husk',
+      'contract.boss.4': 'The Root-Taxman',
+      'contract.boss.5': 'The Hollow-Antler',
+
+      'contract.reward.0': '42 chipped groats & a jar of pickled garlic',
+      'contract.reward.1': '55 silver-washed coins & one uncursed turnip',
+      'contract.reward.2': '38 groats, half a smoked goose & dry wool socks',
+      'contract.reward.3': '60 groats (minus the wooden bridge toll)',
+      'contract.reward.4': '48 groats & a tallow candle that stays lit in rain',
+
+      'contract.hook.0': 'Three tax-collectors went into {ruin} and returned as mulch. The village is split on whether this is a tragedy, but the turnips now taste of bogiron.',
+      'contract.hook.1': 'The millwheel jammed on a drowned choir and the fog knocks politely at dusk. Someone with antlers beneath {ruin} needs an eviction notice in silver.',
+      'contract.hook.2': 'Cattle refuse the pasture, the sexton refuses to bless the well, and {employer} refuses to pay upfront. Five floors down, {boss} is collecting rent.',
+      'contract.hook.3': 'Every candle in {village} burns green whenever the wind blows from {ruin}. Kill {boss} before the parish runs out of tallow and patience.',
+      'contract.hook.4': '{employer} offered silver, dry socks, and a loaf that does not move on its own. You saw the bread. You are mostly here for the silver.',
+
+      'floor.note.0': 'Floor 1: Mud-slick flagstones and the smell of wet birch bark.',
+      'floor.note.1': 'Floor 2: Candle-wax crusts the alcoves. Something drags its heels nearby.',
+      'floor.note.2': 'Floor 3: Cold drafts carry bog-water and the scrape of talons on slate.',
+      'floor.note.3': 'Floor 4: Thick pale roots split the masonry. The air tastes of copper.',
+      'floor.note.4': 'Floor 5: The Heart-Cellar. Twisted boughs crown the gloom—the contract ends here.',
+      'floor.note.default': 'You descend deeper.',
+
+      'monster.drowned.name': 'Drowned One',
+      'monster.drowned.desc': 'Slow mire-corpse. Acts every second turn, hits hard, hunts in groups.',
+      'monster.wolf.name': 'Mire Wolf',
+      'monster.wolf.desc': 'Fast bog-hound. Flanks in packs and bolts when badly hurt.',
+      'monster.wraith.name': 'Tallow Wraith',
+      'monster.wraith.desc': 'Drifts straight through stone walls. Turns briefly intangible after taking a hit.',
+      'monster.boss.name': 'Old Snag-Crown',
+      'monster.boss.desc': 'Ancient forest spirit. Summons wolves and snares prey with a one-turn root tremor.',
+
+      'item.potion.name': 'Bitterroot Draught',
+      'item.oil.name': 'Tallow Blade-Oil',
+
+      'blade.steel': 'steel',
+      'blade.silver': 'silver',
+      'blade.steel_cap': 'Steel',
+      'blade.silver_cap': 'Silver',
+      'blade.steel_desc': 'steel blade (beasts)',
+      'blade.silver_desc': 'silver blade (cursed)',
+
+      'slot.chest': 'Chest',
+      'slot.charm': 'Charm',
+      'slot.ring': 'Ring',
+      'slot.hands': 'Hands',
+      'slot.feet': 'Feet',
+      'slot.neck': 'Neck',
+
+      'gear.boarhide_vest.name': 'Boarhide Brigandine',
+      'gear.boarhide_vest.summary': '+1 Armor, +6 Max HP.',
+      'gear.salt_charm.name': 'Salt-Woven Charm',
+      'gear.salt_charm.summary': '-10 toxicity per potion, +1 toxicity fade/turn.',
+      'gear.flint_ring.name': 'Flint-Spark Ring',
+      'gear.flint_ring.summary': 'Fire costs 2 less stamina and deals +2 damage.',
+      'gear.whetstone_gloves.name': 'Whetstone Gloves',
+      'gear.whetstone_gloves.summary': '+2 melee damage with steel and silver blades.',
+      'gear.bog_boots.name': 'Bog-Treader Boots',
+      'gear.bog_boots.summary': '15% chance to dodge melee blows; -1 root duration.',
+      'gear.silver_medallion.name': 'Silver-Etched Locket',
+      'gear.silver_medallion.summary': '+1 torchlight vision radius; +3 damage vs cursed.',
+
+      'perk.iron_stomach.name': 'Iron Stomach',
+      'perk.iron_stomach.tag': 'TOX',
+      'perk.iron_stomach.summary': '+25 max toxicity; toxicity fades 2 faster per turn.',
+      'perk.keen_edge.name': 'Bogiron Edge',
+      'perk.keen_edge.tag': 'ATK',
+      'perk.keen_edge.summary': '+2 melee damage with both steel and silver blades.',
+      'perk.hearthblood.name': 'Hearthblood',
+      'perk.hearthblood.tag': 'STA',
+      'perk.hearthblood.summary': '+4 max stamina; waiting restores +1 extra stamina.',
+      'perk.thick_cloak.name': 'Tarred Wool Cloak',
+      'perk.thick_cloak.tag': 'ARM',
+      'perk.thick_cloak.summary': '+2 armor, reducing all incoming damage (min 1).',
+      'perk.deep_draughts.name': 'Clean Alembic',
+      'perk.deep_draughts.tag': 'POT',
+      'perk.deep_draughts.summary': 'Potions heal +8 extra HP and add 8 less toxicity.',
+      'perk.alchemist_rag.name': 'Tallow-Soaked Rag',
+      'perk.alchemist_rag.tag': 'OIL',
+      'perk.alchemist_rag.summary': 'Oils last +4 extra hits and add +2 extra oil damage.',
+      'perk.scorching_gale.name': 'Bellows Breath',
+      'perk.scorching_gale.tag': 'FIR',
+      'perk.scorching_gale.summary': 'Fire spell deals +4 damage and reaches 1 tile farther.',
+      'perk.bogstrider.name': 'Bogstrider',
+      'perk.bogstrider.tag': 'VIT',
+      'perk.bogstrider.summary': '+12 max HP (heal 12 now); roots end 1 turn sooner.',
+
+      'death.monster': 'Slain by {monster} on Floor {floor}',
+      'death.root': 'Snared by {monster}\'s roots on Floor {floor}',
+      'death.toxicity': 'Alchemical toxicity (overdosed on bitterroot draughts)',
+
+      'log.contract_accepted': 'Contract accepted from {employer} of {village}.',
+      'log.fall_dark': 'You fall in the dark. {cause}.',
+      'log.boss_defeated': '{monster} collapses into wet bark and ash! The contract is fulfilled.',
+      'log.monster_fall': '{monster} falls (+{xp} XP).',
+      'log.level_maxed': 'Level {level}! (+5 Max HP, healed 8).',
+      'log.level_up': 'Level {level} reached! Choose a hunter\'s perk.',
+      'log.perk_learned': 'Perk learned: {perk} ({summary})',
+      'log.wraith_mist_miss': 'Your blade slices cold mist—{monster} is intangible!',
+      'log.oil_worn_off': 'The oil wipes clean from your {blade} blade.',
+      'log.melee_effective': '{bladeCap} bites {monster} for {amount} damage.',
+      'log.melee_effective_oiled': '{bladeCap} bites {monster} for {amount} damage (oiled).',
+      'log.melee_wrong_blade': '{bladeCap} scrapes {monster} for only {amount}—wrong blade!',
+      'log.wraith_turns_mist': '{monster} dissolves into lantern-mist!',
+      'log.wolf_flees': '{monster} yelps and turns to flee!',
+      'log.pickup_potion': 'Picked up {item} ({count} carried).',
+      'log.pickup_oil': 'Picked up {item} ({count} carried).',
+      'log.pickup_gear': 'Equipped {gear}: {summary}',
+      'log.fire_no_stamina': 'Too winded for Hearthspark (need {cost} stamina).',
+      'log.fire_wall': 'Your Hearthspark sputters uselessly against stone.',
+      'log.fire_mist': 'Flame washes straight through {monster}\'s mist!',
+      'log.fire_hit': 'Hearthspark sears {monster} for {amount} fire damage!',
+      'log.wraith_fire_mist': '{monster} scatters into scorched mist!',
+      'log.wolf_fire_flees': '{monster} yelps from the flames and bolts!',
+      'log.fire_empty': 'You loose a cone of Hearthspark into the damp dark.',
+      'log.root_hit': 'Thorny roots erupt and snare you for {amount} damage ({turns}t rooted)!',
+      'log.root_dodged': 'Briar roots snap shut over empty stone behind you.',
+      'log.root_freed': 'You wrench your boots free of the briars.',
+      'log.toxic_burn': 'Toxic bile burns through your gut! (-{amount} HP)',
+      'log.dodge': 'You sidestep {monster}\'s blow!',
+      'log.monster_strike': '{monster} strikes you for {amount} damage!',
+      'log.boss_root_warn': '{monster} strikes the flagstones! Pale roots tremble beneath your feet—step clear!',
+      'log.boss_summon_wolf': '{monster} howls through hollow bark—a Mire Wolf bounds from the roots!',
+      'log.rooted_blocked': 'Briar roots pin your boots ({turns}t left)! Attack, cast fire, or wait.',
+      'log.stairs_hint': 'Stone steps descend into deeper mire. Press E or Enter to go down.',
+      'log.wait': 'You steady your breath and listen to the dark.',
+      'log.blade_already': 'You already hold the {blade} blade.',
+      'log.blade_swap': 'You draw your {bladeDesc}.',
+      'log.no_potions': 'Your belt is out of bitterroot draughts.',
+      'log.drink_potion': 'You swallow a bitterroot draught (+{healed} HP, +{tox} toxicity).',
+      'log.no_oils': 'No blade-oil left in your satchel.',
+      'log.apply_oil': 'You smear tallow oil onto your {blade} blade (+{bonus} dmg for {hits} hits).',
+      'log.no_stairs': 'No stairs beneath your boots.',
+
+      'canvas.weak': 'WEAK',
+      'canvas.tox': 'TOX',
+      'canvas.heal': '+{amount} HP',
+      'canvas.mist': 'MIST',
+      'canvas.mist_bang': 'MIST!',
+      'canvas.flee': 'FLEE!',
+      'canvas.dodge': 'DODGE',
+      'canvas.oiled': 'OILED',
+      'canvas.ready': 'READY',
+      'canvas.root_turns': 'ROOT {turns}',
+      'canvas.root_warn': '! ROOT !',
+      'canvas.pickup_potion': '+POT',
+      'canvas.pickup_oil': '+OIL',
+      'canvas.pickup_gear': '{slot}'
+    },
+
+    ko: {
+      'page.title': 'Ash & Bogiron — 재와 늪철',
+      'game.title_sub': '재와 늪철',
+      'game.tagline': '진흙과 촛불의 턴제 청부 던전. 죽음은 되돌릴 수 없다.',
+
+      'ui.contract_pending': '청부 대기 중...',
+      'ui.seed_label': '시드: {seed}',
+      'ui.help_btn': '[?] 도움말',
+      'ui.title_btn': '청부 게시판',
+      'ui.lang_aria': '한국어와 영어 전환',
+      'ui.canvas_aria': '던전 지도 화면',
+
+      'hud.floor': '층',
+      'hud.turns': '턴',
+      'hud.kills': '처치',
+      'hud.vitals_title': '사냥꾼 상태',
+      'hud.hp': '체력',
+      'hud.stamina': '기력',
+      'hud.toxicity': '독성',
+      'hud.tox_mark_title': '독성 피해 임계선',
+      'hud.xp': '경험치',
+      'hud.xp_value': '레벨 {level} · {xp}/{nextXp}',
+      'hud.tox_clear': '안전',
+      'hud.tox_fading': '해독 중',
+      'hud.tox_toxic': '중독!',
+
+      'hud.blades_title': '무기와 배낭',
+      'hud.swap_cost': '교체 1턴',
+      'hud.blade_steel_name': '[1] 강철검',
+      'hud.blade_steel_sub': '짐승·인간',
+      'hud.blade_silver_name': '[2] 은검',
+      'hud.blade_silver_sub': '저주·원혼',
+      'hud.oil_dry': '기름 없음',
+      'hud.oil_charges': '기름 ×{count}',
+      'hud.btn_potion': '[Q] 물약',
+      'hud.btn_oil': '[O] 기름',
+      'hud.btn_fire': '[F] 화염',
+      'hud.fire_cost': '기력 {cost}',
+      'hud.btn_stairs': '[E] 계단',
+
+      'hud.state_title': '장비·재주·상태',
+      'hud.pill_atk': '공격 {val}',
+      'hud.pill_arm': '방어 {val}',
+      'hud.pill_rooted': '속박 {turns}턴',
+      'hud.pill_toxic': '중독!',
+      'hud.pill_root_warn': '! 뿌리 경고 !',
+      'hud.no_gear': '아직 챙긴 유물이 없다.',
+      'hud.no_perks': '경험치를 모아 재주를 익혀라.',
+
+      'legend.drowned': '익사체',
+      'legend.wolf': '늑대',
+      'legend.wraith': '망령',
+      'legend.boss': '우두머리',
+      'legend.potion': '물약',
+      'legend.oil': '기름',
+
+      'title.seed_label': '청부 시드 (선택):',
+      'title.seed_placeholder': '비워 두면 무작위 시드',
+      'title.reroll': '다른 의뢰',
+      'title.quick_keys': '방향키/WASD 이동 · 1/2 검 교체 · Q 물약 · O 기름 · F 화염 · ? 도움말',
+      'title.start': '청부 수락 (시작)',
+      'title.employer': '의뢰인:',
+      'title.site': '장소:',
+      'title.quarry': '목표:',
+      'title.pay': '보수:',
+      'title.notice': '{village} 마을 의뢰서',
+      'title.header_ruin': '{ruin} · 목표: {boss}',
+
+      'best.none': '아직 장부에 남은 기록이 없다.',
+      'best.cleared': '청부 완수',
+      'best.fallen': '지하 {floor}층에서 사망',
+      'best.line': '최고 기록: {tag} · 처치 {kills} · {turns}턴 · 시드 {seed}',
+      'best.new_record': '신기록! {line}',
+
+      'levelup.title': '레벨 상승 — 재주 선택',
+      'levelup.subtitle': '1, 2, 3 키를 누르거나 카드를 눌러 사냥꾼의 재주 하나를 익혀라.',
+
+      'help.title': '사냥꾼의 현장 수첩',
+      'help.subtitle': '촛불은 꺼뜨리지 말고, 은검 날은 늘 세워 두어라.',
+      'help.controls_heading': '조작법',
+      'help.foes_heading': '괴물과 규칙',
+      'help.ctrl_move': '방향키 / WASD: 이동 또는 부딪혀 공격',
+      'help.ctrl_wait': '. 또는 Space: 1턴 대기 (기력 추가 회복)',
+      'help.ctrl_blades': '1 / 2: 강철검 / 은검 교체 (1턴 소모)',
+      'help.ctrl_potion': 'Q: 쓴뿌리 물약 마시기 (체력 회복, 독성 증가)',
+      'help.ctrl_oil': 'O: 현재 검에 기름 바르기 (8회 추가 피해)',
+      'help.ctrl_fire': 'F: 바라보는 방향으로 화덕불꽃 방출',
+      'help.ctrl_stairs': 'E / Enter: 계단(▼) 위에서 아래층으로 이동',
+      'help.ctrl_perk': '1 / 2 / 3 (레벨업 시): 재주 세 가지 중 하나 선택',
+      'help.ctrl_restart': 'R: 사망 또는 승리 후 새 청부 시작',
+      'help.ctrl_help': '?: 이 수첩 열기/닫기',
+      'help.foe_blades': '강철검[1]은 짐승(늑대)에게, 은검[2]은 저주받은 존재(익사체, 망령, 우두머리)에게 강하다. 맞지 않는 검은 피해가 크게 줄어든다.',
+      'help.foe_drowned': '익사체 (D): 저주. 두 턴마다 움직여 느리지만 타격이 묵직하며 무리로 나온다.',
+      'help.foe_wolf': '늪지 늑대 (W): 짐승. 빠르고 옆구리를 노리며, 크게 다치면 도주한다.',
+      'help.foe_wraith': '촛농 망령 (R): 저주. 벽을 통과하며, 한 대 맞으면 잠시 안개 상태가 되어 공격을 흘린다.',
+      'help.foe_boss': '지하 5층 우두머리 (B): 저주받은 숲의 원령. 늑대를 부르고 한 턴 전 경고 뒤 뿌리로 발을 묶는다. 표시된 칸에서 반드시 비켜나라.',
+      'help.foe_tox': '독성: 매 턴 조금씩 빠진다. 노란 임계선을 넘기면 매 턴 독 피해를 입는다.',
+      'help.close': '어둠으로 돌아가기',
+
+      'end.victory_banner': '청부 완수',
+      'end.death_banner': '사냥꾼, 쓰러지다',
+      'end.victory_flavor': '{boss|이/가} 젖은 나무 조각과 재로 무너졌다. 이제 {employer|이/가} {reward|을/를} 내놓을 차례다.',
+      'end.death_flavor': '{ruin} 어둠 속에서 촛불이 꺼졌다. 장화를 챙기러 내려올 사람은 없다.',
+      'end.pay': '청부 보수',
+      'end.cause': '사망 원인',
+      'end.cause_unknown': '원인 불명',
+      'end.seed': '시드',
+      'end.floor_reached': '도달한 층',
+      'end.kills': '처치한 괴물',
+      'end.turns': '진행한 턴',
+      'end.restart': '새 청부 [R]',
+      'end.to_title': '청부 게시판으로',
+
+      'contract.village.0': '진흙여울',
+      'contract.village.1': '까마귀골',
+      'contract.village.2': '갈가마귀 늪',
+      'contract.village.3': '잿물내',
+      'contract.village.4': '두꺼비굴',
+      'contract.village.5': '붉은늪지',
+      'contract.village.6': '수렁망루',
+      'contract.village.7': '호밀끝',
+      'contract.village.8': '그을음방아',
+      'contract.village.9': '가시여울',
+
+      'contract.employer.0': '이장 브란코',
+      'contract.employer.1': '과부 마르파',
+      'contract.employer.2': '방앗간 주인 올렉',
+      'contract.employer.3': '돼지치기 도브로',
+      'contract.employer.4': '성당지기 바세크',
+      'contract.employer.5': '무두장이 조라',
+      'contract.employer.6': '무덤지기 토마',
+      'contract.employer.7': '양봉가 리다',
+
+      'contract.ruin.0': '가라앉은 곡물창고',
+      'contract.ruin.1': '물에 잠긴 수도원',
+      'contract.ruin.2': '소금광산 납골당',
+      'contract.ruin.3': '울음고분',
+      'contract.ruin.4': '반쯤 삼켜진 망루',
+      'contract.ruin.5': '옛 크루크의 토탄 지하실',
+      'contract.ruin.6': '무너진 통행세 징수소',
+
+      'contract.boss.0': '늙은 가지뿔',
+      'contract.boss.1': '가시나무 영감',
+      'contract.boss.2': '이끼뿔 집달리',
+      'contract.boss.3': '찔레껍질',
+      'contract.boss.4': '뿌리 징세관',
+      'contract.boss.5': '속 빈 뿔',
+
+      'contract.reward.0': '이 빠진 은화 42닢과 마늘장아찌 한 단지',
+      'contract.reward.1': '은도금 동전 55닢과 저주 안 걸린 순무 한 개',
+      'contract.reward.2': '은화 38닢, 훈제 거위 반 마리, 마른 양모 양말 한 켤레',
+      'contract.reward.3': '나무다리 통행세를 뺀 은화 60닢',
+      'contract.reward.4': '은화 48닢과 빗속에서도 안 꺼지는 양초 한 자루',
+
+      'contract.hook.0': '세금 징수원 셋이 {ruin|으로/로} 들어갔다가 거름이 되어 돌아왔다. 마을 사람들은 이게 비극인지 아직도 다투지만, 순무에서 늪철 맛이 난다는 데는 의견이 같다.',
+      'contract.hook.1': '물레방아는 익사체 합창단이 끼는 바람에 멈췄고, 해 질 녘이면 안개가 예의 바르게 덧문을 두드린다. {ruin} 아래 사는 뿔 달린 세입자에게 은검으로 퇴거 통지를 전해 달라.',
+      'contract.hook.2': '소들은 풀을 안 뜯고, 사제는 우물 축성을 거부하며, {employer|은/는} 선불을 거부한다. 지하 5층에서 {boss|이/가} 집세를 걷고 있다.',
+      'contract.hook.3': '{ruin} 쪽에서 바람이 불 때마다 {village}의 촛불이 죄다 시퍼렇게 탄다. 성당의 양초와 우리 인내심이 바닥나기 전에 {boss|을/를} 치워 달라.',
+      'contract.hook.4': '{employer|이/가} 은화와 마른 양말, 그리고 제 발로 기어다니지 않는 빵 한 덩이를 걸었다. 빵 상태는 이미 봤다. 결국 은화 때문에 내려가는 셈이다.',
+
+      'floor.note.0': '지하 1층: 진흙이 번들거리는 돌바닥. 젖은 자작나무 껍질 냄새가 풍긴다.',
+      'floor.note.1': '지하 2층: 벽감마다 촛농이 굳어 있다. 어둠 속에서 무언가 발을 질질 끈다.',
+      'floor.note.2': '지하 3층: 찬 외풍에 늪물 냄새와 돌판 긁는 발톱 소리가 실려 온다.',
+      'floor.note.3': '지하 4층: 창백하고 굵은 뿌리가 석벽을 갈라놓았다. 공기에서 구리 맛이 난다.',
+      'floor.note.4': '지하 5층: 심장 석실. 뒤틀린 가지가 어둠을 떠받치고 있다. 청부는 여기서 끝난다.',
+      'floor.note.default': '더 깊은 어둠으로 내려간다.',
+
+      'monster.drowned.name': '익사체',
+      'monster.drowned.desc': '느릿한 늪지 시체. 두 턴마다 움직이지만 한 방이 묵직하며 무리 지어 다닌다.',
+      'monster.wolf.name': '늪지 늑대',
+      'monster.wolf.desc': '날랜 진흙 들개. 옆구리를 노려 포위하고, 크게 다치면 달아난다.',
+      'monster.wraith.name': '촛농 망령',
+      'monster.wraith.desc': '돌벽을 그대로 통과한다. 한 대 맞으면 잠시 안개로 흩어져 공격을 흘린다.',
+      'monster.boss.name': '늙은 가지뿔',
+      'monster.boss.desc': '오래된 숲의 원령. 늑대를 부르고, 한 턴 전 경고 뒤 뿌리로 발을 묶는다.',
+
+      'item.potion.name': '쓴뿌리 물약',
+      'item.oil.name': '검기름',
+
+      'blade.steel': '강철검',
+      'blade.silver': '은검',
+      'blade.steel_cap': '강철검',
+      'blade.silver_cap': '은검',
+      'blade.steel_desc': '강철검(짐승용)',
+      'blade.silver_desc': '은검(저주용)',
+
+      'slot.chest': '갑옷',
+      'slot.charm': '부적',
+      'slot.ring': '반지',
+      'slot.hands': '장갑',
+      'slot.feet': '장화',
+      'slot.neck': '목걸이',
+
+      'gear.boarhide_vest.name': '멧돼지 가죽 갑옷',
+      'gear.boarhide_vest.summary': '방어력 +1, 최대 체력 +6.',
+      'gear.salt_charm.name': '소금 매듭 부적',
+      'gear.salt_charm.summary': '물약 독성 -10, 턴당 독성 회복 +1.',
+      'gear.flint_ring.name': '부싯돌 반지',
+      'gear.flint_ring.summary': '화덕불꽃 기력 소모 -2, 화염 피해 +2.',
+      'gear.whetstone_gloves.name': '숫돌 장갑',
+      'gear.whetstone_gloves.summary': '강철검과 은검의 근접 피해 +2.',
+      'gear.bog_boots.name': '수렁 장화',
+      'gear.bog_boots.summary': '근접 공격 회피 15%, 뿌리 속박 1턴 단축.',
+      'gear.silver_medallion.name': '은새김 목걸이',
+      'gear.silver_medallion.summary': '횃불 시야 +1칸, 저주받은 적에게 피해 +3.',
+
+      'perk.iron_stomach.name': '무쇠 위장',
+      'perk.iron_stomach.tag': '독성',
+      'perk.iron_stomach.summary': '최대 독성 +25, 턴당 독성 회복 +2.',
+      'perk.keen_edge.name': '늪철 칼날',
+      'perk.keen_edge.tag': '공격',
+      'perk.keen_edge.summary': '강철검과 은검의 근접 피해 +2.',
+      'perk.hearthblood.name': '화덕의 피',
+      'perk.hearthblood.tag': '기력',
+      'perk.hearthblood.summary': '최대 기력 +4, 대기 시 기력 추가 회복 +1.',
+      'perk.thick_cloak.name': '타르 양모 망토',
+      'perk.thick_cloak.tag': '방어',
+      'perk.thick_cloak.summary': '방어력 +2, 받는 모든 피해 감소 (최소 1).',
+      'perk.deep_draughts.name': '맑은 증류기',
+      'perk.deep_draughts.tag': '물약',
+      'perk.deep_draughts.summary': '물약 회복 +8, 독성 증가 -8.',
+      'perk.alchemist_rag.name': '기름 먹인 천',
+      'perk.alchemist_rag.tag': '기름',
+      'perk.alchemist_rag.summary': '검기름 지속 횟수 +4, 추가 피해 +2.',
+      'perk.scorching_gale.name': '풀무 숨결',
+      'perk.scorching_gale.tag': '화염',
+      'perk.scorching_gale.summary': '화덕불꽃 피해 +4, 사거리 +1칸.',
+      'perk.bogstrider.name': '수렁걸음',
+      'perk.bogstrider.tag': '생명',
+      'perk.bogstrider.summary': '최대 체력 +12 (즉시 12 회복), 뿌리 속박 1턴 단축.',
+
+      'death.monster': '지하 {floor}층에서 {monster}에게 쓰러짐',
+      'death.root': '지하 {floor}층에서 {monster}의 뿌리에 얽혀 쓰러짐',
+      'death.toxicity': '연금술 중독 (쓴뿌리 물약 과다 복용)',
+
+      'log.contract_accepted': '{village}의 {employer}에게서 청부를 받았다.',
+      'log.fall_dark': '어둠 속에 쓰러졌다. {cause}.',
+      'log.boss_defeated': '{monster|이/가} 젖은 껍질과 재로 무너졌다! 청부가 끝났다.',
+      'log.monster_fall': '{monster|이/가} 쓰러졌다 (+{xp} 경험치).',
+      'log.level_maxed': '레벨 {level} 달성! (최대 체력 +5, 체력 8 회복).',
+      'log.level_up': '레벨 {level}에 올랐다! 사냥꾼의 재주를 골라라.',
+      'log.perk_learned': '재주 습득: {perk} ({summary})',
+      'log.wraith_mist_miss': '칼날이 차가운 안개만 갈랐다. {monster|은/는} 실체가 없다!',
+      'log.oil_worn_off': '{blade}의 검기름이 말끔히 닳아 없어졌다.',
+      'log.melee_effective': '{bladeCap|으로/로} {monster|을/를} 베어 {amount} 피해를 입혔다.',
+      'log.melee_effective_oiled': '기름 바른 {bladeCap|으로/로} {monster|을/를} 베어 {amount} 피해를 입혔다.',
+      'log.melee_wrong_blade': '{bladeCap|으로/로} {monster|을/를} 긁어 겨우 {amount} 피해를 입혔다. 검이 맞지 않는다!',
+      'log.wraith_turns_mist': '{monster|이/가} 등불 안개로 흩어졌다!',
+      'log.wolf_flees': '{monster|이/가} 깨갱거리며 달아나기 시작했다!',
+      'log.pickup_potion': '{item|을/를} 주웠다 (보유 {count}).',
+      'log.pickup_oil': '{item|을/를} 주웠다 (보유 {count}).',
+      'log.pickup_gear': '{gear} 장착: {summary}',
+      'log.fire_no_stamina': '숨이 차서 화덕불꽃을 쓸 수 없다 (기력 {cost} 필요).',
+      'log.fire_wall': '화덕불꽃이 돌벽에 막혀 맥없이 사그라졌다.',
+      'log.fire_mist': '불길이 {monster}의 안개를 그대로 통과했다!',
+      'log.fire_hit': '화덕불꽃이 {monster|을/를} 태워 {amount} 화염 피해를 입혔다!',
+      'log.wraith_fire_mist': '{monster|이/가} 그을린 안개로 흩어졌다!',
+      'log.wolf_fire_flees': '{monster|이/가} 불길에 놀라 꽁무니를 뺐다!',
+      'log.fire_empty': '축축한 어둠 속으로 화덕불꽃을 뿜었다.',
+      'log.root_hit': '가시 뿌리가 솟구쳐 발을 묶고 {amount} 피해를 입혔다 ({turns}턴 속박)!',
+      'log.root_dodged': '가시 뿌리가 방금 비켜선 빈 돌바닥을 움켜쥐었다.',
+      'log.root_freed': '가시덩굴에서 장화를 빼냈다.',
+      'log.toxic_burn': '독한 쓸개즙이 속을 태운다! (체력 -{amount})',
+      'log.dodge': '{monster}의 공격을 옆으로 흘렸다!',
+      'log.monster_strike': '{monster|이/가} 당신을 후려쳐 {amount} 피해를 입혔다!',
+      'log.boss_root_warn': '{monster|이/가} 돌바닥을 세차게 내리쳤다! 발밑에서 창백한 뿌리가 꿈틀댄다. 당장 비켜나라!',
+      'log.boss_summon_wolf': '{monster|이/가} 속 빈 나무줄기로 울부짖자 뿌리 사이에서 늪지 늑대가 튀어나왔다!',
+      'log.rooted_blocked': '가시 뿌리가 발을 붙잡고 있다 ({turns}턴 남음)! 공격, 화염, 대기만 가능하다.',
+      'log.stairs_hint': '돌계단이 더 깊은 수렁으로 이어진다. E 또는 Enter로 내려갈 수 있다.',
+      'log.wait': '숨을 고르며 어둠 속 기척을 살핀다.',
+      'log.blade_already': '이미 {blade|을/를} 쥐고 있다.',
+      'log.blade_swap': '{bladeDesc|을/를} 뽑아 들었다.',
+      'log.no_potions': '허리띠에 남은 쓴뿌리 물약이 없다.',
+      'log.drink_potion': '쓴뿌리 물약을 들이켰다 (체력 +{healed}, 독성 +{tox}).',
+      'log.no_oils': '배낭에 남은 검기름이 없다.',
+      'log.apply_oil': '{blade}에 검기름을 발랐다 ({hits}회 피해 +{bonus}).',
+      'log.no_stairs': '발밑에 내려갈 계단이 없다.',
+
+      'canvas.weak': '저항',
+      'canvas.tox': '독',
+      'canvas.heal': '체력 +{amount}',
+      'canvas.mist': '안개',
+      'canvas.mist_bang': '안개!',
+      'canvas.flee': '도주!',
+      'canvas.dodge': '회피',
+      'canvas.oiled': '기름',
+      'canvas.ready': '준비',
+      'canvas.root_turns': '속박 {turns}',
+      'canvas.root_warn': '! 뿌리 !',
+      'canvas.pickup_potion': '+물약',
+      'canvas.pickup_oil': '+기름',
+      'canvas.pickup_gear': '{slot}'
+    }
+  };
+
+  var BOSS_EN_TO_INDEX = {
+    'Old Snag-Crown': 0,
+    'Grandfather Bramble': 1,
+    'The Moss-Horned Bailiff': 2,
+    'The Briar-Husk': 3,
+    'The Root-Taxman': 4,
+    'The Hollow-Antler': 5
+  };
+
+  function normalizeLang(lang) {
+    return lang === 'ko' ? 'ko' : 'en';
+  }
+
+  function t(lang, key, params) {
+    var code = normalizeLang(lang);
+    var dict = STRINGS[code] || STRINGS.en;
+    var template = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : STRINGS.en[key];
+    if (template === undefined) return key;
+    if (!params) return template;
+
+    return template.replace(/\{([a-zA-Z0-9_]+)(?:\|([^}]+))?\}/g, function (match, name, particle) {
+      if (!Object.prototype.hasOwnProperty.call(params, name)) return match;
+      var val = params[name];
+      if (particle && code === 'ko') {
+        return withParticle(val, particle);
+      }
+      return String(val);
+    });
+  }
+
+  function resolveMonsterName(lang, monsterKind, bossIndex, fallbackName) {
+    if (monsterKind === 'boss') {
+      if (typeof bossIndex === 'number' && bossIndex >= 0 && bossIndex <= 5) {
+        return t(lang, 'contract.boss.' + bossIndex);
+      }
+      if (fallbackName && Object.prototype.hasOwnProperty.call(BOSS_EN_TO_INDEX, fallbackName)) {
+        return t(lang, 'contract.boss.' + BOSS_EN_TO_INDEX[fallbackName]);
+      }
+      return t(lang, 'monster.boss.name');
+    }
+    var key = 'monster.' + monsterKind + '.name';
+    if (Object.prototype.hasOwnProperty.call(STRINGS.en, key)) {
+      return t(lang, key);
+    }
+    return fallbackName || monsterKind;
+  }
+
+  function resolveContract(lang, contract) {
+    var village = t(lang, 'contract.village.' + contract.villageIndex);
+    var employer = t(lang, 'contract.employer.' + contract.employerIndex);
+    var ruin = t(lang, 'contract.ruin.' + contract.ruinIndex);
+    var bossName = t(lang, 'contract.boss.' + contract.bossIndex);
+    var reward = t(lang, 'contract.reward.' + contract.rewardIndex);
+    var summary = t(lang, 'contract.hook.' + contract.hookIndex, {
+      village: village,
+      employer: employer,
+      ruin: ruin,
+      boss: bossName
+    });
+    var title = t(lang, 'title.notice', { village: village });
+
+    return {
+      village: village,
+      employer: employer,
+      ruin: ruin,
+      bossName: bossName,
+      reward: reward,
+      summary: summary,
+      title: title
+    };
+  }
+
+  function resolveCauseOfDeath(lang, causeInfo, fallbackText) {
+    if (!causeInfo || !causeInfo.key) {
+      return fallbackText || t(lang, 'end.cause_unknown');
+    }
+    var p = causeInfo.params || {};
+    var resolved = {};
+    for (var k in p) {
+      if (Object.prototype.hasOwnProperty.call(p, k)) {
+        resolved[k] = p[k];
+      }
+    }
+    if (p.monsterKind) {
+      resolved.monster = resolveMonsterName(lang, p.monsterKind, p.bossIndex, p.monsterFallback);
+    }
+    return t(lang, causeInfo.key, resolved);
+  }
+
+  function resolveLogEntry(lang, entry) {
+    if (!entry) return '';
+    if (!entry.key) return entry.text || '';
+    var p = entry.params || {};
+    var resolved = {};
+    for (var k in p) {
+      if (Object.prototype.hasOwnProperty.call(p, k)) {
+        resolved[k] = p[k];
+      }
+    }
+
+    if (typeof p.villageIndex === 'number') {
+      resolved.village = t(lang, 'contract.village.' + p.villageIndex);
+    }
+    if (typeof p.employerIndex === 'number') {
+      resolved.employer = t(lang, 'contract.employer.' + p.employerIndex);
+    }
+    if (p.monsterKind) {
+      resolved.monster = resolveMonsterName(lang, p.monsterKind, p.bossIndex, p.monsterFallback);
+    }
+    if (p.bladeKey) {
+      resolved.blade = t(lang, 'blade.' + p.bladeKey);
+      resolved.bladeCap = t(lang, 'blade.' + p.bladeKey + '_cap');
+      resolved.bladeDesc = t(lang, 'blade.' + p.bladeKey + '_desc');
+    }
+    if (p.itemKey) {
+      resolved.item = t(lang, 'item.' + p.itemKey + '.name');
+    }
+    if (p.gearId) {
+      resolved.gear = t(lang, 'gear.' + p.gearId + '.name');
+      resolved.summary = t(lang, 'gear.' + p.gearId + '.summary');
+    }
+    if (p.perkId) {
+      resolved.perk = t(lang, 'perk.' + p.perkId + '.name');
+      resolved.summary = t(lang, 'perk.' + p.perkId + '.summary');
+    }
+    if (p.causeInfo) {
+      resolved.cause = resolveCauseOfDeath(lang, p.causeInfo, p.causeFallback);
+    }
+
+    return t(lang, entry.key, resolved);
+  }
+
+  function resolveGear(lang, gearId) {
+    return {
+      name: t(lang, 'gear.' + gearId + '.name'),
+      summary: t(lang, 'gear.' + gearId + '.summary')
+    };
+  }
+
+  function resolvePerk(lang, perkId) {
+    return {
+      name: t(lang, 'perk.' + perkId + '.name'),
+      tag: t(lang, 'perk.' + perkId + '.tag'),
+      summary: t(lang, 'perk.' + perkId + '.summary')
+    };
+  }
+
+  function parseQueryLang(search) {
+    if (!search || typeof search !== 'string') return null;
+    var clean = search.charAt(0) === '?' ? search.slice(1) : search;
+    var parts = clean.split('&');
+    for (var i = 0; i < parts.length; i++) {
+      var kv = parts[i].split('=');
+      if (kv[0] && kv[0].toLowerCase() === 'lang' && kv[1]) {
+        var val = decodeURIComponent(kv[1]).toLowerCase();
+        if (val === 'ko' || val === 'en') return val;
+      }
+    }
+    return null;
+  }
+
+  function safeLocalStorage() {
+    try {
+      if (typeof root !== 'undefined' && root.localStorage) {
+        return root.localStorage;
+      }
+    } catch (err) {
+      return null;
+    }
+    return null;
+  }
+
+  function detectInitialLanguage(options) {
+    options = options || {};
+    var search =
+      options.search !== undefined
+        ? options.search
+        : typeof root !== 'undefined' && root.location
+          ? root.location.search
+          : '';
+    var urlLang = parseQueryLang(search);
+    if (urlLang) return urlLang;
+
+    var store = options.storage !== undefined ? options.storage : safeLocalStorage();
+    if (store) {
+      try {
+        var saved = store.getItem(LANG_STORAGE_KEY);
+        if (saved === 'ko' || saved === 'en') return saved;
+      } catch (err) {
+        // Ignore storage errors
+      }
+    }
+
+    var navLang =
+      options.navigatorLanguage !== undefined
+        ? options.navigatorLanguage
+        : typeof root !== 'undefined' && root.navigator
+          ? root.navigator.language || root.navigator.userLanguage || ''
+          : '';
+    if (String(navLang).toLowerCase().indexOf('ko') === 0) {
+      return 'ko';
+    }
+    return 'en';
+  }
+
+  function saveLanguage(lang, storageOverride) {
+    var code = normalizeLang(lang);
+    var store = storageOverride !== undefined ? storageOverride : safeLocalStorage();
+    if (!store) return false;
+    try {
+      store.setItem(LANG_STORAGE_KEY, code);
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function extractPlaceholders(str) {
+    var seen = {};
+    var list = [];
+    String(str).replace(/\{([a-zA-Z0-9_]+)(?:\|[^}]+)?\}/g, function (_, name) {
+      if (!seen[name]) {
+        seen[name] = true;
+        list.push(name);
+      }
+      return '';
+    });
+    list.sort();
+    return list;
+  }
+
+  NS.I18n = {
+    LANG_STORAGE_KEY: LANG_STORAGE_KEY,
+    STRINGS: STRINGS,
+    BOSS_EN_TO_INDEX: BOSS_EN_TO_INDEX,
+    analyzeEnding: analyzeEnding,
+    pickParticle: pickParticle,
+    withParticle: withParticle,
+    t: t,
+    resolveMonsterName: resolveMonsterName,
+    resolveContract: resolveContract,
+    resolveCauseOfDeath: resolveCauseOfDeath,
+    resolveLogEntry: resolveLogEntry,
+    resolveGear: resolveGear,
+    resolvePerk: resolvePerk,
+    detectInitialLanguage: detectInitialLanguage,
+    saveLanguage: saveLanguage,
+    extractPlaceholders: extractPlaceholders
+  };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = NS.I18n;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : window);

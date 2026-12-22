@@ -4,6 +4,7 @@
   var NS = (root.AshBogiron = root.AshBogiron || {});
 
   var TILE_SIZE = 24;
+  var CANVAS_FONT = '"Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", Consolas, monospace';
 
   function createRenderer(canvas) {
     var ctx = canvas.getContext('2d');
@@ -13,6 +14,10 @@
       cones: [],
       snaps: []
     };
+
+    function t(lang, key, params) {
+      return NS.I18n ? NS.I18n.t(lang, key, params) : key;
+    }
 
     function spawnEvents(events) {
       var now = performance.now();
@@ -29,7 +34,9 @@
           effects.floats.push({
             x: ev.x,
             y: ev.y,
-            text: '-' + ev.amount + (ev.effective ? '' : ' WEAK'),
+            kind: 'monster_hit',
+            amount: ev.amount,
+            effective: ev.effective,
             color: ev.fire ? '#ff9f4d' : ev.effective ? '#fff0c4' : '#b2bcc7',
             start: now,
             duration: 680
@@ -45,7 +52,9 @@
           effects.floats.push({
             x: ev.x,
             y: ev.y,
-            text: '-' + ev.amount + (ev.kind === 'toxic' ? ' TOX' : ''),
+            kind: 'player_hit',
+            amount: ev.amount,
+            hitKind: ev.kind,
             color: ev.kind === 'toxic' ? '#a6e665' : '#ff6b63',
             start: now,
             duration: 720
@@ -54,7 +63,8 @@
           effects.floats.push({
             x: ev.x,
             y: ev.y,
-            text: '+' + ev.amount + ' HP',
+            kind: 'heal',
+            amount: ev.amount,
             color: '#7fe089',
             start: now,
             duration: 700
@@ -63,7 +73,9 @@
           effects.floats.push({
             x: ev.x,
             y: ev.y,
-            text: ev.text,
+            kind: 'pickup',
+            textKey: ev.textKey,
+            slotKey: ev.slotKey || null,
             color: '#f2cc6d',
             start: now,
             duration: 700
@@ -72,7 +84,9 @@
           effects.floats.push({
             x: ev.x,
             y: ev.y,
-            text: ev.text,
+            kind: 'key',
+            textKey: ev.textKey,
+            text: ev.text || '',
             color: ev.tone === 'mist' ? '#b8d7f0' : ev.tone === 'good' ? '#8ce399' : '#f2c15b',
             start: now,
             duration: 650
@@ -92,6 +106,28 @@
           });
         }
       }
+    }
+
+    function resolveFloatText(flt, lang) {
+      if (flt.kind === 'monster_hit') {
+        return '-' + flt.amount + (flt.effective ? '' : ' ' + t(lang, 'canvas.weak'));
+      }
+      if (flt.kind === 'player_hit') {
+        return '-' + flt.amount + (flt.hitKind === 'toxic' ? ' ' + t(lang, 'canvas.tox') : '');
+      }
+      if (flt.kind === 'heal') {
+        return t(lang, 'canvas.heal', { amount: flt.amount });
+      }
+      if (flt.kind === 'pickup') {
+        if (flt.slotKey) {
+          return t(lang, 'canvas.pickup_gear', { slot: t(lang, 'slot.' + flt.slotKey) });
+        }
+        return t(lang, flt.textKey || 'canvas.pickup_potion');
+      }
+      if (flt.textKey) {
+        return t(lang, flt.textKey);
+      }
+      return flt.text || '';
     }
 
     function clearEffects() {
@@ -253,24 +289,26 @@
 
     function drawStateTag(px, py, text, bg, fg) {
       ctx.save();
-      ctx.font = 'bold 8px monospace';
-      var w = Math.max(22, ctx.measureText(text).width + 4);
+      ctx.font = 'bold 8.5px ' + CANVAS_FONT;
+      var w = Math.max(24, Math.ceil(ctx.measureText(text).width) + 6);
       var x = px + TILE_SIZE / 2 - w / 2;
-      var y = py - 9;
+      if (x < 1) x = 1;
+      if (x + w > canvas.width - 1) x = canvas.width - 1 - w;
+      var y = py - 10;
       if (y < 1) y = py + TILE_SIZE + 1;
       ctx.fillStyle = bg;
-      ctx.fillRect(x, y, w, 9);
+      ctx.fillRect(x, y, w, 10);
       ctx.strokeStyle = fg;
       ctx.lineWidth = 0.8;
-      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, 8);
+      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, 9);
       ctx.fillStyle = fg;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, px + TILE_SIZE / 2, y + 4.8);
+      ctx.fillText(text, x + w / 2, y + 5.4);
       ctx.restore();
     }
 
-    function drawMonster(m, px, py, now) {
+    function drawMonster(m, px, py, now, lang) {
       ctx.save();
 
       if (m.kind === 'drowned') {
@@ -293,7 +331,7 @@
         ctx.fillRect(px + 14, py + 9, 2, 2);
         drawCornerBadge(px, py, 'D', '#1a2822', '#cde6d8');
         if (m.energy >= 50) {
-          drawStateTag(px, py, 'READY', '#2a1d14', '#f2bf66');
+          drawStateTag(px, py, t(lang, 'canvas.ready'), '#2a1d14', '#f2bf66');
         }
       } else if (m.kind === 'wolf') {
         // Low canine silhouette with ears & tail
@@ -319,7 +357,7 @@
         ctx.stroke();
         drawCornerBadge(px, py, 'W', '#261e16', '#f2dec0');
         if (m.fleeing) {
-          drawStateTag(px, py, 'FLEE!', '#3d2a12', '#ffd166');
+          drawStateTag(px, py, t(lang, 'canvas.flee'), '#3d2a12', '#ffd166');
         }
       } else if (m.kind === 'wraith') {
         var isMist = m.intangibleTurns > 0;
@@ -348,7 +386,7 @@
         ctx.globalAlpha = 1;
         drawCornerBadge(px, py, 'R', '#152530', '#d4f0ff');
         if (isMist) {
-          drawStateTag(px, py, 'MIST', '#132a38', '#bfe6ff');
+          drawStateTag(px, py, t(lang, 'canvas.mist'), '#132a38', '#bfe6ff');
         }
       } else if (m.isBoss) {
         // Tall antlered forest spirit silhouette
@@ -399,7 +437,7 @@
       ctx.restore();
     }
 
-    function drawPlayer(state, px, py) {
+    function drawPlayer(state, px, py, lang) {
       var p = state.player;
       ctx.save();
 
@@ -461,13 +499,13 @@
         ctx.moveTo(px + 3, py + 16);
         ctx.lineTo(px + 21, py + 20);
         ctx.stroke();
-        drawStateTag(px, py, 'ROOT ' + p.rootedTurns, '#3b240e', '#ffd26e');
+        drawStateTag(px, py, t(lang, 'canvas.root_turns', { turns: p.rootedTurns }), '#3b240e', '#ffd26e');
       }
 
       ctx.restore();
     }
 
-    function drawRootWarning(trap, px, py, now) {
+    function drawRootWarning(trap, px, py, now, lang) {
       var pulse = 0.55 + 0.45 * Math.sin(now * 0.012);
       ctx.save();
       ctx.fillStyle = 'rgba(218, 128, 38, ' + (0.22 + 0.2 * pulse).toFixed(2) + ')';
@@ -488,13 +526,14 @@
       ctx.lineTo(px + 4, py + 20);
       ctx.stroke();
 
-      drawStateTag(px, py, '! ROOT !', '#4a1e0d', '#ffe07d');
+      drawStateTag(px, py, t(lang, 'canvas.root_warn'), '#4a1e0d', '#ffe07d');
       ctx.restore();
     }
 
-    function render(state, now) {
+    function render(state, now, lang) {
       if (!state || !state.map) return;
       now = now || performance.now();
+      lang = lang || 'en';
       var map = state.map;
       var w = map.width;
       var h = map.height;
@@ -551,7 +590,7 @@
       // 3. Pending boss root warnings (always clearly visible!)
       for (var rt = 0; rt < state.pendingRoots.length; rt++) {
         var trap = state.pendingRoots[rt];
-        drawRootWarning(trap, trap.x * TILE_SIZE, trap.y * TILE_SIZE, now);
+        drawRootWarning(trap, trap.x * TILE_SIZE, trap.y * TILE_SIZE, now, lang);
       }
 
       // 4. Fire cone animations
@@ -563,11 +602,11 @@
         activeCones.push(cone);
         ctx.save();
         for (var ct = 0; ct < cone.tiles.length; ct++) {
-          var t = cone.tiles[ct];
+          var tilePos = cone.tiles[ct];
           ctx.fillStyle = 'rgba(245, 118, 38, ' + ((1 - age) * 0.72).toFixed(2) + ')';
-          ctx.fillRect(t.x * TILE_SIZE + 2, t.y * TILE_SIZE + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+          ctx.fillRect(tilePos.x * TILE_SIZE + 2, tilePos.y * TILE_SIZE + 2, TILE_SIZE - 4, TILE_SIZE - 4);
           ctx.fillStyle = 'rgba(255, 226, 120, ' + ((1 - age) * 0.65).toFixed(2) + ')';
-          ctx.fillRect(t.x * TILE_SIZE + 6, t.y * TILE_SIZE + 6, TILE_SIZE - 12, TILE_SIZE - 12);
+          ctx.fillRect(tilePos.x * TILE_SIZE + 6, tilePos.y * TILE_SIZE + 6, TILE_SIZE - 12, TILE_SIZE - 12);
         }
         ctx.restore();
       }
@@ -598,12 +637,12 @@
         var m = map.monsters[mi];
         if (m.hp <= 0) continue;
         if (state.visible[m.y * w + m.x]) {
-          drawMonster(m, m.x * TILE_SIZE, m.y * TILE_SIZE, now);
+          drawMonster(m, m.x * TILE_SIZE, m.y * TILE_SIZE, now, lang);
         }
       }
 
       // 7. Player
-      drawPlayer(state, state.player.x * TILE_SIZE, state.player.y * TILE_SIZE);
+      drawPlayer(state, state.player.x * TILE_SIZE, state.player.y * TILE_SIZE, lang);
 
       // 8. Hit flashes
       var activeFlashes = [];
@@ -638,16 +677,17 @@
         var tAge = (now - flt.start) / flt.duration;
         if (tAge >= 1) continue;
         activeFloats.push(flt);
+        var label = resolveFloatText(flt, lang);
         ctx.save();
         ctx.globalAlpha = Math.min(1, (1 - tAge) * 1.4);
-        ctx.font = 'bold 11px monospace';
+        ctx.font = 'bold 11px ' + CANVAS_FONT;
         ctx.textAlign = 'center';
         var fx = flt.x * TILE_SIZE + TILE_SIZE / 2;
         var fy = flt.y * TILE_SIZE - tAge * 18 + 6;
         ctx.fillStyle = '#0c0907';
-        ctx.fillText(flt.text, fx + 1, fy + 1);
+        ctx.fillText(label, fx + 1, fy + 1);
         ctx.fillStyle = flt.color;
-        ctx.fillText(flt.text, fx, fy);
+        ctx.fillText(label, fx, fy);
         ctx.restore();
       }
       effects.floats = activeFloats;
