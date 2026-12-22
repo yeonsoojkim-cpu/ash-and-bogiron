@@ -28,15 +28,25 @@
       seedInput: document.getElementById('seed-input'),
       startBtn: document.getElementById('start-btn'),
       rerollBtn: document.getElementById('reroll-btn'),
+      continueWrap: document.getElementById('continue-wrap'),
+      continueBtn: document.getElementById('continue-btn'),
+      continueMeta: document.getElementById('continue-meta'),
+      overwriteConfirm: document.getElementById('overwrite-confirm'),
+      overwriteMsg: document.getElementById('overwrite-msg'),
+      overwriteConfirmBtn: document.getElementById('overwrite-confirm-btn'),
+      overwriteCancelBtn: document.getElementById('overwrite-cancel-btn'),
 
       headerRuin: document.getElementById('header-ruin'),
       headerSeed: document.getElementById('header-seed'),
       helpToggleBtn: document.getElementById('help-toggle-btn'),
       newRunBtn: document.getElementById('new-run-btn'),
 
+      summaryStrip: document.getElementById('summary-strip'),
+      summaryCoinsCell: document.getElementById('summary-coins-cell'),
       statFloor: document.getElementById('stat-floor'),
       statTurn: document.getElementById('stat-turn'),
       statKills: document.getElementById('stat-kills'),
+      statCoins: document.getElementById('stat-coins'),
 
       hpText: document.getElementById('hp-text'),
       hpFill: document.getElementById('hp-fill'),
@@ -56,6 +66,8 @@
 
       btnCrossbow: document.getElementById('btn-crossbow'),
       crossbowStatus: document.getElementById('crossbow-status'),
+      btnBoltCycle: document.getElementById('btn-bolt-cycle'),
+      boltCycleStatus: document.getElementById('bolt-cycle-status'),
       btnPotion: document.getElementById('btn-potion'),
       btnOil: document.getElementById('btn-oil'),
       btnFire: document.getElementById('btn-fire'),
@@ -71,6 +83,25 @@
 
       perkOverlay: document.getElementById('perk-overlay'),
       perkCards: document.getElementById('perk-cards'),
+
+      villageOverlay: document.getElementById('village-overlay'),
+      villageBox: document.getElementById('village-box'),
+      villageBg: document.getElementById('village-bg'),
+      villageTitle: document.getElementById('village-title'),
+      villageCoins: document.getElementById('village-coins'),
+      villageBreakdown: document.getElementById('village-breakdown'),
+      villageUnlockBanner: document.getElementById('village-unlock-banner'),
+      villageSummary: document.getElementById('village-summary'),
+      npcPortraitInn: document.getElementById('npc-portrait-inn'),
+      npcPortraitSmith: document.getElementById('npc-portrait-smith'),
+      npcPortraitHerbalist: document.getElementById('npc-portrait-herbalist'),
+      villageItemsInn: document.getElementById('village-items-inn'),
+      villageItemsSmith: document.getElementById('village-items-smith'),
+      villageItemsHerbalist: document.getElementById('village-items-herbalist'),
+      villageLeaveBtn: document.getElementById('village-leave-btn'),
+      villageLeaveConfirm: document.getElementById('village-leave-confirm'),
+      villageLeaveConfirmYes: document.getElementById('village-leave-confirm-yes'),
+      villageLeaveConfirmNo: document.getElementById('village-leave-confirm-no'),
 
       helpOverlay: document.getElementById('help-overlay'),
       helpCloseBtn: document.getElementById('help-close-btn'),
@@ -91,6 +122,106 @@
     var helpOpen = false;
     var runRecorded = false;
     var lastSavedBest = null;
+    var villageDelayTimer = null;
+    var villageTransitionPending = false;
+    var leaveConfirmOpen = false;
+    var pendingNewSeed = null;
+
+    function prefersReducedMotion() {
+      try {
+        return !!(
+          typeof window !== 'undefined' &&
+          window.matchMedia &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        );
+      } catch (err) {
+        return false;
+      }
+    }
+
+    function cancelVillageDelay() {
+      if (villageDelayTimer !== null) {
+        clearTimeout(villageDelayTimer);
+        villageDelayTimer = null;
+      }
+      villageTransitionPending = false;
+    }
+
+    function applyOptionalVillageArt() {
+      if (!NS.Sprites || !NS.Sprites.getSpriteUrl) return;
+      var bgUrl = NS.Sprites.getSpriteUrl('village');
+      if (els.villageBg) {
+        if (bgUrl) {
+          var bgImg = new Image();
+          bgImg.onload = function () {
+            if (bgImg.naturalWidth > 0) {
+              els.villageBg.style.backgroundImage = 'url("' + bgUrl + '")';
+            }
+          };
+          bgImg.onerror = function () {
+            els.villageBg.style.backgroundImage = '';
+          };
+          bgImg.src = bgUrl;
+        } else {
+          els.villageBg.style.backgroundImage = '';
+        }
+      }
+
+      var portraits = [
+        [els.npcPortraitInn, 'npc_inn'],
+        [els.npcPortraitSmith, 'npc_smith'],
+        [els.npcPortraitHerbalist, 'npc_herbalist']
+      ];
+      for (var i = 0; i < portraits.length; i++) {
+        var imgEl = portraits[i][0];
+        var spriteName = portraits[i][1];
+        if (!imgEl) continue;
+        var pUrl = NS.Sprites.getSpriteUrl(spriteName);
+        if (!pUrl) {
+          imgEl.classList.add('hidden');
+          continue;
+        }
+        (function (el, url) {
+          el.onload = function () {
+            if (el.naturalWidth > 0) {
+              el.classList.remove('hidden');
+            } else {
+              el.classList.add('hidden');
+            }
+          };
+          el.onerror = function () {
+            el.classList.add('hidden');
+          };
+          el.src = url;
+        })(imgEl, pUrl);
+      }
+    }
+
+    function updateTitleSaveUI() {
+      var summary = NS.Save ? NS.Save.getSaveSummary() : null;
+      if (els.continueWrap && els.continueMeta) {
+        if (summary) {
+          els.continueMeta.textContent = t('title.continue_meta', {
+            floor: summary.floor,
+            level: summary.level,
+            seed: summary.seed
+          });
+          els.continueWrap.classList.remove('hidden');
+        } else {
+          els.continueWrap.classList.add('hidden');
+        }
+      }
+      if (!summary && els.overwriteConfirm) {
+        els.overwriteConfirm.classList.add('hidden');
+        pendingNewSeed = null;
+      } else if (summary && els.overwriteConfirm && !els.overwriteConfirm.classList.contains('hidden')) {
+        els.overwriteMsg.textContent = t('title.overwrite_prompt', {
+          floor: summary.floor,
+          level: summary.level,
+          seed: summary.seed
+        });
+      }
+    }
 
     function t(key, params) {
       return I18n.t(currentLang, key, params);
@@ -224,6 +355,11 @@
           escapeHtml(t('end.pay')) +
           '</span><strong>' +
           escapeHtml(contract.reward) +
+          '</strong></div>' +
+          '<div class="end-row"><span>' +
+          escapeHtml(t('end.coins_left')) +
+          '</span><strong>' +
+          escapeHtml(t('end.coins_val', { coins: state.player.coins || 0 })) +
           '</strong></div>'
         : '<div class="end-row"><span>' +
           escapeHtml(t('end.cause')) +
@@ -231,6 +367,7 @@
           escapeHtml(causeText) +
           '</strong></div>';
 
+      var maxFloorDisplay = NS.Content.getMaxFloor(NS.Engine.getAreas(state));
       els.endStats.innerHTML =
         '<div class="end-row"><span>' +
         escapeHtml(t('end.seed')) +
@@ -242,7 +379,7 @@
         '</span><strong>' +
         state.floor +
         ' / ' +
-        NS.Engine.MAX_FLOOR +
+        maxFloorDisplay +
         '</strong></div>' +
         '<div class="end-row"><span>' +
         escapeHtml(t('end.kills')) +
@@ -264,6 +401,125 @@
       els.endOverlay.classList.remove('hidden');
     }
 
+    function renderVillageScreen() {
+      if (!state || state.status !== 'village' || !els.villageOverlay) return;
+      var p = state.player;
+      var contract = I18n.resolveContract(currentLang, state.contract);
+      var vInfo = state.village || { contractCoins: 0, killCoins: 0, totalEarned: 0 };
+
+      els.villageTitle.textContent = contract.village;
+      els.villageCoins.textContent = t('village.coins_val', { coins: p.coins || 0 });
+      els.villageBreakdown.textContent = t('village.breakdown', {
+        contract: vInfo.contractCoins || 0,
+        kills: vInfo.killCoins || 0,
+        total: vInfo.totalEarned || 0
+      });
+
+      if (vInfo.earnedUnlockId && els.villageUnlockBanner) {
+        els.villageUnlockBanner.textContent = t('village.unlock_banner', {
+          name: t('shop.' + vInfo.earnedUnlockId + '.name'),
+          summary: t('shop.' + vInfo.earnedUnlockId + '.effect')
+        });
+        els.villageUnlockBanner.classList.remove('hidden');
+      } else if (els.villageUnlockBanner) {
+        els.villageUnlockBanner.classList.add('hidden');
+      }
+
+      // Hunter summary
+      var upg = p.upgrades || {};
+      var upgParts = [];
+      if (upg.steel > 0) upgParts.push(t('village.upg_steel', { val: upg.steel * 2 }));
+      if (upg.silver > 0) upgParts.push(t('village.upg_silver', { val: upg.silver * 2 }));
+      if (upg.armor > 0) upgParts.push(t('village.upg_armor', { val: upg.armor }));
+      if (upg.crossbow > 0) upgParts.push(t('village.upg_crossbow', { val: upg.crossbow * 3 }));
+      if (upg.antler_charm > 0) upgParts.push(t('village.upg_antler_charm'));
+
+      var upgText =
+        upgParts.length > 0
+          ? t('village.summary_upgrades', { list: upgParts.join(', ') })
+          : t('village.summary_upgrades_none');
+
+      var summaryChips = [
+        t('village.summary_hp', { hp: p.hp, maxHp: p.maxHp }),
+        t('village.summary_potions', { count: p.potions || 0 }),
+        t('village.summary_oils', { count: p.oils || 0 }),
+        t('village.summary_bolts', {
+          normal: p.bolts || 0,
+          fire: p.boltsFire || 0,
+          barbed: p.boltsBarbed || 0
+        }),
+        upgText
+      ];
+      els.villageSummary.innerHTML = summaryChips
+        .map(function (txt) {
+          return '<span class="village-summary-chip">' + escapeHtml(txt) + '</span>';
+        })
+        .join('');
+
+      function renderPlace(container, placeName) {
+        if (!container) return;
+        var entries = NS.Village.getShopItemsForPlace(state, placeName);
+        var html = '';
+        for (var i = 0; i < entries.length; i++) {
+          var e = entries[i];
+          var item = e.item;
+          var nameText = t('shop.' + item.id + '.name');
+          var effText = t('shop.' + item.id + '.effect');
+          var priceText =
+            e.price === 0 ? t('village.price_free') : t('village.price_coins', { price: e.price });
+          var ownedText =
+            e.max !== null
+              ? t('village.owned_of_max', { owned: e.owned, max: e.max })
+              : t('village.owned_count', { owned: e.owned });
+          var reasonText = e.ok ? '' : t('village.reason_' + e.reason);
+
+          html +=
+            '<button class="shop-item-btn" type="button" data-shop-id="' +
+            escapeHtml(item.id) +
+            '"' +
+            (e.ok ? '' : ' disabled') +
+            '>' +
+            '<div class="shop-item-top">' +
+            '<span class="shop-item-name">' +
+            escapeHtml(nameText) +
+            '</span>' +
+            '<span class="shop-item-price">' +
+            escapeHtml(priceText) +
+            '</span>' +
+            '</div>' +
+            '<div class="shop-item-effect">' +
+            escapeHtml(effText) +
+            '</div>' +
+            '<div class="shop-item-meta">' +
+            '<span class="shop-item-owned">' +
+            escapeHtml(ownedText) +
+            '</span>' +
+            (reasonText
+              ? '<span class="shop-item-reason">' + escapeHtml(reasonText) + '</span>'
+              : '') +
+            '</div>' +
+            '</button>';
+        }
+        container.innerHTML = html;
+      }
+
+      renderPlace(els.villageItemsInn, 'inn');
+      renderPlace(els.villageItemsSmith, 'smith');
+      renderPlace(els.villageItemsHerbalist, 'herbalist');
+
+      var hasNext = NS.Village.hasNextArea(state);
+      els.villageLeaveBtn.textContent = hasNext
+        ? t('village.leave_next')
+        : t('village.leave_victory');
+      if (leaveConfirmOpen && !NS.Village.hasAffordablePurchase(state)) {
+        leaveConfirmOpen = false;
+      }
+      els.villageLeaveConfirm.classList.toggle('hidden', !leaveConfirmOpen);
+      els.villageLeaveBtn.classList.toggle('hidden', leaveConfirmOpen);
+
+      els.villageOverlay.classList.remove('hidden');
+    }
+
     function setLanguage(nextLang, persist) {
       currentLang = nextLang === 'ko' ? 'ko' : 'en';
       if (persist) {
@@ -271,8 +527,12 @@
       }
       applyStaticTranslations();
       updateContractPreview(els.seedInput.value.trim() || previewSeed);
+      updateTitleSaveUI();
       if (state) {
         updateHud();
+        if (state.status === 'village' && !villageTransitionPending) {
+          renderVillageScreen();
+        }
         if (state.status === 'dead' || state.status === 'victory') {
           renderEndScreen();
         }
@@ -291,13 +551,69 @@
       setLanguage(desired, true);
     }
 
-    function startNewRun(explicitSeed) {
+    function requestNewRun(explicitSeed) {
       var chosenSeed = explicitSeed;
       if (!chosenSeed) {
         var typed = els.seedInput.value.trim();
         chosenSeed = typed || previewSeed || generateRandomSeedLabel();
       }
-      state = NS.Engine.createGame(chosenSeed);
+      var existing = NS.Save ? NS.Save.getSaveSummary() : null;
+      if (existing && !els.titleOverlay.classList.contains('hidden')) {
+        pendingNewSeed = chosenSeed;
+        els.overwriteMsg.textContent = t('title.overwrite_prompt', {
+          floor: existing.floor,
+          level: existing.level,
+          seed: existing.seed
+        });
+        els.overwriteConfirm.classList.remove('hidden');
+        if (els.overwriteConfirmBtn) els.overwriteConfirmBtn.focus();
+        return;
+      }
+      startNewRun(chosenSeed);
+    }
+
+    function startNewRun(explicitSeed) {
+      cancelVillageDelay();
+      var chosenSeed = explicitSeed;
+      if (!chosenSeed) {
+        var typed = els.seedInput.value.trim();
+        chosenSeed = typed || previewSeed || generateRandomSeedLabel();
+      }
+      pendingNewSeed = null;
+      leaveConfirmOpen = false;
+      var unlocked = NS.Storage.loadUnlocks();
+      state = NS.Engine.createGame(chosenSeed, { unlocked: unlocked });
+      runRecorded = false;
+      lastSavedBest = null;
+      helpOpen = false;
+      renderer.clearEffects();
+      renderer.snapCamera(state);
+
+      if (NS.Save) {
+        NS.Save.saveGame(state);
+      }
+
+      els.titleOverlay.classList.add('hidden');
+      if (els.overwriteConfirm) els.overwriteConfirm.classList.add('hidden');
+      els.endOverlay.classList.add('hidden');
+      els.helpOverlay.classList.add('hidden');
+      els.perkOverlay.classList.add('hidden');
+      if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
+
+      updateHud();
+    }
+
+    function continueSavedRun() {
+      if (!NS.Save) return;
+      var restored = NS.Save.loadGame();
+      if (!restored) {
+        updateTitleSaveUI();
+        return;
+      }
+      cancelVillageDelay();
+      pendingNewSeed = null;
+      leaveConfirmOpen = false;
+      state = restored;
       runRecorded = false;
       lastSavedBest = null;
       helpOpen = false;
@@ -305,21 +621,41 @@
       renderer.snapCamera(state);
 
       els.titleOverlay.classList.add('hidden');
+      if (els.overwriteConfirm) els.overwriteConfirm.classList.add('hidden');
       els.endOverlay.classList.add('hidden');
       els.helpOverlay.classList.add('hidden');
       els.perkOverlay.classList.add('hidden');
+      if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
 
       updateHud();
+      if (state.status === 'village') {
+        renderVillageScreen();
+        focusFirstVillageControl();
+      }
     }
 
     function showTitleScreen() {
+      cancelVillageDelay();
+      leaveConfirmOpen = false;
+      pendingNewSeed = null;
       previewSeed = generateRandomSeedLabel();
       els.seedInput.value = '';
       updateContractPreview(previewSeed);
+      if (els.overwriteConfirm) els.overwriteConfirm.classList.add('hidden');
+      updateTitleSaveUI();
       els.endOverlay.classList.add('hidden');
       els.perkOverlay.classList.add('hidden');
       els.helpOverlay.classList.add('hidden');
+      if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
       els.titleOverlay.classList.remove('hidden');
+    }
+
+    function focusFirstVillageControl() {
+      if (!els.villageOverlay || els.villageOverlay.classList.contains('hidden')) return;
+      var firstBtn = els.villageOverlay.querySelector('button:not(:disabled):not(.hidden)');
+      if (firstBtn && typeof firstBtn.focus === 'function') {
+        firstBtn.focus();
+      }
     }
 
     function updateHud() {
@@ -334,9 +670,18 @@
       });
       els.headerSeed.textContent = t('ui.seed_label', { seed: state.seed });
 
-      els.statFloor.textContent = state.floor + ' / ' + NS.Engine.MAX_FLOOR;
+      var curArea = NS.Engine.getCurrentArea(state);
+      var hudMaxFloor = curArea ? curArea.lastFloor : NS.Engine.MAX_FLOOR;
+      els.statFloor.textContent = state.floor + ' / ' + hudMaxFloor;
       els.statTurn.textContent = String(state.turns);
       els.statKills.textContent = String(state.kills);
+
+      var showCoins = (p.coins || 0) > 0 || state.status === 'village';
+      if (els.summaryCoinsCell && els.statCoins && els.summaryStrip) {
+        els.statCoins.textContent = String(p.coins || 0);
+        els.summaryCoinsCell.classList.toggle('hidden', !showCoins);
+        els.summaryStrip.classList.toggle('has-coins', showCoins);
+      }
 
       // Bars
       els.hpText.textContent = p.hp + ' / ' + p.maxHp;
@@ -381,18 +726,56 @@
 
       // Satchel & Crossbow
       if (els.btnCrossbow && els.crossbowStatus) {
-        var xbowKey = p.crossbowLoaded
-          ? 'hud.xbow_ready'
-          : p.bolts > 0
-            ? 'hud.xbow_reload'
-            : 'hud.xbow_empty';
-        els.crossbowStatus.textContent = t(xbowKey, {
-          bolts: p.bolts,
-          max: stats.maxBolts
-        });
+        var hasSpecial = NS.Engine.hasAnySpecialBolts(p);
+        var selType = p.selectedBolt || 'normal';
+        var selCount = NS.Engine.getBoltCount(p, selType);
+        var selMax = NS.Engine.getBoltMax(selType);
+        var totalBolts = (p.bolts || 0) + (p.boltsFire || 0) + (p.boltsBarbed || 0);
+
+        if (!hasSpecial) {
+          var xbowKey = p.crossbowLoaded
+            ? 'hud.xbow_ready'
+            : p.bolts > 0
+              ? 'hud.xbow_reload'
+              : 'hud.xbow_empty';
+          els.crossbowStatus.textContent = t(xbowKey, {
+            bolts: p.bolts,
+            max: stats.maxBolts
+          });
+          if (els.btnBoltCycle) {
+            els.btnBoltCycle.classList.add('hidden');
+          }
+        } else {
+          if (p.crossbowLoaded) {
+            var loadedType = p.loadedBolt || 'normal';
+            els.crossbowStatus.textContent = t('hud.xbow_ready_typed', {
+              type: t('hud.bolt_' + loadedType),
+              bolts: selCount,
+              max: selMax
+            });
+          } else if (totalBolts > 0) {
+            els.crossbowStatus.textContent = t('hud.xbow_reload_typed', {
+              type: t('hud.bolt_' + selType),
+              bolts: selCount,
+              max: selMax
+            });
+          } else {
+            els.crossbowStatus.textContent = t('hud.xbow_empty', { max: stats.maxBolts });
+          }
+          if (els.btnBoltCycle && els.boltCycleStatus) {
+            els.boltCycleStatus.textContent = t('hud.bolt_cycle_val', {
+              type: t('hud.bolt_' + selType),
+              bolts: selCount,
+              max: selMax
+            });
+            els.btnBoltCycle.classList.remove('hidden');
+            els.btnBoltCycle.disabled = state.status !== 'playing' || totalBolts <= 0;
+          }
+        }
+
         els.btnCrossbow.classList.toggle('crossbow-loaded', !!p.crossbowLoaded);
         els.btnCrossbow.disabled =
-          state.status !== 'playing' || (!p.crossbowLoaded && p.bolts <= 0);
+          state.status !== 'playing' || (!p.crossbowLoaded && totalBolts <= 0);
       }
       els.potionCount.textContent = String(p.potions);
       els.oilCount.textContent = String(p.oils);
@@ -565,6 +948,9 @@
       // End screen
       if ((state.status === 'dead' || state.status === 'victory') && !runRecorded) {
         runRecorded = true;
+        if (NS.Save) {
+          NS.Save.clearSave();
+        }
         var runRecord = {
           victory: state.status === 'victory',
           seed: state.seed,
@@ -579,11 +965,65 @@
       }
     }
 
+    function persistCurrentRun() {
+      if (!NS.Save || !state) return;
+      if (state.status === 'dead' || state.status === 'victory') {
+        NS.Save.clearSave();
+      } else {
+        NS.Save.saveGame(state);
+      }
+    }
+
+    function scheduleVillageReveal() {
+      leaveConfirmOpen = false;
+      var delayMs = prefersReducedMotion() ? 0 : 950;
+      if (delayMs <= 0) {
+        villageTransitionPending = false;
+        renderVillageScreen();
+        focusFirstVillageControl();
+        return;
+      }
+      villageTransitionPending = true;
+      villageDelayTimer = setTimeout(function () {
+        villageDelayTimer = null;
+        villageTransitionPending = false;
+        if (state && state.status === 'village') {
+          renderVillageScreen();
+          focusFirstVillageControl();
+        }
+      }, delayMs);
+    }
+
     function dispatchAction(action) {
-      if (!state || state.status !== 'playing' || helpOpen) return;
+      if (!state || state.status !== 'playing' || helpOpen || villageTransitionPending) return;
+      var prevStatus = state.status;
       var res = NS.Engine.stepTurn(state, action);
       if (res.events && res.events.length > 0) {
         renderer.spawnEvents(res.events, state);
+      }
+
+      if (prevStatus !== 'village' && state.status === 'village') {
+        if (state.village && state.village.areaUnlockId) {
+          var grantRes = NS.Storage.grantUnlock(state.village.areaUnlockId);
+          state.village.earnedUnlockId = grantRes.isNew ? state.village.areaUnlockId : null;
+        }
+        persistCurrentRun();
+        updateHud();
+        scheduleVillageReveal();
+        return;
+      }
+
+      if (res.acted) {
+        persistCurrentRun();
+      }
+      updateHud();
+    }
+
+    function handleCycleBolt() {
+      if (!state || state.status !== 'playing' || helpOpen || villageTransitionPending) return;
+      var res = NS.Engine.cycleBoltType(state);
+      if (res.changed) {
+        persistCurrentRun();
       }
       updateHud();
     }
@@ -592,8 +1032,40 @@
       if (!state || state.status !== 'levelup') return;
       var res = NS.Engine.choosePerk(state, index);
       if (res.ok) {
+        persistCurrentRun();
         updateHud();
       }
+    }
+
+    function handleVillageBuy(itemId) {
+      if (!state || state.status !== 'village' || villageTransitionPending) return;
+      var res = NS.Village.buyShopItem(state, itemId);
+      if (res.ok) {
+        leaveConfirmOpen = false;
+        persistCurrentRun();
+        updateHud();
+        renderVillageScreen();
+      }
+    }
+
+    function handleVillageLeave(force) {
+      if (!state || state.status !== 'village' || villageTransitionPending) return;
+      if (!force && NS.Village.hasAffordablePurchase(state)) {
+        leaveConfirmOpen = true;
+        renderVillageScreen();
+        if (els.villageLeaveConfirmNo) els.villageLeaveConfirmNo.focus();
+        return;
+      }
+      leaveConfirmOpen = false;
+      var res = NS.Village.leaveVillage(state);
+      if (!res.ok) return;
+      if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
+      if (res.outcome === 'next_area') {
+        renderer.clearEffects();
+        renderer.snapCamera(state);
+      }
+      persistCurrentRun();
+      updateHud();
     }
 
     function toggleHelp(force) {
@@ -606,6 +1078,7 @@
       if (!els.titleOverlay.classList.contains('hidden')) return 'title';
       if (!state) return 'title';
       if (state.status === 'dead' || state.status === 'victory') return 'end';
+      if (state.status === 'village') return 'village';
       if (state.status === 'levelup') return 'levelup';
       return 'playing';
     }
@@ -621,17 +1094,65 @@
     els.rerollBtn.addEventListener('click', function () {
       previewSeed = generateRandomSeedLabel();
       els.seedInput.value = '';
+      pendingNewSeed = null;
+      if (els.overwriteConfirm) els.overwriteConfirm.classList.add('hidden');
       updateContractPreview(previewSeed);
     });
 
     els.seedInput.addEventListener('input', function () {
       var val = els.seedInput.value.trim();
+      pendingNewSeed = null;
+      if (els.overwriteConfirm) els.overwriteConfirm.classList.add('hidden');
       updateContractPreview(val || previewSeed);
     });
 
     els.startBtn.addEventListener('click', function () {
-      startNewRun();
+      requestNewRun();
     });
+
+    if (els.continueBtn) {
+      els.continueBtn.addEventListener('click', function () {
+        continueSavedRun();
+      });
+    }
+    if (els.overwriteConfirmBtn) {
+      els.overwriteConfirmBtn.addEventListener('click', function () {
+        var seedToUse = pendingNewSeed || els.seedInput.value.trim() || previewSeed;
+        startNewRun(seedToUse);
+      });
+    }
+    if (els.overwriteCancelBtn) {
+      els.overwriteCancelBtn.addEventListener('click', function () {
+        pendingNewSeed = null;
+        if (els.overwriteConfirm) els.overwriteConfirm.classList.add('hidden');
+      });
+    }
+
+    if (els.villageOverlay) {
+      els.villageOverlay.addEventListener('click', function (ev) {
+        var shopBtn = ev.target.closest('[data-shop-id]');
+        if (shopBtn && !shopBtn.disabled) {
+          handleVillageBuy(shopBtn.getAttribute('data-shop-id'));
+        }
+      });
+    }
+    if (els.villageLeaveBtn) {
+      els.villageLeaveBtn.addEventListener('click', function () {
+        handleVillageLeave(false);
+      });
+    }
+    if (els.villageLeaveConfirmYes) {
+      els.villageLeaveConfirmYes.addEventListener('click', function () {
+        handleVillageLeave(true);
+      });
+    }
+    if (els.villageLeaveConfirmNo) {
+      els.villageLeaveConfirmNo.addEventListener('click', function () {
+        leaveConfirmOpen = false;
+        renderVillageScreen();
+        if (els.villageLeaveBtn) els.villageLeaveBtn.focus();
+      });
+    }
 
     els.helpToggleBtn.addEventListener('click', function () {
       toggleHelp();
@@ -663,6 +1184,11 @@
         dispatchAction({ type: 'crossbow' });
       });
     }
+    if (els.btnBoltCycle) {
+      els.btnBoltCycle.addEventListener('click', function () {
+        handleCycleBolt();
+      });
+    }
     els.btnPotion.addEventListener('click', function () {
       dispatchAction({ type: 'potion' });
     });
@@ -683,8 +1209,37 @@
     });
 
     window.addEventListener('keydown', function (ev) {
+      var screen = getCurrentScreen();
+      // Trap Tab inside the village dialog and support Enter cleanly via ev.code
+      if (screen === 'village' && !helpOpen && !villageTransitionPending) {
+        if (ev.code === 'Tab' && !ev.ctrlKey && !ev.altKey && !ev.metaKey && els.villageOverlay) {
+          var focusables = Array.prototype.slice.call(
+            els.villageOverlay.querySelectorAll('button:not(:disabled)')
+          ).filter(function (b) {
+            return !b.classList.contains('hidden') && !b.closest('.hidden');
+          });
+          if (focusables.length > 0) {
+            ev.preventDefault();
+            var idx = focusables.indexOf(document.activeElement);
+            var nextIdx = ev.shiftKey
+              ? (idx <= 0 ? focusables.length - 1 : idx - 1)
+              : (idx + 1) % focusables.length;
+            focusables[nextIdx].focus();
+            return;
+          }
+        }
+        if ((ev.code === 'Enter' || ev.code === 'NumpadEnter') && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+          var active = document.activeElement;
+          if (active && els.villageOverlay && els.villageOverlay.contains(active) && active.tagName === 'BUTTON' && !active.disabled) {
+            ev.preventDefault();
+            active.click();
+            return;
+          }
+        }
+      }
+
       var mapped = NS.Input.mapKeyEvent(ev, {
-        screen: getCurrentScreen(),
+        screen: screen,
         helpOpen: helpOpen,
         inTextInput: document.activeElement === els.seedInput
       });
@@ -696,11 +1251,19 @@
         toggleHelp();
       } else if (mapped.type === 'close_help') {
         toggleHelp(false);
+      } else if (mapped.type === 'village_escape') {
+        if (leaveConfirmOpen) {
+          leaveConfirmOpen = false;
+          renderVillageScreen();
+          if (els.villageLeaveBtn) els.villageLeaveBtn.focus();
+        }
       } else if (mapped.type === 'toggle_minimap') {
         showMinimap = !showMinimap;
         NS.Storage.saveMinimapVisible(showMinimap);
+      } else if (mapped.type === 'cycle_bolt') {
+        handleCycleBolt();
       } else if (mapped.type === 'start_game') {
-        startNewRun();
+        requestNewRun();
       } else if (mapped.type === 'restart') {
         startNewRun(generateRandomSeedLabel());
       } else if (mapped.type === 'choose_perk') {
@@ -719,7 +1282,9 @@
     }
 
     applyStaticTranslations();
+    applyOptionalVillageArt();
     updateContractPreview(previewSeed);
+    updateTitleSaveUI();
     requestAnimationFrame(tick);
   }
 

@@ -1,0 +1,766 @@
+(function (root) {
+  'use strict';
+
+  var NS = (root.AshBogiron = root.AshBogiron || {});
+  var RNG = NS.RNG || (typeof require === 'function' ? require('./rng.js') : null);
+  var Content = NS.Content || (typeof require === 'function' ? require('./content.js') : null);
+  var Engine = NS.Engine || (typeof require === 'function' ? require('./engine.js') : null);
+
+  var SAVE_STORAGE_KEY = 'ash_bogiron_save_v1';
+  var SAVE_FORMAT = 'ash_bogiron_save';
+  var SAVE_VERSION = 1;
+  var VALID_STATUSES = {
+    playing: true,
+    levelup: true,
+    village: true
+  };
+  var VALID_BOLT_TYPES = {
+    normal: true,
+    fire: true,
+    barbed: true
+  };
+
+  function safeGetLocalStorage() {
+    try {
+      if (typeof root !== 'undefined' && root.localStorage) {
+        return root.localStorage;
+      }
+    } catch (err) {
+      return null;
+    }
+    return null;
+  }
+
+  function isFiniteInt(n) {
+    return typeof n === 'number' && isFinite(n) && Math.floor(n) === n;
+  }
+
+  function packUint8Digits(arr) {
+    var chars = new Array(arr.length);
+    for (var i = 0; i < arr.length; i++) {
+      var v = arr[i];
+      chars[i] = String(v >= 0 && v <= 9 ? v : 0);
+    }
+    return chars.join('');
+  }
+
+  function unpackUint8Digits(str, expectedLen, maxVal) {
+    if (typeof str !== 'string' || str.length !== expectedLen) return null;
+    var out = new Uint8Array(expectedLen);
+    for (var i = 0; i < expectedLen; i++) {
+      var code = str.charCodeAt(i) - 48;
+      if (code < 0 || code > maxVal) return null;
+      out[i] = code;
+    }
+    return out;
+  }
+
+  function cloneMonsterForSave(m) {
+    var out = {
+      id: m.id,
+      kind: m.kind,
+      name: m.name,
+      bossIndex: typeof m.bossIndex === 'number' ? m.bossIndex : null,
+      category: m.category,
+      glyph: m.glyph,
+      x: m.x,
+      y: m.y,
+      hp: m.hp,
+      maxHp: m.maxHp,
+      atk: m.atk,
+      speed: m.speed,
+      energy: m.energy,
+      xp: m.xp,
+      isBoss: !!m.isBoss,
+      phaseWalls: !!m.phaseWalls,
+      intangibleTurns: m.intangibleTurns || 0,
+      fleeing: !!m.fleeing,
+      awake: !!m.awake,
+      rootCooldown: m.rootCooldown || 0,
+      summonCooldown: m.summonCooldown || 0,
+      lastAction: m.lastAction || null
+    };
+    if (m.size && m.size !== 1) out.size = m.size;
+    if (typeof m.phase === 'number') out.phase = m.phase;
+    if (typeof m.nextRootWide === 'boolean') out.nextRootWide = m.nextRootWide;
+    if (typeof m.aimCooldown === 'number') out.aimCooldown = m.aimCooldown;
+    if (m.burnTurns > 0) out.burnTurns = m.burnTurns;
+    if (m.pinnedTurns > 0) out.pinnedTurns = m.pinnedTurns;
+    return out;
+  }
+
+  function serializeState(state) {
+    if (!state || !VALID_STATUSES[state.status] || !state.map || !state.player || !state.rng) {
+      return null;
+    }
+
+    var map = state.map;
+    var p = state.player;
+    var upg = p.upgrades || {};
+
+    var monsters = [];
+    for (var mi = 0; mi < map.monsters.length; mi++) {
+      monsters.push(cloneMonsterForSave(map.monsters[mi]));
+    }
+
+    var items = [];
+    for (var ii = 0; ii < map.items.length; ii++) {
+      var it = map.items[ii];
+      var copy = {
+        id: it.id,
+        type: it.type,
+        gearId: it.gearId || null,
+        name: it.name,
+        glyph: it.glyph
+      };
+      if (typeof it.count === 'number') copy.count = it.count;
+      copy.x = it.x;
+      copy.y = it.y;
+      if (it.boltType) copy.boltType = it.boltType;
+      items.push(copy);
+    }
+
+    var rooms = [];
+    if (Array.isArray(map.rooms)) {
+      for (var ri = 0; ri < map.rooms.length; ri++) {
+        var r = map.rooms[ri];
+        rooms.push({ x: r.x, y: r.y, w: r.w, h: r.h });
+      }
+    }
+
+    var pendingRoots = [];
+    if (Array.isArray(state.pendingRoots)) {
+      for (var pr = 0; pr < state.pendingRoots.length; pr++) {
+        var rt = state.pendingRoots[pr];
+        var rtTiles = [];
+        if (Array.isArray(rt.tiles)) {
+          for (var rti = 0; rti < rt.tiles.length; rti++) {
+            rtTiles.push({ x: rt.tiles[rti].x, y: rt.tiles[rti].y });
+          }
+        }
+        pendingRoots.push({
+          x: rt.x,
+          y: rt.y,
+          tiles: rtTiles,
+          wide: !!rt.wide,
+          turnsRemaining: rt.turnsRemaining,
+          damage: rt.damage,
+          duration: rt.duration,
+          sourceName: rt.sourceName,
+          sourceBossIndex: typeof rt.sourceBossIndex === 'number' ? rt.sourceBossIndex : null
+        });
+      }
+    }
+
+    var pendingAims = [];
+    if (Array.isArray(state.pendingAims)) {
+      for (var pa = 0; pa < state.pendingAims.length; pa++) {
+        var am = state.pendingAims[pa];
+        var amTiles = [];
+        if (Array.isArray(am.tiles)) {
+          for (var ati = 0; ati < am.tiles.length; ati++) {
+            amTiles.push({ x: am.tiles[ati].x, y: am.tiles[ati].y });
+          }
+        }
+        pendingAims.push({
+          monsterId: am.monsterId,
+          fromX: am.fromX,
+          fromY: am.fromY,
+          dx: am.dx,
+          dy: am.dy,
+          tiles: amTiles
+        });
+      }
+    }
+
+    var pendingPerkIds = null;
+    if (Array.isArray(state.pendingPerks)) {
+      pendingPerkIds = [];
+      for (var pk = 0; pk < state.pendingPerks.length; pk++) {
+        pendingPerkIds.push(state.pendingPerks[pk].id);
+      }
+    }
+
+    var logCopy = [];
+    if (Array.isArray(state.log)) {
+      for (var li = 0; li < state.log.length; li++) {
+        var entry = state.log[li];
+        logCopy.push({
+          turn: entry.turn,
+          key: entry.key,
+          params: entry.params || {},
+          tone: entry.tone || 'info'
+        });
+      }
+    }
+
+    var spawnedGearIds = {};
+    if (state.spawnedGearIds && typeof state.spawnedGearIds === 'object') {
+      for (var gk in state.spawnedGearIds) {
+        if (Object.prototype.hasOwnProperty.call(state.spawnedGearIds, gk) && state.spawnedGearIds[gk]) {
+          spawnedGearIds[gk] = true;
+        }
+      }
+    }
+
+    var villageCopy = null;
+    if (state.village && typeof state.village === 'object') {
+      villageCopy = {
+        areaIndex: state.village.areaIndex || 0,
+        contractCoins: state.village.contractCoins || 0,
+        killCoins: state.village.killCoins || 0,
+        totalEarned: state.village.totalEarned || 0,
+        rested: !!state.village.rested,
+        areaUnlockId: state.village.areaUnlockId || null,
+        earnedUnlockId: state.village.earnedUnlockId || null
+      };
+    }
+
+    var payload = {
+      format: SAVE_FORMAT,
+      v: SAVE_VERSION,
+      seed: String(state.seed),
+      rngState: state.rng.getState() >>> 0,
+      floorSeeds: state.floorSeeds.slice(),
+      contract: {
+        villageIndex: state.contract.villageIndex,
+        employerIndex: state.contract.employerIndex,
+        ruinIndex: state.contract.ruinIndex,
+        bossIndex: state.contract.bossIndex,
+        rewardIndex: state.contract.rewardIndex,
+        hookIndex: state.contract.hookIndex,
+        village: state.contract.village,
+        employer: state.contract.employer,
+        ruin: state.contract.ruin,
+        bossName: state.contract.bossName,
+        reward: state.contract.reward,
+        rewardCoins:
+          typeof state.contract.rewardCoins === 'number'
+            ? state.contract.rewardCoins
+            : Content.REWARD_COINS[state.contract.rewardIndex] || 0,
+        summary: state.contract.summary,
+        title: state.contract.title
+      },
+      areaIndex: typeof state.areaIndex === 'number' ? state.areaIndex : 0,
+      areaKills: typeof state.areaKills === 'number' ? state.areaKills : 0,
+      floor: state.floor,
+      turns: state.turns,
+      kills: state.kills,
+      status: state.status,
+      spawnedGearIds: spawnedGearIds,
+      unlocked: Array.isArray(state.unlocked) ? state.unlocked.slice() : [],
+      village: villageCopy,
+      pendingPerkIds: pendingPerkIds,
+      pendingRoots: pendingRoots,
+      pendingAims: pendingAims,
+      log: logCopy,
+      player: {
+        x: p.x,
+        y: p.y,
+        hp: p.hp,
+        maxHp: p.maxHp,
+        stamina: p.stamina,
+        maxStamina: p.maxStamina,
+        toxicity: p.toxicity,
+        level: p.level,
+        xp: p.xp,
+        nextXp: p.nextXp,
+        blade: p.blade,
+        oilCharges: {
+          steel: p.oilCharges ? p.oilCharges.steel || 0 : 0,
+          silver: p.oilCharges ? p.oilCharges.silver || 0 : 0
+        },
+        potions: p.potions,
+        oils: p.oils,
+        crossbowLoaded: !!p.crossbowLoaded,
+        loadedBolt: p.crossbowLoaded ? p.loadedBolt || 'normal' : null,
+        selectedBolt: p.selectedBolt || 'normal',
+        bolts: p.bolts,
+        boltsFire: p.boltsFire || 0,
+        boltsBarbed: p.boltsBarbed || 0,
+        coins: p.coins || 0,
+        upgrades: {
+          steel: upg.steel || 0,
+          silver: upg.silver || 0,
+          armor: upg.armor || 0,
+          crossbow: upg.crossbow || 0,
+          antler_charm: upg.antler_charm || 0
+        },
+        baseDamage: p.baseDamage,
+        baseArmor: p.baseArmor,
+        facing: {
+          dx: p.facing && typeof p.facing.dx === 'number' ? p.facing.dx : 1,
+          dy: p.facing && typeof p.facing.dy === 'number' ? p.facing.dy : 0
+        },
+        rootedTurns: p.rootedTurns || 0,
+        gear: Array.isArray(p.gear) ? p.gear.slice() : [],
+        perks: Array.isArray(p.perks) ? p.perks.slice() : []
+      },
+      map: {
+        floor: map.floor,
+        width: map.width,
+        height: map.height,
+        tiles: packUint8Digits(map.tiles),
+        explored: packUint8Digits(map.explored),
+        rooms: rooms,
+        startPos: map.startPos ? { x: map.startPos.x, y: map.startPos.y } : { x: p.x, y: p.y },
+        stairsPos: map.stairsPos ? { x: map.stairsPos.x, y: map.stairsPos.y } : null,
+        bossPos: map.bossPos ? { x: map.bossPos.x, y: map.bossPos.y } : null,
+        items: items,
+        monsters: monsters
+      }
+    };
+
+    if (Array.isArray(state.areas) && state.areas.length > 0) {
+      payload.areas = state.areas;
+    }
+
+    return payload;
+  }
+
+  function deserializeState(raw) {
+    if (!raw) return null;
+    var data = raw;
+    if (typeof raw === 'string') {
+      try {
+        data = JSON.parse(raw);
+      } catch (err) {
+        return null;
+      }
+    }
+    if (!data || typeof data !== 'object') return null;
+    if (data.format !== SAVE_FORMAT || data.v !== SAVE_VERSION) return null;
+    if (!VALID_STATUSES[data.status]) return null;
+    if (typeof data.seed !== 'string' || data.seed.length === 0) return null;
+    if (!isFiniteInt(data.rngState) || data.rngState < 0 || data.rngState > 4294967295) return null;
+    if (!Array.isArray(data.floorSeeds) || data.floorSeeds.length === 0) return null;
+    for (var fs = 0; fs < data.floorSeeds.length; fs++) {
+      if (typeof data.floorSeeds[fs] !== 'string') return null;
+    }
+    if (!isFiniteInt(data.floor) || data.floor < 1) return null;
+    if (!isFiniteInt(data.turns) || data.turns < 0) return null;
+    if (!isFiniteInt(data.kills) || data.kills < 0) return null;
+    if (!isFiniteInt(data.areaIndex) || data.areaIndex < 0) return null;
+    if (!isFiniteInt(data.areaKills) || data.areaKills < 0) return null;
+
+    var c = data.contract;
+    if (
+      !c ||
+      typeof c !== 'object' ||
+      !isFiniteInt(c.villageIndex) ||
+      !isFiniteInt(c.employerIndex) ||
+      !isFiniteInt(c.ruinIndex) ||
+      !isFiniteInt(c.bossIndex) ||
+      !isFiniteInt(c.rewardIndex) ||
+      !isFiniteInt(c.hookIndex)
+    ) {
+      return null;
+    }
+
+    var m = data.map;
+    if (!m || typeof m !== 'object' || !isFiniteInt(m.width) || !isFiniteInt(m.height)) return null;
+    if (m.width < 3 || m.height < 3 || m.width > 128 || m.height > 128) return null;
+    var tileCount = m.width * m.height;
+    var tiles = unpackUint8Digits(m.tiles, tileCount, 2);
+    var explored = unpackUint8Digits(m.explored, tileCount, 1);
+    if (!tiles || !explored) return null;
+    if (!Array.isArray(m.items) || !Array.isArray(m.monsters) || !Array.isArray(m.rooms)) return null;
+    if (!m.startPos || !isFiniteInt(m.startPos.x) || !isFiniteInt(m.startPos.y)) return null;
+
+    var p = data.player;
+    if (
+      !p ||
+      typeof p !== 'object' ||
+      !isFiniteInt(p.x) ||
+      !isFiniteInt(p.y) ||
+      p.x < 0 ||
+      p.x >= m.width ||
+      p.y < 0 ||
+      p.y >= m.height ||
+      !isFiniteInt(p.hp) ||
+      !isFiniteInt(p.maxHp) ||
+      p.maxHp <= 0 ||
+      !isFiniteInt(p.stamina) ||
+      !isFiniteInt(p.maxStamina) ||
+      !isFiniteInt(p.toxicity) ||
+      !isFiniteInt(p.level) ||
+      p.level < 1 ||
+      !isFiniteInt(p.xp) ||
+      !isFiniteInt(p.nextXp) ||
+      (p.blade !== 'steel' && p.blade !== 'silver') ||
+      !p.oilCharges ||
+      !isFiniteInt(p.oilCharges.steel) ||
+      !isFiniteInt(p.oilCharges.silver) ||
+      !isFiniteInt(p.potions) ||
+      !isFiniteInt(p.oils) ||
+      !isFiniteInt(p.bolts) ||
+      !isFiniteInt(p.boltsFire) ||
+      !isFiniteInt(p.boltsBarbed) ||
+      !isFiniteInt(p.coins) ||
+      p.coins < 0 ||
+      !isFiniteInt(p.baseDamage) ||
+      !isFiniteInt(p.baseArmor) ||
+      !Array.isArray(p.gear) ||
+      !Array.isArray(p.perks) ||
+      !p.facing ||
+      !isFiniteInt(p.facing.dx) ||
+      !isFiniteInt(p.facing.dy)
+    ) {
+      return null;
+    }
+
+    var selectedBolt = VALID_BOLT_TYPES[p.selectedBolt] ? p.selectedBolt : 'normal';
+    var loadedBolt = p.crossbowLoaded
+      ? VALID_BOLT_TYPES[p.loadedBolt]
+        ? p.loadedBolt
+        : 'normal'
+      : null;
+
+    // Validate & rebuild pendingPerks when status === 'levelup'
+    var pendingPerks = null;
+    if (data.status === 'levelup') {
+      if (!Array.isArray(data.pendingPerkIds) || data.pendingPerkIds.length === 0) return null;
+      pendingPerks = [];
+      for (var pi = 0; pi < data.pendingPerkIds.length; pi++) {
+        var pkDef = Content.getPerkById(data.pendingPerkIds[pi]);
+        if (!pkDef) return null;
+        pendingPerks.push(pkDef);
+      }
+    }
+
+    // Validate village data when status === 'village'
+    var village = null;
+    if (data.status === 'village') {
+      if (!data.village || typeof data.village !== 'object') return null;
+      village = {
+        areaIndex: isFiniteInt(data.village.areaIndex) ? data.village.areaIndex : data.areaIndex,
+        contractCoins: isFiniteInt(data.village.contractCoins) ? data.village.contractCoins : 0,
+        killCoins: isFiniteInt(data.village.killCoins) ? data.village.killCoins : 0,
+        totalEarned: isFiniteInt(data.village.totalEarned) ? data.village.totalEarned : 0,
+        rested: !!data.village.rested,
+        areaUnlockId: typeof data.village.areaUnlockId === 'string' ? data.village.areaUnlockId : null,
+        earnedUnlockId: typeof data.village.earnedUnlockId === 'string' ? data.village.earnedUnlockId : null
+      };
+    }
+
+    // Rebuild monsters & map by ID so pendingAims can share exact object references
+    var monsters = [];
+    var monsterById = {};
+    for (var mi = 0; mi < m.monsters.length; mi++) {
+      var rawM = m.monsters[mi];
+      if (!rawM || typeof rawM !== 'object' || typeof rawM.id !== 'string' || typeof rawM.kind !== 'string') {
+        return null;
+      }
+      if (!isFiniteInt(rawM.x) || !isFiniteInt(rawM.y) || !isFiniteInt(rawM.hp) || !isFiniteInt(rawM.maxHp)) {
+        return null;
+      }
+      var mon = {
+        id: rawM.id,
+        kind: rawM.kind,
+        name: rawM.name || rawM.kind,
+        bossIndex: typeof rawM.bossIndex === 'number' ? rawM.bossIndex : null,
+        category: rawM.category || 'cursed',
+        glyph: rawM.glyph || '?',
+        x: rawM.x,
+        y: rawM.y,
+        hp: rawM.hp,
+        maxHp: rawM.maxHp,
+        atk: isFiniteInt(rawM.atk) ? rawM.atk : 5,
+        speed: isFiniteInt(rawM.speed) ? rawM.speed : 100,
+        energy: isFiniteInt(rawM.energy) ? rawM.energy : 0,
+        xp: isFiniteInt(rawM.xp) ? rawM.xp : 10,
+        isBoss: !!rawM.isBoss,
+        phaseWalls: !!rawM.phaseWalls,
+        intangibleTurns: isFiniteInt(rawM.intangibleTurns) ? rawM.intangibleTurns : 0,
+        fleeing: !!rawM.fleeing,
+        awake: !!rawM.awake,
+        rootCooldown: isFiniteInt(rawM.rootCooldown) ? rawM.rootCooldown : 0,
+        summonCooldown: isFiniteInt(rawM.summonCooldown) ? rawM.summonCooldown : 0,
+        lastAction: rawM.lastAction || null
+      };
+      if (rawM.kind === 'boss' || rawM.isBoss) {
+        mon.size = isFiniteInt(rawM.size) ? rawM.size : 2;
+        mon.phase = isFiniteInt(rawM.phase) ? rawM.phase : 1;
+        mon.nextRootWide = !!rawM.nextRootWide;
+      } else if (rawM.size && rawM.size !== 1) {
+        mon.size = rawM.size;
+      }
+      if (rawM.kind === 'slinger') {
+        mon.aim = null;
+        mon.aimCooldown = isFiniteInt(rawM.aimCooldown) ? rawM.aimCooldown : 0;
+      }
+      if (isFiniteInt(rawM.burnTurns) && rawM.burnTurns > 0) {
+        mon.burnTurns = rawM.burnTurns;
+      }
+      if (isFiniteInt(rawM.pinnedTurns) && rawM.pinnedTurns > 0) {
+        mon.pinnedTurns = rawM.pinnedTurns;
+      }
+      monsters.push(mon);
+      monsterById[mon.id] = mon;
+    }
+
+    // Rebuild pendingAims and link shared monster.aim references
+    var pendingAims = [];
+    if (Array.isArray(data.pendingAims)) {
+      for (var pa = 0; pa < data.pendingAims.length; pa++) {
+        var rawA = data.pendingAims[pa];
+        if (!rawA || typeof rawA !== 'object' || typeof rawA.monsterId !== 'string') return null;
+        var aTiles = [];
+        if (Array.isArray(rawA.tiles)) {
+          for (var ati = 0; ati < rawA.tiles.length; ati++) {
+            aTiles.push({ x: rawA.tiles[ati].x, y: rawA.tiles[ati].y });
+          }
+        }
+        var aimObj = {
+          monsterId: rawA.monsterId,
+          fromX: rawA.fromX,
+          fromY: rawA.fromY,
+          dx: rawA.dx,
+          dy: rawA.dy,
+          tiles: aTiles
+        };
+        pendingAims.push(aimObj);
+        if (monsterById[aimObj.monsterId]) {
+          monsterById[aimObj.monsterId].aim = aimObj;
+        }
+      }
+    }
+
+    var pendingRoots = [];
+    if (Array.isArray(data.pendingRoots)) {
+      for (var pr = 0; pr < data.pendingRoots.length; pr++) {
+        var rawR = data.pendingRoots[pr];
+        if (!rawR || typeof rawR !== 'object' || !isFiniteInt(rawR.x) || !isFiniteInt(rawR.y)) return null;
+        var rTiles = [];
+        if (Array.isArray(rawR.tiles)) {
+          for (var rti = 0; rti < rawR.tiles.length; rti++) {
+            rTiles.push({ x: rawR.tiles[rti].x, y: rawR.tiles[rti].y });
+          }
+        }
+        pendingRoots.push({
+          x: rawR.x,
+          y: rawR.y,
+          tiles: rTiles,
+          wide: !!rawR.wide,
+          turnsRemaining: isFiniteInt(rawR.turnsRemaining) ? rawR.turnsRemaining : 1,
+          damage: isFiniteInt(rawR.damage) ? rawR.damage : 9,
+          duration: isFiniteInt(rawR.duration) ? rawR.duration : 2,
+          sourceName: rawR.sourceName || 'Boss',
+          sourceBossIndex: typeof rawR.sourceBossIndex === 'number' ? rawR.sourceBossIndex : null
+        });
+      }
+    }
+
+    var items = [];
+    for (var ii = 0; ii < m.items.length; ii++) {
+      var rawIt = m.items[ii];
+      if (!rawIt || typeof rawIt !== 'object' || !isFiniteInt(rawIt.x) || !isFiniteInt(rawIt.y)) return null;
+      var itemObj = {
+        id: rawIt.id || 'item_' + ii,
+        type: rawIt.type,
+        gearId: rawIt.gearId || null,
+        name: rawIt.name || '',
+        glyph: rawIt.glyph || '?'
+      };
+      if (typeof rawIt.count === 'number') itemObj.count = rawIt.count;
+      itemObj.x = rawIt.x;
+      itemObj.y = rawIt.y;
+      if (rawIt.boltType) itemObj.boltType = rawIt.boltType;
+      items.push(itemObj);
+    }
+
+    var rooms = [];
+    for (var ri = 0; ri < m.rooms.length; ri++) {
+      var rm = m.rooms[ri];
+      rooms.push({ x: rm.x, y: rm.y, w: rm.w, h: rm.h });
+    }
+
+    var log = [];
+    if (Array.isArray(data.log)) {
+      for (var li = 0; li < data.log.length; li++) {
+        var le = data.log[li];
+        if (!le || typeof le !== 'object') continue;
+        log.push({
+          turn: isFiniteInt(le.turn) ? le.turn : 0,
+          key: le.key,
+          params: le.params && typeof le.params === 'object' ? le.params : {},
+          tone: le.tone || 'info'
+        });
+      }
+    }
+
+    var upg = p.upgrades && typeof p.upgrades === 'object' ? p.upgrades : {};
+    var restored = {
+      seed: data.seed,
+      rng: RNG.fromState(data.seed, data.rngState),
+      floorSeeds: data.floorSeeds.slice(),
+      contract: {
+        villageIndex: c.villageIndex,
+        employerIndex: c.employerIndex,
+        ruinIndex: c.ruinIndex,
+        bossIndex: c.bossIndex,
+        rewardIndex: c.rewardIndex,
+        hookIndex: c.hookIndex,
+        village: c.village,
+        employer: c.employer,
+        ruin: c.ruin,
+        bossName: c.bossName,
+        reward: c.reward,
+        rewardCoins:
+          typeof c.rewardCoins === 'number'
+            ? c.rewardCoins
+            : Content.REWARD_COINS[c.rewardIndex] || 0,
+        summary: c.summary,
+        title: c.title
+      },
+      areaIndex: data.areaIndex,
+      areaKills: data.areaKills,
+      floor: data.floor,
+      turns: data.turns,
+      kills: data.kills,
+      status: data.status,
+      causeOfDeath: null,
+      causeOfDeathInfo: null,
+      spawnedGearIds:
+        data.spawnedGearIds && typeof data.spawnedGearIds === 'object'
+          ? Object.assign({}, data.spawnedGearIds)
+          : {},
+      unlocked: Array.isArray(data.unlocked) ? data.unlocked.slice() : [],
+      village: village,
+      pendingPerks: pendingPerks,
+      pendingRoots: pendingRoots,
+      pendingAims: pendingAims,
+      log: log,
+      player: {
+        x: p.x,
+        y: p.y,
+        hp: p.hp,
+        maxHp: p.maxHp,
+        stamina: p.stamina,
+        maxStamina: p.maxStamina,
+        toxicity: p.toxicity,
+        level: p.level,
+        xp: p.xp,
+        nextXp: p.nextXp,
+        blade: p.blade,
+        oilCharges: {
+          steel: p.oilCharges.steel,
+          silver: p.oilCharges.silver
+        },
+        potions: p.potions,
+        oils: p.oils,
+        crossbowLoaded: !!p.crossbowLoaded,
+        loadedBolt: loadedBolt,
+        selectedBolt: selectedBolt,
+        bolts: p.bolts,
+        boltsFire: p.boltsFire,
+        boltsBarbed: p.boltsBarbed,
+        coins: p.coins,
+        upgrades: {
+          steel: isFiniteInt(upg.steel) ? upg.steel : 0,
+          silver: isFiniteInt(upg.silver) ? upg.silver : 0,
+          armor: isFiniteInt(upg.armor) ? upg.armor : 0,
+          crossbow: isFiniteInt(upg.crossbow) ? upg.crossbow : 0,
+          antler_charm: isFiniteInt(upg.antler_charm) ? upg.antler_charm : 0
+        },
+        baseDamage: p.baseDamage,
+        baseArmor: p.baseArmor,
+        facing: { dx: p.facing.dx, dy: p.facing.dy },
+        rootedTurns: isFiniteInt(p.rootedTurns) ? p.rootedTurns : 0,
+        gear: p.gear.slice(),
+        perks: p.perks.slice()
+      },
+      map: {
+        floor: isFiniteInt(m.floor) ? m.floor : data.floor,
+        width: m.width,
+        height: m.height,
+        tiles: tiles,
+        explored: explored,
+        rooms: rooms,
+        startPos: { x: m.startPos.x, y: m.startPos.y },
+        stairsPos: m.stairsPos ? { x: m.stairsPos.x, y: m.stairsPos.y } : null,
+        bossPos: m.bossPos ? { x: m.bossPos.x, y: m.bossPos.y } : null,
+        items: items,
+        monsters: monsters
+      },
+      visible: null,
+      distMap: null
+    };
+
+    if (Array.isArray(data.areas) && data.areas.length > 0) {
+      restored.areas = data.areas;
+    }
+
+    Engine.recomputeFov(restored);
+    return restored;
+  }
+
+  function saveGame(state, storageOverride) {
+    var store = storageOverride !== undefined ? storageOverride : safeGetLocalStorage();
+    if (!store) return false;
+    var payload = serializeState(state);
+    if (!payload) return false;
+    try {
+      store.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function loadGame(storageOverride) {
+    var store = storageOverride !== undefined ? storageOverride : safeGetLocalStorage();
+    if (!store) return null;
+    try {
+      var raw = store.getItem(SAVE_STORAGE_KEY);
+      if (!raw) return null;
+      return deserializeState(raw);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function getSaveSummary(storageOverride) {
+    var restored = loadGame(storageOverride);
+    if (!restored) return null;
+    return {
+      floor: restored.floor,
+      level: restored.player.level,
+      seed: restored.seed,
+      status: restored.status,
+      turns: restored.turns,
+      villageIndex: restored.contract.villageIndex
+    };
+  }
+
+  function clearSave(storageOverride) {
+    var store = storageOverride !== undefined ? storageOverride : safeGetLocalStorage();
+    if (!store) return false;
+    try {
+      if (typeof store.removeItem === 'function') {
+        store.removeItem(SAVE_STORAGE_KEY);
+      } else {
+        store.setItem(SAVE_STORAGE_KEY, '');
+      }
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  NS.Save = {
+    SAVE_STORAGE_KEY: SAVE_STORAGE_KEY,
+    SAVE_FORMAT: SAVE_FORMAT,
+    SAVE_VERSION: SAVE_VERSION,
+    serializeState: serializeState,
+    deserializeState: deserializeState,
+    saveGame: saveGame,
+    loadGame: loadGame,
+    getSaveSummary: getSaveSummary,
+    clearSave: clearSave
+  };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = NS.Save;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : window);

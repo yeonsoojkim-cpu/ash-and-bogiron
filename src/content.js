@@ -65,6 +65,95 @@
     '48 groats & a tallow candle that stays lit in rain'
   ];
 
+  var REWARD_COINS = [42, 55, 38, 60, 48];
+
+  var AREAS = [
+    {
+      id: 'bog_ruins',
+      index: 0,
+      firstFloor: 1,
+      lastFloor: 5,
+      bossKind: 'boss',
+      unlockId: 'antler_charm'
+    }
+  ];
+
+  var SHOP = [
+    {
+      id: 'inn_rest',
+      place: 'inn',
+      price: 0,
+      maxPerRun: null,
+      effect: { rest: true }
+    },
+    {
+      id: 'steel_edge',
+      place: 'smith',
+      price: 35,
+      maxPerRun: 2,
+      upgradeKey: 'steel',
+      effect: { steelDamage: 2 }
+    },
+    {
+      id: 'silver_edge',
+      place: 'smith',
+      price: 35,
+      maxPerRun: 2,
+      upgradeKey: 'silver',
+      effect: { silverDamage: 2 }
+    },
+    {
+      id: 'armour_plate',
+      place: 'smith',
+      price: 30,
+      maxPerRun: 1,
+      upgradeKey: 'armor',
+      effect: { armor: 1 }
+    },
+    {
+      id: 'crossbow_prod',
+      place: 'smith',
+      price: 30,
+      maxPerRun: 1,
+      upgradeKey: 'crossbow',
+      effect: { crossbowDamage: 3 }
+    },
+    {
+      id: 'antler_charm',
+      place: 'smith',
+      price: 30,
+      maxPerRun: 1,
+      upgradeKey: 'antler_charm',
+      requiresUnlock: 'antler_charm',
+      effect: { maxHp: 8, heal: 8 }
+    },
+    {
+      id: 'shop_potion',
+      place: 'herbalist',
+      price: 10,
+      maxPerRun: null,
+      effect: { potions: 1 }
+    },
+    {
+      id: 'shop_fire_bolts',
+      place: 'herbalist',
+      price: 15,
+      maxPerRun: null,
+      carryLimit: 9,
+      boltType: 'fire',
+      effect: { boltsFire: 3 }
+    },
+    {
+      id: 'shop_barbed_bolts',
+      place: 'herbalist',
+      price: 12,
+      maxPerRun: null,
+      carryLimit: 9,
+      boltType: 'barbed',
+      effect: { boltsBarbed: 2 }
+    }
+  ];
+
   var FLOOR_NOTES = [
     'Floor 1: Mud-slick flagstones and the smell of wet birch bark.',
     'Floor 2: Candle-wax crusts the alcoves. Something drags its heels nearby.',
@@ -296,9 +385,39 @@
       ruin: ruin,
       bossName: bossName,
       reward: reward,
+      rewardCoins: REWARD_COINS[rewardIndex] || 0,
       summary: hook,
       title: 'Notice from ' + village
     };
+  }
+
+  function getAreaByIndex(index, areasList) {
+    var list = areasList && areasList.length ? areasList : AREAS;
+    if (typeof index !== 'number' || index < 0 || index >= list.length) return null;
+    return list[index];
+  }
+
+  function getAreaForFloor(floor, areasList) {
+    var list = areasList && areasList.length ? areasList : AREAS;
+    for (var i = 0; i < list.length; i++) {
+      if (floor >= list[i].firstFloor && floor <= list[i].lastFloor) {
+        return list[i];
+      }
+    }
+    return list[0] || null;
+  }
+
+  function getMaxFloor(areasList) {
+    var list = areasList && areasList.length ? areasList : AREAS;
+    if (list.length === 0) return 5;
+    return list[list.length - 1].lastFloor;
+  }
+
+  function getShopItemById(id) {
+    for (var i = 0; i < SHOP.length; i++) {
+      if (SHOP[i].id === id) return SHOP[i];
+    }
+    return null;
   }
 
   function getGearById(id) {
@@ -318,11 +437,18 @@
   NS.Content = {
     GAME_TITLE: GAME_TITLE,
     GAME_SUBTITLE: GAME_SUBTITLE,
+    REWARD_COINS: REWARD_COINS,
+    AREAS: AREAS,
+    SHOP: SHOP,
     FLOOR_NOTES: FLOOR_NOTES,
     MONSTERS: MONSTERS,
     PERKS: PERKS,
     GEAR: GEAR,
     generateContract: generateContract,
+    getAreaByIndex: getAreaByIndex,
+    getAreaForFloor: getAreaForFloor,
+    getMaxFloor: getMaxFloor,
+    getShopItemById: getShopItemById,
     getGearById: getGearById,
     getPerkById: getPerkById
   };

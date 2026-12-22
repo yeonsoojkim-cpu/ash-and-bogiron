@@ -4,8 +4,10 @@
   var NS = (root.AshBogiron = root.AshBogiron || {});
   var STORAGE_KEY = 'ash_bogiron_best_run_v1';
   var MINIMAP_STORAGE_KEY = 'ash_bogiron_minimap_v1';
+  var UNLOCKS_STORAGE_KEY = 'ash_bogiron_unlocks_v1';
   var memoryFallback = null;
   var minimapFallback = true;
+  var unlocksFallback = [];
 
   function loadMinimapVisible(storageOverride) {
     var store = storageOverride !== undefined ? storageOverride : safeGetLocalStorage();
@@ -84,6 +86,65 @@
     };
   }
 
+  function normalizeUnlocksList(list) {
+    if (!Array.isArray(list)) return [];
+    var seen = {};
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var id = list[i];
+      if (typeof id === 'string' && id.length > 0 && !seen[id]) {
+        seen[id] = true;
+        out.push(id);
+      }
+    }
+    return out;
+  }
+
+  function loadUnlocks(storageOverride) {
+    var store = storageOverride !== undefined ? storageOverride : safeGetLocalStorage();
+    if (!store) return unlocksFallback.slice();
+    try {
+      var raw = store.getItem(UNLOCKS_STORAGE_KEY);
+      if (!raw) return unlocksFallback.slice();
+      var parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        unlocksFallback = normalizeUnlocksList(parsed);
+        return unlocksFallback.slice();
+      }
+    } catch (err) {
+      return unlocksFallback.slice();
+    }
+    return unlocksFallback.slice();
+  }
+
+  function grantUnlock(unlockId, storageOverride) {
+    if (typeof unlockId !== 'string' || !unlockId) {
+      return { unlocks: loadUnlocks(storageOverride), isNew: false };
+    }
+    var current = loadUnlocks(storageOverride);
+    var isNew = current.indexOf(unlockId) === -1;
+    if (isNew) {
+      current.push(unlockId);
+      unlocksFallback = current.slice();
+      var store = storageOverride !== undefined ? storageOverride : safeGetLocalStorage();
+      if (store) {
+        try {
+          store.setItem(UNLOCKS_STORAGE_KEY, JSON.stringify(current));
+        } catch (err) {
+          // Storage unavailable or full; keep working with unlocksFallback
+        }
+      }
+    }
+    return {
+      unlocks: current.slice(),
+      isNew: isNew
+    };
+  }
+
+  function hasUnlock(unlockId, storageOverride) {
+    return loadUnlocks(storageOverride).indexOf(unlockId) !== -1;
+  }
+
   function safeGetLocalStorage() {
     try {
       if (typeof root !== 'undefined' && root.localStorage) {
@@ -98,11 +159,15 @@
   NS.Storage = {
     STORAGE_KEY: STORAGE_KEY,
     MINIMAP_STORAGE_KEY: MINIMAP_STORAGE_KEY,
+    UNLOCKS_STORAGE_KEY: UNLOCKS_STORAGE_KEY,
     rankRun: rankRun,
     loadBestRun: loadBestRun,
     saveRunResult: saveRunResult,
     loadMinimapVisible: loadMinimapVisible,
-    saveMinimapVisible: saveMinimapVisible
+    saveMinimapVisible: saveMinimapVisible,
+    loadUnlocks: loadUnlocks,
+    grantUnlock: grantUnlock,
+    hasUnlock: hasUnlock
   };
 
   if (typeof module !== 'undefined' && module.exports) {

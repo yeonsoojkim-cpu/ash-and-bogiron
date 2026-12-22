@@ -19,9 +19,10 @@
     return h >>> 0;
   }
 
-  function createRng(seed) {
-    var state = hashSeed(seed);
-    if (state === 0) state = 0x9e3779b9;
+  function createRng(seed, initialState) {
+    var hasInitial = typeof initialState === 'number' && isFinite(initialState);
+    var state = hasInitial ? (initialState >>> 0) : hashSeed(seed);
+    if (!hasInitial && state === 0) state = 0x9e3779b9;
 
     function nextUint32() {
       state = (state + 0x6d2b79f5) >>> 0;
@@ -64,6 +65,10 @@
       return state;
     }
 
+    function setState(nextState) {
+      state = nextState >>> 0;
+    }
+
     return {
       seed: String(seed),
       next: next,
@@ -72,13 +77,19 @@
       chance: chance,
       pick: pick,
       shuffle: shuffle,
-      getState: getState
+      getState: getState,
+      setState: setState
     };
+  }
+
+  function fromState(seed, savedState) {
+    return createRng(seed, savedState);
   }
 
   NS.RNG = {
     hashSeed: hashSeed,
-    createRng: createRng
+    createRng: createRng,
+    fromState: fromState
   };
 
   if (typeof module !== 'undefined' && module.exports) {

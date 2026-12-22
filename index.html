@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ash &amp; Bogiron — Contract Roguelike</title>
-  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="stylesheet" href="style.css?v=7" />
 </head>
 <body>
   <div class="app-shell">
@@ -34,7 +34,7 @@
 
       <aside class="side-panel">
         <div class="card">
-          <div class="summary-strip">
+          <div id="summary-strip" class="summary-strip">
             <div class="summary-cell">
               <span class="summary-label" data-i18n="hud.floor">Floor</span>
               <span id="stat-floor" class="summary-val">1 / 5</span>
@@ -46,6 +46,10 @@
             <div class="summary-cell">
               <span class="summary-label" data-i18n="hud.kills">Kills</span>
               <span id="stat-kills" class="summary-val">0</span>
+            </div>
+            <div id="summary-coins-cell" class="summary-cell hidden">
+              <span class="summary-label" data-i18n="hud.coins">Coins</span>
+              <span id="stat-coins" class="summary-val">0</span>
             </div>
           </div>
         </div>
@@ -93,6 +97,9 @@
           <div class="action-grid">
             <button id="btn-crossbow" class="btn action-btn crossbow-btn crossbow-loaded" type="button">
               <span data-i18n="hud.btn_crossbow">[X] Crossbow</span><strong id="crossbow-status">LOADED · 5/10</strong>
+            </button>
+            <button id="btn-bolt-cycle" class="btn action-btn bolt-cycle-btn hidden" type="button">
+              <span data-i18n="hud.btn_bolt_cycle">[C] Bolt</span><strong id="bolt-cycle-status">Normal 5/10</strong>
             </button>
             <button id="btn-potion" class="btn action-btn" type="button">
               <span data-i18n="hud.btn_potion">[Q] Potion</span><strong id="potion-count">2</strong>
@@ -157,11 +164,83 @@
         <input id="seed-input" type="text" data-i18n-placeholder="title.seed_placeholder" placeholder="Leave blank for random seed" maxlength="32" />
         <button id="reroll-btn" class="btn" type="button" data-i18n="title.reroll">Reroll</button>
       </div>
+      <div id="continue-wrap" class="continue-box hidden">
+        <button id="continue-btn" class="btn btn-primary continue-btn" type="button">
+          <span data-i18n="title.continue">Continue</span>
+          <small id="continue-meta" class="continue-meta"></small>
+        </button>
+      </div>
       <div class="title-actions">
-        <span style="font-size:11.5px; color:var(--muted);" data-i18n="title.quick_keys">Arrows/WASD move · 1/2 blades · X crossbow · Q potion · O oil · F fire · ? help</span>
+        <span style="font-size:11.5px; color:var(--muted);" data-i18n="title.quick_keys">Arrows/WASD move · 1/2 blades · X/C crossbow · Q potion · O oil · F fire · ? help</span>
         <button id="start-btn" class="btn btn-primary" type="button" data-i18n="title.start">Accept Contract (Start)</button>
       </div>
+      <div id="overwrite-confirm" class="confirm-bar hidden">
+        <span id="overwrite-msg" class="confirm-msg"></span>
+        <div class="confirm-actions">
+          <button id="overwrite-confirm-btn" class="btn btn-danger" type="button" data-i18n="title.overwrite_confirm">Overwrite &amp; Start</button>
+          <button id="overwrite-cancel-btn" class="btn" type="button" data-i18n="title.overwrite_cancel">Cancel</button>
+        </div>
+      </div>
       <div id="contract-best" class="best-line"></div>
+    </div>
+  </div>
+
+  <!-- Village Overlay -->
+  <div id="village-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="village-title">
+    <div id="village-box" class="modal-box village-box">
+      <div id="village-bg" class="village-bg"></div>
+      <div class="village-content">
+        <div class="village-head">
+          <div class="village-title-col">
+            <h1 id="village-title">Siltford</h1>
+            <p class="village-subtitle" data-i18n="village.subtitle">Contract settled. Patch your wounds and spend your silver before moving on.</p>
+          </div>
+          <div class="village-coins-col">
+            <div class="village-coins-row">
+              <span class="village-coins-label" data-i18n="village.coins_label">Coins</span>
+              <strong id="village-coins" class="village-coins-val">0</strong>
+            </div>
+            <div id="village-breakdown" class="village-breakdown"></div>
+          </div>
+        </div>
+
+        <div id="village-unlock-banner" class="village-unlock-banner hidden"></div>
+        <div id="village-summary" class="village-summary"></div>
+
+        <div class="village-grid">
+          <section class="village-place-card">
+            <div class="place-head">
+              <img id="npc-portrait-inn" class="npc-portrait hidden" alt="" />
+              <h2 data-i18n="village.place_inn">The Inn</h2>
+            </div>
+            <div id="village-items-inn" class="place-items"></div>
+          </section>
+          <section class="village-place-card">
+            <div class="place-head">
+              <img id="npc-portrait-smith" class="npc-portrait hidden" alt="" />
+              <h2 data-i18n="village.place_smith">The Smith</h2>
+            </div>
+            <div id="village-items-smith" class="place-items"></div>
+          </section>
+          <section class="village-place-card">
+            <div class="place-head">
+              <img id="npc-portrait-herbalist" class="npc-portrait hidden" alt="" />
+              <h2 data-i18n="village.place_herbalist">The Herbalist</h2>
+            </div>
+            <div id="village-items-herbalist" class="place-items"></div>
+          </section>
+        </div>
+
+        <div class="village-footer">
+          <span class="village-kbd-hint" data-i18n="village.kbd_hint">Keyboard: Tab to move focus, Enter to buy or leave.</span>
+          <div id="village-leave-confirm" class="village-leave-confirm hidden">
+            <span class="confirm-msg" data-i18n="village.leave_confirm_msg">You can still afford supplies or rest here. Leave anyway?</span>
+            <button id="village-leave-confirm-yes" class="btn btn-primary" type="button" data-i18n="village.leave_confirm_yes">Leave Anyway</button>
+            <button id="village-leave-confirm-no" class="btn" type="button" data-i18n="village.leave_confirm_no">Stay</button>
+          </div>
+          <button id="village-leave-btn" class="btn btn-primary" type="button" data-i18n="village.leave_victory">Finish Contract</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -194,6 +273,7 @@
             <li data-i18n="help.ctrl_oil">O: Oil current blade (+damage for 8 hits)</li>
             <li data-i18n="help.ctrl_fire">F: Cast Hearthspark fire cone (facing dir)</li>
             <li data-i18n="help.ctrl_crossbow">X: Shoot Crossbow (6 tiles, 9 dmg) or reload (1 turn)</li>
+            <li data-i18n="help.ctrl_bolt_cycle">C: Cycle bolt type (normal / fire / barbed, free)</li>
             <li data-i18n="help.ctrl_stairs">E / Enter: Descend stairs when standing on ▼</li>
             <li data-i18n="help.ctrl_perk">1 / 2 / 3 (level-up): Choose one of three perks</li>
             <li data-i18n="help.ctrl_minimap">M: Toggle minimap overlay</li>
@@ -211,6 +291,7 @@
             <li data-i18n="help.foe_wraith">Tallow Wraith (R): Cursed. Walks through walls; turns to intangible MIST briefly after being hit.</li>
             <li data-i18n="help.foe_boss">Floor 5 Boss (B): Cursed forest spirit. Summons wolves and telegraphs roots—the number shows turns left to clear the marked tiles!</li>
             <li data-i18n="help.foe_tox">Toxicity: Fades each turn. Exceeding the yellow mark hurts every turn.</li>
+            <li data-i18n="help.foe_village">Village &amp; Saving: Slaying the area boss pays coins for village shops; progress auto-saves every turn.</li>
           </ul>
         </div>
       </div>
@@ -234,17 +315,19 @@
     </div>
   </div>
 
-  <script src="src/rng.js?v=6"></script>
-  <script src="src/i18n.js?v=6"></script>
-  <script src="src/input.js?v=6"></script>
-  <script src="src/content.js?v=6"></script>
-  <script src="src/fov.js?v=6"></script>
-  <script src="src/mapgen.js?v=6"></script>
-  <script src="src/engine.js?v=6"></script>
-  <script src="src/storage.js?v=6"></script>
-  <script src="src/sprite-data.js?v=6"></script>
-  <script src="src/sprites.js?v=6"></script>
-  <script src="src/renderer.js?v=6"></script>
-  <script src="src/app.js?v=6"></script>
+  <script src="src/rng.js?v=7"></script>
+  <script src="src/i18n.js?v=7"></script>
+  <script src="src/input.js?v=7"></script>
+  <script src="src/content.js?v=7"></script>
+  <script src="src/fov.js?v=7"></script>
+  <script src="src/mapgen.js?v=7"></script>
+  <script src="src/engine.js?v=7"></script>
+  <script src="src/village.js?v=7"></script>
+  <script src="src/storage.js?v=7"></script>
+  <script src="src/save.js?v=7"></script>
+  <script src="src/sprite-data.js?v=7"></script>
+  <script src="src/sprites.js?v=7"></script>
+  <script src="src/renderer.js?v=7"></script>
+  <script src="src/app.js?v=7"></script>
 </body>
 </html>

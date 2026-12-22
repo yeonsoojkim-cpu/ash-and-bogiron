@@ -354,6 +354,7 @@
             : Math.min(160, Math.max(25, Math.max(1, projTiles.length) * 25));
           effects.projectiles.push({
             projKind: ev.projKind || 'bolt',
+            boltType: ev.boltType || 'normal',
             fromX: ev.fromX,
             fromY: ev.fromY,
             toX: ev.toX,
@@ -620,7 +621,14 @@
             kind: 'key',
             textKey: ev.textKey,
             text: ev.text || '',
-            color: ev.tone === 'mist' ? '#b8d7f0' : ev.tone === 'good' ? '#8ce399' : '#f2c15b',
+            color:
+              ev.tone === 'mist'
+                ? '#b8d7f0'
+                : ev.tone === 'fire'
+                  ? '#ff9c4d'
+                  : ev.tone === 'good'
+                    ? '#8ce399'
+                    : '#f2c15b',
             start: now,
             duration: 680
           });
@@ -993,6 +1001,18 @@
         ctx.fillRect(px + 18, py + 24, 12, 4);
       } else if (item.type === 'bolts') {
         // Bundle of crossbow bolts: angled wooden shafts, steel tips, pale fletching, leather strap
+        var boltTipColor =
+          item.boltType === 'fire'
+            ? '#ff9342'
+            : item.boltType === 'barbed'
+              ? '#9ed4f5'
+              : '#d4dee8';
+        var strapColor =
+          item.boltType === 'fire'
+            ? '#e85f24'
+            : item.boltType === 'barbed'
+              ? '#5a9bc4'
+              : '#d9a441';
         var offsets = [-4, 0, 4];
         for (var bi = 0; bi < offsets.length; bi++) {
           var ox = offsets[bi];
@@ -1003,8 +1023,8 @@
           ctx.lineTo(px + 30 + ox, py + 14);
           ctx.stroke();
 
-          // Steel arrowhead
-          ctx.fillStyle = '#d4dee8';
+          // Arrowhead
+          ctx.fillStyle = boltTipColor;
           ctx.strokeStyle = '#252b32';
           ctx.lineWidth = 1;
           ctx.beginPath();
@@ -1026,7 +1046,7 @@
           ctx.stroke();
         }
         // Leather tie strap across bundle
-        ctx.strokeStyle = '#d9a441';
+        ctx.strokeStyle = strapColor;
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(px + 18, py + 24);
@@ -2811,13 +2831,18 @@
           ey = sy + pr.dy * 18;
         }
         var isBolt = pr.projKind === 'bolt';
+        var bType = pr.boltType || 'normal';
 
         ctx.save();
         if (reduced || pr.reduced) {
           // Reduced motion: no flight, just a clean fading line along the trajectory
           var lineAlpha = Math.max(0, 1 - age);
           ctx.strokeStyle = isBolt
-            ? 'rgba(245, 224, 166, ' + (lineAlpha * 0.85).toFixed(2) + ')'
+            ? bType === 'fire'
+              ? 'rgba(255, 138, 48, ' + (lineAlpha * 0.9).toFixed(2) + ')'
+              : bType === 'barbed'
+                ? 'rgba(150, 210, 245, ' + (lineAlpha * 0.88).toFixed(2) + ')'
+                : 'rgba(245, 224, 166, ' + (lineAlpha * 0.85).toFixed(2) + ')'
             : 'rgba(238, 182, 92, ' + (lineAlpha * 0.85).toFixed(2) + ')';
           ctx.lineWidth = isBolt ? 2.2 : 2.6;
           ctx.setLineDash(isBolt ? [] : [5, 3]);
@@ -2840,8 +2865,14 @@
         var tailY = cy - (totalDy / totalLen) * trailLen;
 
         // Thin motion trail
-        ctx.strokeStyle = isBolt ? 'rgba(255, 238, 190, 0.62)' : 'rgba(235, 194, 126, 0.56)';
-        ctx.lineWidth = isBolt ? 1.8 : 2.2;
+        ctx.strokeStyle = isBolt
+          ? bType === 'fire'
+            ? 'rgba(255, 132, 42, 0.78)'
+            : bType === 'barbed'
+              ? 'rgba(155, 212, 245, 0.7)'
+              : 'rgba(255, 238, 190, 0.62)'
+          : 'rgba(235, 194, 126, 0.56)';
+        ctx.lineWidth = isBolt ? (bType === 'fire' ? 2.6 : 1.8) : 2.2;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(tailX, tailY);
@@ -2852,7 +2883,7 @@
         ctx.translate(cx, cy);
         ctx.rotate(ang);
         if (isBolt) {
-          // Crossbow bolt: dark shaft, pale fletching, bright steel head
+          // Crossbow bolt: dark shaft, pale fletching, specialized head
           ctx.strokeStyle = '#3a2414';
           ctx.lineWidth = 3.2;
           ctx.beginPath();
@@ -2867,14 +2898,38 @@
           ctx.lineTo(4, 0);
           ctx.stroke();
 
-          ctx.fillStyle = '#eef5fb';
-          ctx.beginPath();
-          ctx.moveTo(9, 0);
-          ctx.lineTo(2, -3);
-          ctx.lineTo(3.5, 0);
-          ctx.lineTo(2, 3);
-          ctx.closePath();
-          ctx.fill();
+          if (bType === 'fire') {
+            ctx.fillStyle = '#ff6b1a';
+            ctx.beginPath();
+            ctx.arc(6, 0, 5.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#ffe27a';
+            ctx.beginPath();
+            ctx.arc(7, 0, 2.6, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (bType === 'barbed') {
+            ctx.fillStyle = '#bfe4fa';
+            ctx.beginPath();
+            ctx.moveTo(10, 0);
+            ctx.lineTo(2, -4.5);
+            ctx.lineTo(4.5, -1);
+            ctx.lineTo(0, -3.5);
+            ctx.lineTo(2.5, 0);
+            ctx.lineTo(0, 3.5);
+            ctx.lineTo(4.5, 1);
+            ctx.lineTo(2, 4.5);
+            ctx.closePath();
+            ctx.fill();
+          } else {
+            ctx.fillStyle = '#eef5fb';
+            ctx.beginPath();
+            ctx.moveTo(9, 0);
+            ctx.lineTo(2, -3);
+            ctx.lineTo(3.5, 0);
+            ctx.lineTo(2, 3);
+            ctx.closePath();
+            ctx.fill();
+          }
 
           ctx.strokeStyle = '#f5e8cc';
           ctx.lineWidth = 1.3;
@@ -3660,9 +3715,58 @@
       effects.flashes = activeFlashes;
 
       // 11. Unobstructed entity HUD pass: HP bars at feet, small badges above head, state tags
+      var reducedHud = prefersReducedMotion();
       for (var mo = 0; mo < monsterOverlays.length; mo++) {
         var mObj = monsterOverlays[mo].monster;
         var inf = monsterOverlays[mo].info;
+
+        // Clear small status markers on burning / pinned monsters (respects reduced motion)
+        if ((mObj.pinnedTurns || 0) > 0) {
+          var pinSpan = mObj.isBoss ? 22 : 13;
+          var pyBase = inf.footY - 2;
+          ctx.save();
+          ctx.strokeStyle = '#141a21';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(inf.footX - pinSpan, pyBase - 5);
+          ctx.lineTo(inf.footX + pinSpan, pyBase + 2);
+          ctx.moveTo(inf.footX + pinSpan, pyBase - 5);
+          ctx.lineTo(inf.footX - pinSpan, pyBase + 2);
+          ctx.stroke();
+          ctx.strokeStyle = '#a9d5f2';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(inf.footX - pinSpan, pyBase - 5);
+          ctx.lineTo(inf.footX + pinSpan, pyBase + 2);
+          ctx.moveTo(inf.footX + pinSpan, pyBase - 5);
+          ctx.lineTo(inf.footX - pinSpan, pyBase + 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if ((mObj.burnTurns || 0) > 0) {
+          var flX = inf.footX + (mObj.isBoss ? 24 : 13);
+          var flY = inf.footY - (mObj.isBoss ? 28 : 16);
+          var flScale = reducedHud ? 1 : 0.88 + 0.16 * Math.sin(now * 0.018 + mo);
+          ctx.save();
+          ctx.translate(flX, flY);
+          ctx.scale(flScale, flScale);
+          ctx.fillStyle = '#ff6b1a';
+          ctx.beginPath();
+          ctx.moveTo(0, -9);
+          ctx.quadraticCurveTo(6, -2, 0, 5);
+          ctx.quadraticCurveTo(-6, -2, 0, -9);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#ffe585';
+          ctx.beginPath();
+          ctx.moveTo(0, -5);
+          ctx.quadraticCurveTo(3, -1, 0, 3);
+          ctx.quadraticCurveTo(-3, -1, 0, -5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
 
         // Health bar at feet for wounded non-boss monsters (always on top of sprites)
         if (!mObj.isBoss && mObj.hp < mObj.maxHp) {
@@ -3707,14 +3811,48 @@
         var badgeTop = drawHeadBadge(inf.footX, inf.headTopY, badgeChar, badgeBg, badgeFg);
 
         // State tags above the badge
+        var tagTop = badgeTop;
         if (mObj.kind === 'slinger' && mObj.aim) {
-          drawStateTag(inf.footX, badgeTop, inf.bottomY, '!', '#523008', '#ffe169');
+          drawStateTag(inf.footX, tagTop, inf.bottomY, '!', '#523008', '#ffe169');
+          tagTop -= 17;
         } else if (mObj.kind === 'drowned' && mObj.energy >= 50) {
-          drawStateTag(inf.footX, badgeTop, inf.bottomY, t(lang, 'canvas.ready'), '#2a1d14', '#f2bf66');
+          drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.ready'), '#2a1d14', '#f2bf66');
+          tagTop -= 17;
         } else if (mObj.kind === 'wolf' && mObj.fleeing) {
-          drawStateTag(inf.footX, badgeTop, inf.bottomY, t(lang, 'canvas.flee'), '#3d2a12', '#ffd166');
+          drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.flee'), '#3d2a12', '#ffd166');
+          tagTop -= 17;
         } else if (mObj.kind === 'wraith' && mObj.intangibleTurns > 0) {
-          drawStateTag(inf.footX, badgeTop, inf.bottomY, t(lang, 'canvas.mist'), '#132a38', '#bfe6ff');
+          drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.mist'), '#132a38', '#bfe6ff');
+          tagTop -= 17;
+        }
+
+        // Burn & Pin status tags
+        var isBurning = (mObj.burnTurns || 0) > 0;
+        var isPinned = (mObj.pinnedTurns || 0) > 0;
+        if (isBurning && isPinned) {
+          var combined =
+            t(lang, 'canvas.burn_turns', { turns: mObj.burnTurns }) +
+            ' · ' +
+            t(lang, 'canvas.pin_turns', { turns: mObj.pinnedTurns });
+          drawStateTag(inf.footX, tagTop, inf.bottomY, combined, '#451d0d', '#ffd480');
+        } else if (isBurning) {
+          drawStateTag(
+            inf.footX,
+            tagTop,
+            inf.bottomY,
+            t(lang, 'canvas.burn_turns', { turns: mObj.burnTurns }),
+            '#4a1c0a',
+            '#ffad4d'
+          );
+        } else if (isPinned) {
+          drawStateTag(
+            inf.footX,
+            tagTop,
+            inf.bottomY,
+            t(lang, 'canvas.pin_turns', { turns: mObj.pinnedTurns }),
+            '#1d2a38',
+            '#c5e2f7'
+          );
         }
       }
 

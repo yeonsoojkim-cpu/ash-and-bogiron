@@ -11,6 +11,78 @@
   var MAX_FLOOR = 5;
   var MAX_LOG = 60;
   var MAX_BOLTS = 10;
+  var MAX_SPECIAL_BOLTS = 9;
+  var BURN_DAMAGE = 3;
+  var BURN_TURNS = 3;
+  var PIN_TURNS_NORMAL = 2;
+  var PIN_TURNS_BOSS = 1;
+  var EVENT_FIRE_AT = 'fire_at';
+  var BOLT_ORDER = ['normal', 'fire', 'barbed'];
+
+  function getAreas(state, areasOverride) {
+    if (areasOverride && areasOverride.length) return areasOverride;
+    if (state && state.areas && state.areas.length) return state.areas;
+    return Content.AREAS;
+  }
+
+  function getCurrentArea(state, areasOverride) {
+    var areas = getAreas(state, areasOverride);
+    if (state && typeof state.areaIndex === 'number' && areas[state.areaIndex]) {
+      return areas[state.areaIndex];
+    }
+    return Content.getAreaForFloor(state ? state.floor : 1, areas);
+  }
+
+  function getBoltCount(player, boltType) {
+    if (boltType === 'fire') return player.boltsFire || 0;
+    if (boltType === 'barbed') return player.boltsBarbed || 0;
+    return player.bolts || 0;
+  }
+
+  function setBoltCount(player, boltType, val) {
+    var clamped = Math.max(0, val);
+    if (boltType === 'fire') {
+      player.boltsFire = clamped;
+    } else if (boltType === 'barbed') {
+      player.boltsBarbed = clamped;
+    } else {
+      player.bolts = clamped;
+    }
+  }
+
+  function getBoltMax(boltType) {
+    return boltType === 'normal' ? MAX_BOLTS : MAX_SPECIAL_BOLTS;
+  }
+
+  function hasAnySpecialBolts(player) {
+    return (
+      (player.boltsFire || 0) > 0 ||
+      (player.boltsBarbed || 0) > 0 ||
+      (!!player.crossbowLoaded && !!player.loadedBolt && player.loadedBolt !== 'normal')
+    );
+  }
+
+  function cycleBoltType(state) {
+    if (!state || state.status !== 'playing' || !state.player) {
+      return { ok: false, changed: false, selectedBolt: state && state.player ? state.player.selectedBolt || 'normal' : 'normal' };
+    }
+    var player = state.player;
+    var available = [];
+    for (var i = 0; i < BOLT_ORDER.length; i++) {
+      if (getBoltCount(player, BOLT_ORDER[i]) > 0) {
+        available.push(BOLT_ORDER[i]);
+      }
+    }
+    var prev = player.selectedBolt || 'normal';
+    if (available.length === 0) {
+      player.selectedBolt = 'normal';
+      return { ok: false, changed: prev !== 'normal', selectedBolt: 'normal' };
+    }
+    var idx = available.indexOf(prev);
+    var next = idx >= 0 ? available[(idx + 1) % available.length] : available[0];
+    player.selectedBolt = next;
+    return { ok: true, changed: next !== prev, selectedBolt: next };
+  }
 
   function hasPerk(player, perkId) {
     return player.perks.indexOf(perkId) !== -1;
@@ -97,9 +169,24 @@
       boltSurviveChance = 0.75;
     }
 
+    var upg = player.upgrades || {};
+    var steelBonus = (upg.steel || 0) * 2;
+    var silverBonus = (upg.silver || 0) * 2;
+    armor += (upg.armor || 0) * 1;
+    crossbowDamage += (upg.crossbow || 0) * 3;
+
+    var baseMelee = player.baseDamage + meleeBonus;
+    var steelDamage = baseMelee + steelBonus;
+    var silverDamage = baseMelee + silverBonus;
+    var activeMelee = player.blade === 'silver' ? silverDamage : steelDamage;
+
     return {
       armor: armor,
-      meleeDamage: player.baseDamage + meleeBonus,
+      meleeDamage: activeMelee,
+      steelDamage: steelDamage,
+      silverDamage: silverDamage,
+      steelBonus: steelBonus,
+      silverBonus: silverBonus,
       cursedBonus: cursedBonus,
       fireDamage: 8 + fireDamageBonus,
       fireCost: Math.max(2, 6 - fireCostReduction),
@@ -119,7 +206,8 @@
       crossbowDamage: crossbowDamage,
       crossbowRange: crossbowRange,
       boltSurviveChance: boltSurviveChance,
-      maxBolts: MAX_BOLTS
+      maxBolts: MAX_BOLTS,
+      maxSpecialBolts: MAX_SPECIAL_BOLTS
     };
   }
 
@@ -221,7 +309,7 @@
     var player = state.player;
     var stats = getStats(player);
     var effective = isBladeEffective(player.blade, monster.category);
-    var raw = stats.meleeDamage;
+    var raw = player.blade === 'silver' ? stats.silverDamage : stats.steelDamage;
     if (monster.category === 'cursed' && player.blade === 'silver') {
       raw += stats.cursedBonus;
     }
@@ -239,21 +327,32 @@
     };
   }
 
-  function buildFloorForState(state, floor) {
+  function buildFloorForState(state, floor, areasOverride) {
+    while (state.floorSeeds.length < floor) {
+      var nextF = state.floorSeeds.length + 1;
+      state.floorSeeds.push(state.seed + ':floor:' + nextF + ':' + state.rng.nextUint32());
+    }
     var floorRng = RNG.createRng(state.floorSeeds[floor - 1]);
     var ownedGear = {};
     for (var i = 0; i < state.player.gear.length; i++) {
       ownedGear[state.player.gear[i]] = true;
     }
+    var areas = getAreas(state, areasOverride);
+    var area = Content.getAreaForFloor(floor, areas);
+    var isBossFloor = area ? floor === area.lastFloor : floor === MAX_FLOOR;
+    var bossKind = area && area.bossKind ? area.bossKind : 'boss';
     return MapGen.generateFloor(floorRng, floor, {
       bossName: state.contract.bossName,
       bossIndex: state.contract.bossIndex,
+      bossKind: bossKind,
+      isBossFloor: isBossFloor,
       ownedGear: ownedGear,
       spawnedGearIds: state.spawnedGearIds
     });
   }
 
-  function createGame(seed) {
+  function createGame(seed, options) {
+    options = options || {};
     var seedStr = String(seed === undefined || seed === null || seed === '' ? 'BOG-101' : seed);
     var rng = RNG.createRng(seedStr);
     var contract = Content.generateContract(rng);
@@ -261,19 +360,24 @@
     for (var f = 0; f < MAX_FLOOR; f++) {
       floorSeeds.push(seedStr + ':floor:' + (f + 1) + ':' + rng.nextUint32());
     }
+    var unlocked = Array.isArray(options.unlocked) ? options.unlocked.slice() : [];
 
     var state = {
       seed: seedStr,
       rng: rng,
       floorSeeds: floorSeeds,
       contract: contract,
+      areaIndex: 0,
+      areaKills: 0,
       floor: 1,
       turns: 0,
       kills: 0,
-      status: 'playing', // 'playing' | 'levelup' | 'dead' | 'victory'
+      status: 'playing', // 'playing' | 'levelup' | 'village' | 'dead' | 'victory'
       causeOfDeath: null,
       causeOfDeathInfo: null,
       spawnedGearIds: {},
+      unlocked: unlocked,
+      village: null,
       pendingPerks: null,
       pendingRoots: [],
       pendingAims: [],
@@ -294,7 +398,19 @@
         potions: 2,
         oils: 2,
         crossbowLoaded: true,
+        loadedBolt: 'normal',
+        selectedBolt: 'normal',
         bolts: 5,
+        boltsFire: 0,
+        boltsBarbed: 0,
+        coins: 0,
+        upgrades: {
+          steel: 0,
+          silver: 0,
+          armor: 0,
+          crossbow: 0,
+          antler_charm: 0
+        },
         baseDamage: 7,
         baseArmor: 0,
         facing: { dx: 1, dy: 0 },
@@ -306,6 +422,10 @@
       visible: null,
       distMap: null
     };
+
+    if (Array.isArray(options.areas) && options.areas.length > 0) {
+      state.areas = options.areas;
+    }
 
     state.map = buildFloorForState(state, 1);
     state.player.x = state.map.startPos.x;
@@ -496,6 +616,7 @@
 
     if (countKill || monster.isBoss) {
       state.kills += 1;
+      state.areaKills = (state.areaKills || 0) + 1;
     }
     if (grantXp) {
       state.player.xp += monster.xp;
@@ -517,9 +638,42 @@
     if (monster.isBoss) {
       state.pendingRoots = [];
       state.pendingAims = [];
-      state.status = 'victory';
+      state.player.rootedTurns = 0;
+
+      var curArea = getCurrentArea(state);
+      var contractCoins =
+        typeof state.contract.rewardCoins === 'number'
+          ? state.contract.rewardCoins
+          : Content.REWARD_COINS[state.contract.rewardIndex] || 0;
+      var killCoins = state.areaKills || 0;
+      var totalEarned = contractCoins + killCoins;
+      state.player.coins = (state.player.coins || 0) + totalEarned;
+
+      var areaUnlockId = curArea && curArea.unlockId ? curArea.unlockId : null;
+      var unlockedList = Array.isArray(state.unlocked) ? state.unlocked : [];
+      var earnedUnlockId =
+        areaUnlockId && unlockedList.indexOf(areaUnlockId) === -1 ? areaUnlockId : null;
+
+      state.village = {
+        areaIndex: typeof state.areaIndex === 'number' ? state.areaIndex : 0,
+        contractCoins: contractCoins,
+        killCoins: killCoins,
+        totalEarned: totalEarned,
+        rested: false,
+        areaUnlockId: areaUnlockId,
+        earnedUnlockId: earnedUnlockId
+      };
+      state.status = 'village';
       addLog(state, 'log.boss_defeated', monsterParams(monster), 'victory');
-      pushEvent(events, 'victory', { bossIndex: monster.bossIndex });
+      pushEvent(events, 'village_enter', {
+        bossIndex: monster.bossIndex,
+        areaIndex: state.village.areaIndex,
+        contractCoins: contractCoins,
+        killCoins: killCoins,
+        totalEarned: totalEarned,
+        areaUnlockId: areaUnlockId,
+        earnedUnlockId: earnedUnlockId
+      });
       return;
     }
 
@@ -709,43 +863,70 @@
 
     if (item.type === 'bolts') {
       var amt = item.count || 1;
-      var space = MAX_BOLTS - state.player.bolts;
+      var bType = item.boltType || 'normal';
+      var bMax = getBoltMax(bType);
+      var bCur = getBoltCount(state.player, bType);
+      var space = bMax - bCur;
       if (space <= 0) {
-        addLog(state, 'log.pickup_bolts_full', { max: MAX_BOLTS }, 'info');
+        if (bType === 'normal') {
+          addLog(state, 'log.pickup_bolts_full', { max: bMax }, 'info');
+        } else {
+          addLog(state, 'log.pickup_special_bolts_full', { boltType: bType, max: bMax }, 'info');
+        }
         return;
       }
       if (amt <= space) {
         state.map.items.splice(found.index, 1);
-        state.player.bolts += amt;
-        addLog(
-          state,
-          'log.pickup_bolts',
-          { gained: amt, count: state.player.bolts, max: MAX_BOLTS },
-          'good'
-        );
+        setBoltCount(state.player, bType, bCur + amt);
+        if (bType === 'normal') {
+          addLog(
+            state,
+            'log.pickup_bolts',
+            { gained: amt, count: getBoltCount(state.player, bType), max: bMax },
+            'good'
+          );
+        } else {
+          addLog(
+            state,
+            'log.pickup_special_bolts',
+            { boltType: bType, gained: amt, count: getBoltCount(state.player, bType), max: bMax },
+            'good'
+          );
+        }
         pushEvent(events, 'pickup', {
           x: item.x,
           y: item.y,
-          textKey: 'canvas.pickup_bolts',
+          textKey: bType === 'normal' ? 'canvas.pickup_bolts' : 'canvas.pickup_' + bType + '_bolts',
           amount: amt,
           itemType: item.type,
+          boltType: bType,
           gearId: null
         });
       } else {
-        state.player.bolts += space;
+        setBoltCount(state.player, bType, bCur + space);
         item.count = amt - space;
-        addLog(
-          state,
-          'log.pickup_bolts_partial',
-          { gained: space, left: item.count, count: state.player.bolts, max: MAX_BOLTS },
-          'good'
-        );
+        if (bType === 'normal') {
+          addLog(
+            state,
+            'log.pickup_bolts_partial',
+            { gained: space, left: item.count, count: getBoltCount(state.player, bType), max: bMax },
+            'good'
+          );
+        } else {
+          addLog(
+            state,
+            'log.pickup_special_bolts_partial',
+            { boltType: bType, gained: space, left: item.count, count: getBoltCount(state.player, bType), max: bMax },
+            'good'
+          );
+        }
         pushEvent(events, 'pickup', {
           x: item.x,
           y: item.y,
-          textKey: 'canvas.pickup_bolts',
+          textKey: bType === 'normal' ? 'canvas.pickup_bolts' : 'canvas.pickup_' + bType + '_bolts',
           amount: space,
           itemType: item.type,
+          boltType: bType,
           gearId: null
         });
       }
@@ -922,6 +1103,16 @@
       dx: player.facing.dx,
       dy: player.facing.dy
     });
+    if (cone.length > 0) {
+      var fireAtTiles = [];
+      for (var fi = 0; fi < cone.length; fi++) {
+        fireAtTiles.push({ x: cone[fi].x, y: cone[fi].y });
+      }
+      pushEvent(events, EVENT_FIRE_AT, {
+        source: 'fire_spell',
+        tiles: fireAtTiles
+      });
+    }
 
     if (cone.length === 0) {
       addLog(state, 'log.fire_wall', {}, 'warn');
@@ -993,13 +1184,33 @@
 
     // Reloading when unloaded
     if (!player.crossbowLoaded) {
-      if (player.bolts <= 0) {
-        addLog(state, 'log.crossbow_no_bolts', {}, 'warn');
-        return false;
+      var loadType = player.selectedBolt || 'normal';
+      if (getBoltCount(player, loadType) <= 0) {
+        if (getBoltCount(player, 'normal') > 0) {
+          loadType = 'normal';
+        } else if (getBoltCount(player, 'fire') > 0) {
+          loadType = 'fire';
+        } else if (getBoltCount(player, 'barbed') > 0) {
+          loadType = 'barbed';
+        } else {
+          addLog(state, 'log.crossbow_no_bolts', {}, 'warn');
+          return false;
+        }
       }
-      player.bolts -= 1;
+      var remaining = getBoltCount(player, loadType) - 1;
+      setBoltCount(player, loadType, remaining);
       player.crossbowLoaded = true;
-      addLog(state, 'log.crossbow_reload', { bolts: player.bolts }, 'info');
+      player.loadedBolt = loadType;
+      if (remaining <= 0 && loadType !== 'normal') {
+        player.selectedBolt = 'normal';
+      } else {
+        player.selectedBolt = loadType;
+      }
+      if (loadType === 'normal') {
+        addLog(state, 'log.crossbow_reload', { bolts: remaining }, 'info');
+      } else {
+        addLog(state, 'log.crossbow_reload_special', { boltType: loadType, bolts: remaining }, 'info');
+      }
       pushEvent(events, 'float_text', {
         x: player.x,
         y: player.y,
@@ -1010,16 +1221,19 @@
     }
 
     // Firing when loaded
+    var firedBolt = player.loadedBolt || 'normal';
     var dx = player.facing && player.facing.dx ? player.facing.dx : 0;
     var dy = player.facing && player.facing.dy ? player.facing.dy : 0;
     if (dx === 0 && dy === 0) dx = 1;
 
     player.crossbowLoaded = false;
+    player.loadedBolt = null;
     pushEvent(events, 'player_shoot', {
       x: player.x,
       y: player.y,
       dx: dx,
-      dy: dy
+      dy: dy,
+      boltType: firedBolt
     });
 
     var map = state.map;
@@ -1064,6 +1278,7 @@
     var endTile = hitTile || lastOpenTile || { x: player.x, y: player.y };
     pushEvent(events, 'projectile', {
       projKind: 'bolt',
+      boltType: firedBolt,
       fromX: player.x,
       fromY: player.y,
       toX: endTile.x,
@@ -1074,21 +1289,36 @@
       hit: !!hitMonster
     });
 
-    // Bolt survival check & drop on target tile or last open tile
+    if (firedBolt === 'fire' && pathTiles.length > 0) {
+      var boltFireTiles = [];
+      for (var bfi = 0; bfi < pathTiles.length; bfi++) {
+        boltFireTiles.push({ x: pathTiles[bfi].x, y: pathTiles[bfi].y });
+      }
+      pushEvent(events, EVENT_FIRE_AT, {
+        source: 'fire_bolt',
+        tiles: boltFireTiles
+      });
+    }
+
+    // Bolt survival check & drop on target tile or last open tile (fire bolts are never recovered)
     var dropAnchor = hitTile || lastOpenTile;
-    if (dropAnchor && state.rng.chance(stats.boltSurviveChance)) {
+    if (firedBolt !== 'fire' && dropAnchor && state.rng.chance(stats.boltSurviveChance)) {
       var dropPos = findNearestFreeItemTile(state, dropAnchor.x, dropAnchor.y);
       if (dropPos) {
-        state.map.items.push({
+        var droppedBolt = {
           id: 'item_bolt_' + state.turns + '_' + state.map.items.length,
           type: 'bolts',
           gearId: null,
-          name: 'Crossbow Bolts',
+          name: firedBolt === 'barbed' ? 'Barbed Bolts' : 'Crossbow Bolts',
           glyph: '/',
           count: 1,
           x: dropPos.x,
           y: dropPos.y
-        });
+        };
+        if (firedBolt === 'barbed') {
+          droppedBolt.boltType = 'barbed';
+        }
+        state.map.items.push(droppedBolt);
       }
     }
 
@@ -1108,7 +1338,13 @@
 
     var hpParams = monsterParams(hitMonster);
     hpParams.amount = dmg;
-    addLog(state, 'log.crossbow_hit', hpParams, 'combat');
+    if (firedBolt === 'fire') {
+      addLog(state, 'log.crossbow_hit_fire', hpParams, 'fire');
+    } else if (firedBolt === 'barbed') {
+      addLog(state, 'log.crossbow_hit_barbed', hpParams, 'combat');
+    } else {
+      addLog(state, 'log.crossbow_hit', hpParams, 'combat');
+    }
 
     pushEvent(events, 'monster_hit', {
       monsterId: hitMonster.id,
@@ -1119,7 +1355,9 @@
       amount: dmg,
       effective: true,
       ranged: true,
+      fire: firedBolt === 'fire',
       projKind: 'bolt',
+      boltType: firedBolt,
       flightTiles: pathTiles.length,
       fromX: player.x,
       fromY: player.y
@@ -1134,6 +1372,30 @@
     } else {
       cancelSlingerAimOnDamage(state, hitMonster, events);
       checkBossPhase2(state, hitMonster, events);
+      if (firedBolt === 'fire') {
+        hitMonster.burnTurns = BURN_TURNS;
+        addLog(state, 'log.monster_burning', monsterParams(hitMonster), 'fire');
+        pushEvent(events, 'float_text', {
+          x: hitMonster.x,
+          y: hitMonster.y,
+          size: MapGen.getMonsterSize(hitMonster),
+          textKey: 'canvas.burn',
+          tone: 'fire'
+        });
+      } else if (firedBolt === 'barbed') {
+        var pinDur = hitMonster.isBoss ? PIN_TURNS_BOSS : PIN_TURNS_NORMAL;
+        hitMonster.pinnedTurns = pinDur;
+        var pinParams = monsterParams(hitMonster);
+        pinParams.turns = pinDur;
+        addLog(state, 'log.monster_pinned', pinParams, 'info');
+        pushEvent(events, 'float_text', {
+          x: hitMonster.x,
+          y: hitMonster.y,
+          size: MapGen.getMonsterSize(hitMonster),
+          textKey: 'canvas.pinned',
+          tone: 'good'
+        });
+      }
       if (hitMonster.kind === 'wraith') {
         hitMonster.intangibleTurns = Content.MONSTERS.wraith.intangibleTurns;
         addLog(state, 'log.wraith_turns_mist', monsterParams(hitMonster), 'warn');
@@ -1689,7 +1951,7 @@
     return tiles;
   }
 
-  function bossAct(state, boss, events) {
+  function bossAct(state, boss, events, isPinned) {
     var player = state.player;
     var dist = MapGen.distanceToMonster(boss, player.x, player.y);
     var canSeePlayer = isMonsterVisible(state, boss) || dist <= 7;
@@ -1771,9 +2033,11 @@
       }
     }
 
-    // Priority 3: Melee if orthogonally adjacent to ANY body tile, otherwise advance
+    // Priority 3: Melee if orthogonally adjacent to ANY body tile, otherwise advance (unless pinned)
     if (dist === 1) {
       monsterMeleePlayer(state, boss, events);
+    } else if (isPinned) {
+      return;
     } else if (playerUnreachable && state.map.bossPos) {
       // Player is hiding where the boss can't fit: fall back to the arena centre so it
       // neither blocks the doorway nor stands still to be burned from the corridor.
@@ -2048,7 +2312,7 @@
     }
   }
 
-  function slingerAct(state, monster, events) {
+  function slingerAct(state, monster, events, isPinned) {
     var player = state.player;
     var spec = Content.MONSTERS.slinger;
 
@@ -2097,25 +2361,75 @@
       monster.aimCooldown -= 1;
     }
 
-    // Not aiming: closer than 3 tiles -> step away if possible; if cornered and adjacent -> weak hit for 3
+    // Not aiming: closer than 3 tiles -> step away if possible (unless pinned); if cornered/pinned and adjacent -> weak hit for 3
     var dist = Math.abs(monster.x - player.x) + Math.abs(monster.y - player.y);
     if (dist < 3) {
-      var stepped = stepMonsterAway(state, monster, player.x, player.y);
+      var stepped = !isPinned && stepMonsterAway(state, monster, player.x, player.y);
       if (!stepped && dist === 1) {
         monsterMeleePlayer(state, monster, events, spec.weakAtk);
       }
       return;
     }
 
-    // Otherwise move toward a tile where it lines up with the player
-    stepSlingerToLineUp(state, monster, player.x, player.y);
+    // Otherwise move toward a tile where it lines up with the player (unless pinned)
+    if (!isPinned) {
+      stepSlingerToLineUp(state, monster, player.x, player.y);
+    }
+  }
+
+  function applyMonsterBurnStart(state, monster, events) {
+    if (!monster || monster.hp <= 0 || (monster.burnTurns || 0) <= 0) return false;
+    monster.burnTurns -= 1;
+    monster.hp = Math.max(0, monster.hp - BURN_DAMAGE);
+    monster.awake = true;
+
+    var bp = monsterParams(monster);
+    bp.amount = BURN_DAMAGE;
+    addLog(state, 'log.monster_burn_tick', bp, 'fire');
+    pushEvent(events, 'monster_hit', {
+      monsterId: monster.id,
+      kind: monster.kind,
+      x: monster.x,
+      y: monster.y,
+      size: MapGen.getMonsterSize(monster),
+      amount: BURN_DAMAGE,
+      effective: true,
+      fire: true,
+      burn: true
+    });
+
+    if (monster.hp <= 0) {
+      handleMonsterDeath(state, monster, events, { grantXp: true, countKill: true });
+      return true;
+    }
+
+    checkBossPhase2(state, monster, events);
+    if (monster.kind === 'wolf') {
+      var fleeHp = Math.ceil(monster.maxHp * Content.MONSTERS.wolf.fleeThreshold);
+      if (monster.hp <= fleeHp && !monster.fleeing) {
+        monster.fleeing = true;
+        addLog(state, 'log.wolf_fire_flees', monsterParams(monster), 'info');
+      }
+    }
+    return false;
   }
 
   function singleMonsterAction(state, monster, events) {
     if (state.status !== 'playing' || monster.hp <= 0) return;
 
+    // Burn ticks at the start of each of the monster's own turns
+    if (applyMonsterBurnStart(state, monster, events)) {
+      return;
+    }
+    if (state.status !== 'playing' || monster.hp <= 0) return;
+
+    var isPinned = (monster.pinnedTurns || 0) > 0;
+    if (isPinned) {
+      monster.pinnedTurns -= 1;
+    }
+
     if (monster.isBoss) {
-      bossAct(state, monster, events);
+      bossAct(state, monster, events, isPinned);
       return;
     }
 
@@ -2132,7 +2446,7 @@
     }
 
     if (monster.kind === 'slinger') {
-      slingerAct(state, monster, events);
+      slingerAct(state, monster, events, isPinned);
       return;
     }
 
@@ -2143,14 +2457,16 @@
         monster.fleeing = true;
       }
       if (monster.fleeing) {
-        stepMonsterAway(state, monster, player.x, player.y);
+        if (!isPinned) {
+          stepMonsterAway(state, monster, player.x, player.y);
+        }
         return;
       }
     }
 
     if (dist === 1) {
       monsterMeleePlayer(state, monster, events);
-    } else {
+    } else if (!isPinned) {
       stepMonsterToward(state, monster, player.x, player.y, monster.kind === 'wolf');
     }
   }
@@ -2295,7 +2611,9 @@
         addLog(state, 'log.no_stairs', {}, 'info');
         return { acted: false, events: events };
       }
-      if (state.floor >= MAX_FLOOR) {
+      var curArea = getCurrentArea(state);
+      var areaLastFloor = curArea ? curArea.lastFloor : MAX_FLOOR;
+      if (state.floor >= areaLastFloor) {
         return { acted: false, events: events };
       }
       state.floor += 1;
@@ -2336,9 +2654,24 @@
   NS.Engine = {
     MAX_FLOOR: MAX_FLOOR,
     MAX_BOLTS: MAX_BOLTS,
+    MAX_SPECIAL_BOLTS: MAX_SPECIAL_BOLTS,
+    BURN_DAMAGE: BURN_DAMAGE,
+    BURN_TURNS: BURN_TURNS,
+    PIN_TURNS_NORMAL: PIN_TURNS_NORMAL,
+    PIN_TURNS_BOSS: PIN_TURNS_BOSS,
+    EVENT_FIRE_AT: EVENT_FIRE_AT,
     createGame: createGame,
     stepTurn: stepTurn,
     choosePerk: choosePerk,
+    cycleBoltType: cycleBoltType,
+    getBoltCount: getBoltCount,
+    setBoltCount: setBoltCount,
+    getBoltMax: getBoltMax,
+    hasAnySpecialBolts: hasAnySpecialBolts,
+    getAreas: getAreas,
+    getCurrentArea: getCurrentArea,
+    buildFloorForState: buildFloorForState,
+    addLog: addLog,
     getStats: getStats,
     isBladeEffective: isBladeEffective,
     computePlayerMeleeDamage: computePlayerMeleeDamage,

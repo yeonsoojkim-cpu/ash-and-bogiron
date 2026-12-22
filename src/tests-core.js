@@ -8,7 +8,9 @@
   var Content = NS.Content || (typeof require === 'function' ? require('./content.js') : null);
   var MapGen = NS.MapGen || (typeof require === 'function' ? require('./mapgen.js') : null);
   var Engine = NS.Engine || (typeof require === 'function' ? require('./engine.js') : null);
+  var Village = NS.Village || (typeof require === 'function' ? require('./village.js') : null);
   var Storage = NS.Storage || (typeof require === 'function' ? require('./storage.js') : null);
+  var Save = NS.Save || (typeof require === 'function' ? require('./save.js') : null);
   var Sprites = NS.Sprites || (typeof require === 'function' ? require('./sprites.js') : null);
   var Renderer = NS.Renderer || (typeof require === 'function' ? require('./renderer.js') : null);
 
@@ -390,8 +392,11 @@
         Engine.recomputeFov(winState);
 
         Engine.stepTurn(winState, { type: 'move', dx: 1, dy: 0 });
-        assertEqual(winState.status, 'victory', 'Killing Floor 5 boss must trigger victory');
+        assertEqual(winState.status, 'village', 'Killing Floor 5 boss must enter village');
         assertEqual(winState.kills, 1, 'Boss kill should increment kill counter');
+        var leaveRes = Village.leaveVillage(winState);
+        assert(leaveRes.ok, 'Leaving village must succeed');
+        assertEqual(winState.status, 'victory', 'Leaving village with no next area must trigger victory');
       }
     },
     {
@@ -725,8 +730,10 @@
         boss.x = arena.player.x + 1;
         boss.y = arena.player.y;
         boss.hp = 4;
-        Engine.stepTurn(arena, { type: 'move', dx: 1, dy: 0 }); // kill boss -> victory
-        assertEqual(arena.status, 'victory', 'Scenario should reach victory');
+        Engine.stepTurn(arena, { type: 'move', dx: 1, dy: 0 }); // kill boss -> village -> victory
+        assertEqual(arena.status, 'village', 'Scenario should enter village after boss death');
+        Village.leaveVillage(arena);
+        assertEqual(arena.status, 'victory', 'Scenario should reach victory after leaving village');
 
         for (var al = 0; al < arena.log.length; al++) {
           checkKoreanText(I18n.resolveLogEntry('ko', arena.log[al]), 'KO-SCENARIO', 'Scenario log ' + arena.log[al].key);
@@ -1548,9 +1555,25 @@
 
         function stripCrossbowAdditions(st) {
           var pCopy = {};
+          var ignoredPlayerKeys = {
+            crossbowLoaded: true,
+            loadedBolt: true,
+            selectedBolt: true,
+            bolts: true,
+            boltsFire: true,
+            boltsBarbed: true,
+            coins: true,
+            upgrades: true
+          };
           for (var k in st.player) {
-            if (Object.prototype.hasOwnProperty.call(st.player, k) && k !== 'crossbowLoaded' && k !== 'bolts') {
+            if (Object.prototype.hasOwnProperty.call(st.player, k) && !ignoredPlayerKeys[k]) {
               pCopy[k] = st.player[k];
+            }
+          }
+          var cCopy = {};
+          for (var ck in st.contract) {
+            if (Object.prototype.hasOwnProperty.call(st.contract, ck) && ck !== 'rewardCoins') {
+              cCopy[ck] = st.contract[ck];
             }
           }
           return JSON.stringify({
@@ -1559,7 +1582,7 @@
             turns: st.turns,
             kills: st.kills,
             status: st.status,
-            contract: st.contract,
+            contract: cCopy,
             player: pCopy,
             tiles: Array.from(st.map.tiles),
             items: st.map.items.filter(function (it) { return it.type !== 'bolts'; }),
@@ -2614,6 +2637,884 @@
         r.spawnEvents(shootTurn.events, rst);
         r.render(rst, 1040, 'ko', { showMinimap: true });
         r.render(rst, 1250, 'en', { showMinimap: true });
+      }
+    },
+    {
+      name: 'Coins & boss payout: starts at 0, nothing before boss, exact rewardCoins (0-4) + area kills breakdown',
+      run: function () {
+        var expectedCoins = [42, 55, 38, 60, 48];
+        assertEqual(
+          JSON.stringify(Content.REWARD_COINS),
+          JSON.stringify(expectedCoins),
+          'REWARD_COINS must match 42, 55, 38, 60, 48'
+        );
+
+        for (var rIdx = 0; rIdx < 5; rIdx++) {
+          var st = setupArena('COINS-' + rIdx);
+          assertEqual(st.player.coins, 0, 'Player must start with 0 coins');
+          st.contract.rewardIndex = rIdx;
+          st.contract.rewardCoins = Content.REWARD_COINS[rIdx];
+          st.floor = 5;
+          st.player.x = 3;
+          st.player.y = 5;
+          st.player.blade = 'steel';
+
+          // Kill 2 regular monsters first -> still 0 coins earned before boss dies
+          st.player.blade = 'silver';
+          var d1 = MapGen.makeMonster('drowned', 'cd1', 4, 5, 5);
+          d1.hp = 1;
+          var d2 = MapGen.makeMonster('drowned', 'cd2', 2, 5, 5);
+          d2.hp = 1;
+          st.map.monsters.push(d1, d2);
+          Engine.recomputeFov(st);
+
+          Engine.stepTurn(st, { type: 'move', dx: 1, dy: 0 });
+          if (st.status === 'levelup') Engine.choosePerk(st, 0);
+          Engine.stepTurn(st, { type: 'move', dx: -1, dy: 0 });
+          if (st.status === 'levelup') Engine.choosePerk(st, 0);
+          assertEqual(st.player.coins, 0, 'Regular kills must not award coins before boss dies');
+          assertEqual(st.areaKills, 2, 'Area kills must track kills made in current area');
+
+          // Now kill the area boss -> transitions to village and pays contractCoins + areaKills (3 incl. boss)
+          st.player.blade = 'silver';
+          var boss = MapGen.makeMonster('boss', 'cb_' + rIdx, 4, 5, 5, st.contract.bossName, st.contract.bossIndex);
+          boss.hp = 4;
+          st.map.monsters = [boss];
+          st.pendingRoots = [{ x: 3, y: 5, tiles: [{ x: 3, y: 5 }], turnsRemaining: 1, damage: 9, duration: 2, sourceName: 'Boss', sourceBossIndex: 0 }];
+          st.pendingAims = [{ monsterId: 'x', fromX: 8, fromY: 5, dx: -1, dy: 0, tiles: [{ x: 7, y: 5 }] }];
+
+          var res = Engine.stepTurn(st, { type: 'move', dx: 1, dy: 0 });
+          assertEqual(st.status, 'village', 'Boss kill must switch status immediately to village');
+          assertEqual(st.pendingRoots.length, 0, 'Boss kill must clear pending roots');
+          assertEqual(st.pendingAims.length, 0, 'Boss kill must clear pending aims');
+          assert(st.village !== null, 'Village summary must be populated');
+          assertEqual(st.village.contractCoins, expectedCoins[rIdx], 'Contract coins mismatch for rewardIndex ' + rIdx);
+          assertEqual(st.village.killCoins, 3, 'Kill coins must equal kills in area (3)');
+          assertEqual(st.village.totalEarned, expectedCoins[rIdx] + 3, 'Total earned breakdown mismatch');
+          assertEqual(st.player.coins, expectedCoins[rIdx] + 3, 'Player coins must equal total earned');
+          assert(
+            res.events.some(function (e) { return e.type === 'village_enter'; }),
+            'Boss kill must emit village_enter event'
+          );
+        }
+      }
+    },
+    {
+      name: 'Village shop: Inn rest, Smith upgrades & limits, Herbalist carry caps, refusals, never negative coins',
+      run: function () {
+        var st = setupArena('SHOP-1');
+        st.status = 'village';
+        st.village = { areaIndex: 0, contractCoins: 50, killCoins: 10, totalEarned: 60, rested: false, areaUnlockId: 'antler_charm', earnedUnlockId: 'antler_charm' };
+        st.player.coins = 200;
+        st.player.hp = 15;
+        st.player.toxicity = 45;
+        st.player.stamina = 3;
+
+        // 1. Inn free rest restores HP, clears toxicity, restores stamina; second click refused
+        var rest1 = Village.buyShopItem(st, 'inn_rest');
+        assert(rest1.ok, 'Inn rest should succeed when hurt/toxic/tired');
+        assertEqual(st.player.hp, st.player.maxHp, 'Inn rest must restore full HP');
+        assertEqual(st.player.toxicity, 0, 'Inn rest must clear toxicity to 0');
+        assertEqual(st.player.stamina, st.player.maxStamina, 'Inn rest must restore full stamina');
+        assertEqual(st.player.coins, 200, 'Inn rest must be free');
+        var rest2 = Village.buyShopItem(st, 'inn_rest');
+        assertEqual(rest2.ok, false, 'Inn rest should refuse when already fully rested');
+        assertEqual(rest2.reason, 'already_rested', 'Inn rest refusal reason');
+
+        // 2. Smith: steel +2 (35, max 2), silver +2 (35, max 2), armour +1 (30, once), crossbow +3 (30, once)
+        assert(Village.buyShopItem(st, 'steel_edge').ok, 'Steel upgrade 1');
+        assert(Village.buyShopItem(st, 'steel_edge').ok, 'Steel upgrade 2');
+        var steel3 = Village.buyShopItem(st, 'steel_edge');
+        assertEqual(steel3.ok, false, 'Steel upgrade 3 must be refused');
+        assertEqual(steel3.reason, 'maxed', 'Steel upgrade max reason');
+        assertEqual(st.player.coins, 130, 'Two steel upgrades cost 70');
+
+        assert(Village.buyShopItem(st, 'silver_edge').ok, 'Silver upgrade 1');
+        assert(Village.buyShopItem(st, 'silver_edge').ok, 'Silver upgrade 2');
+        assertEqual(Village.buyShopItem(st, 'silver_edge').reason, 'maxed', 'Silver upgrade max 2');
+        assertEqual(st.player.coins, 60, 'Two silver upgrades cost 70');
+
+        assert(Village.buyShopItem(st, 'armour_plate').ok, 'Armour upgrade 1');
+        assertEqual(Village.buyShopItem(st, 'armour_plate').reason, 'maxed', 'Armour max 1');
+        assert(Village.buyShopItem(st, 'crossbow_prod').ok, 'Crossbow upgrade 1');
+        assertEqual(Village.buyShopItem(st, 'crossbow_prod').reason, 'maxed', 'Crossbow max 1');
+        assertEqual(st.player.coins, 0, 'Armour + crossbow cost 60 -> 0 left');
+
+        // 3. Refusal when coins insufficient; never negative
+        var noCoinRes = Village.buyShopItem(st, 'shop_potion');
+        assertEqual(noCoinRes.ok, false, 'Potion purchase with 0 coins must be refused');
+        assertEqual(noCoinRes.reason, 'no_coins', 'Insufficient coins reason');
+        assertEqual(st.player.coins, 0, 'Coins must never go negative');
+        assertEqual(Village.hasAffordablePurchase(st), false, 'Nothing affordable at 0 coins while rested');
+
+        // 4. Herbalist: potion (10, unlimited beyond coins), 3 fire bolts (15, max 9), 2 barbed bolts (12, max 9)
+        st.player.coins = 300;
+        var potsBefore = st.player.potions;
+        assert(Village.buyShopItem(st, 'shop_potion').ok, 'Potion buy 1');
+        assert(Village.buyShopItem(st, 'shop_potion').ok, 'Potion buy 2');
+        assertEqual(st.player.potions, potsBefore + 2, 'Potions should increase by 2');
+
+        // Fire bolts: 0 -> 3 -> 6 -> 9, then 4th refused (would be 12 > 9)
+        assert(Village.buyShopItem(st, 'shop_fire_bolts').ok, 'Fire bolts buy 1 -> 3');
+        assert(Village.buyShopItem(st, 'shop_fire_bolts').ok, 'Fire bolts buy 2 -> 6');
+        assert(Village.buyShopItem(st, 'shop_fire_bolts').ok, 'Fire bolts buy 3 -> 9');
+        assertEqual(st.player.boltsFire, 9, 'Should hold 9 fire bolts');
+        var fireOver = Village.buyShopItem(st, 'shop_fire_bolts');
+        assertEqual(fireOver.ok, false, 'Fire bolts over 9 must be refused');
+        assertEqual(fireOver.reason, 'carry_limit', 'Fire bolts carry limit reason');
+        // Also refused at 7 (7 + 3 = 10 > 9)
+        st.player.boltsFire = 7;
+        assertEqual(Village.buyShopItem(st, 'shop_fire_bolts').reason, 'carry_limit', '7 + 3 > 9 must be refused');
+
+        // Barbed bolts: 0 -> 2 -> 4 -> 6 -> 8, then 5th refused (8 + 2 = 10 > 9); at 7 -> 9 allowed!
+        assert(Village.buyShopItem(st, 'shop_barbed_bolts').ok, 'Barbed buy 1 -> 2');
+        assert(Village.buyShopItem(st, 'shop_barbed_bolts').ok, 'Barbed buy 2 -> 4');
+        assert(Village.buyShopItem(st, 'shop_barbed_bolts').ok, 'Barbed buy 3 -> 6');
+        assert(Village.buyShopItem(st, 'shop_barbed_bolts').ok, 'Barbed buy 4 -> 8');
+        assertEqual(st.player.boltsBarbed, 8, 'Should hold 8 barbed bolts');
+        var barbOver = Village.buyShopItem(st, 'shop_barbed_bolts');
+        assertEqual(barbOver.ok, false, '8 + 2 = 10 > 9 must be refused');
+        assertEqual(barbOver.reason, 'carry_limit', 'Barbed carry limit reason');
+        st.player.boltsBarbed = 7;
+        assert(Village.buyShopItem(st, 'shop_barbed_bolts').ok, '7 + 2 = 9 must be allowed');
+        assertEqual(st.player.boltsBarbed, 9, 'Should hold 9 barbed bolts');
+
+        // Refusal outside village
+        st.status = 'playing';
+        assertEqual(Village.buyShopItem(st, 'shop_potion').reason, 'not_in_village', 'Must refuse shop buy outside village');
+      }
+    },
+    {
+      name: 'Smith upgrade combat effects: blade bonuses per-blade & pre-reduction, armour +1, crossbow +3',
+      run: function () {
+        var st = setupArena('SMITH-FX');
+        var wolf = MapGen.makeMonster('wolf', 'sm_w', 4, 5, 1);
+        var drowned = MapGen.makeMonster('drowned', 'sm_d', 5, 5, 1);
+
+        // Base: steel vs wolf = 7, steel vs drowned = floor(7*0.35) = 2; silver vs drowned = 7, silver vs wolf = 2
+        st.player.blade = 'steel';
+        assertEqual(Engine.computePlayerMeleeDamage(st, wolf).damage, 7, 'Base steel vs beast');
+        assertEqual(Engine.computePlayerMeleeDamage(st, drowned).damage, 2, 'Base steel vs cursed');
+
+        // Apply +2 steel twice (total +4 steel -> raw 11):
+        // steel vs beast = 11; steel vs cursed (wrong blade, before 0.35 reduction) = floor(11 * 0.35) = 3!
+        // silver MUST remain unchanged (7 vs cursed, 2 vs beast)!
+        st.player.upgrades.steel = 2;
+        assertEqual(Engine.getStats(st.player).steelDamage, 11, 'Steel stats +4');
+        assertEqual(Engine.getStats(st.player).silverDamage, 7, 'Silver stats unchanged');
+        assertEqual(Engine.computePlayerMeleeDamage(st, wolf).damage, 11, 'Upgraded steel vs beast');
+        assertEqual(Engine.computePlayerMeleeDamage(st, drowned).damage, 3, 'Upgraded steel wrong-blade before 0.35 reduction');
+
+        st.player.blade = 'silver';
+        assertEqual(Engine.computePlayerMeleeDamage(st, drowned).damage, 7, 'Silver unaffected by steel upgrade');
+        assertEqual(Engine.computePlayerMeleeDamage(st, wolf).damage, 2, 'Silver wrong-blade unaffected by steel upgrade');
+
+        // Apply +2 silver once (raw 9): silver vs cursed = 9, silver vs beast = floor(9*0.35) = 3
+        st.player.upgrades.silver = 1;
+        assertEqual(Engine.computePlayerMeleeDamage(st, drowned).damage, 9, 'Upgraded silver vs cursed');
+        assertEqual(Engine.computePlayerMeleeDamage(st, wolf).damage, 3, 'Upgraded silver wrong-blade before 0.35 reduction');
+
+        // Armour +1 reduces incoming damage
+        st.player.upgrades.armor = 1;
+        assertEqual(Engine.getStats(st.player).armor, 1, 'Armour upgrade adds +1 armor');
+        st.player.x = 3;
+        st.player.y = 5;
+        var att = MapGen.makeMonster('wolf', 'sm_att', 4, 5, 1); // atk 5
+        att.awake = true;
+        st.map.monsters = [att];
+        var hpBefore = st.player.hp;
+        Engine.stepTurn(st, { type: 'wait' });
+        assertEqual(hpBefore - st.player.hp, 4, 'Armour +1 must reduce 5-atk wolf hit to 4');
+
+        // Crossbow +3 deals 12 damage (9 + 3)
+        st.player.upgrades.crossbow = 1;
+        assertEqual(Engine.getStats(st.player).crossbowDamage, 12, 'Crossbow upgrade adds +3 damage');
+        st.player.facing = { dx: 1, dy: 0 };
+        var target = MapGen.makeMonster('drowned', 'sm_xb', 6, 5, 1);
+        target.hp = 20;
+        st.map.monsters = [target];
+        Engine.stepTurn(st, { type: 'crossbow' });
+        assertEqual(20 - target.hp, 12, 'Upgraded crossbow must deal 12 damage');
+      }
+    },
+    {
+      name: 'Permanent unlocks: locked in the run that earns it, persisted in storage, purchasable in later runs',
+      run: function () {
+        var fakeData = {};
+        var fakeStore = {
+          getItem: function (k) { return Object.prototype.hasOwnProperty.call(fakeData, k) ? fakeData[k] : null; },
+          setItem: function (k, v) { fakeData[k] = String(v); },
+          removeItem: function (k) { delete fakeData[k]; }
+        };
+
+        // Run 1: starts with no unlocks
+        var run1 = setupArena('UNLOCK-RUN-1');
+        run1.floor = 5;
+        run1.player.x = 3;
+        run1.player.y = 5;
+        run1.player.blade = 'silver';
+        var boss = MapGen.makeMonster('boss', 'ub_1', 4, 5, 5, 'Old Snag-Crown', 0);
+        boss.hp = 4;
+        run1.map.monsters = [boss];
+        Engine.recomputeFov(run1);
+
+        Engine.stepTurn(run1, { type: 'move', dx: 1, dy: 0 });
+        assertEqual(run1.status, 'village', 'Run 1 enters village');
+        assertEqual(run1.village.earnedUnlockId, 'antler_charm', 'Area 1 boss kill earns antler_charm unlock');
+
+        // Persist unlock to separate storage key
+        var grant1 = Storage.grantUnlock(run1.village.areaUnlockId, fakeStore);
+        assertEqual(grant1.isNew, true, 'First unlock grant must report isNew = true');
+        var grant2 = Storage.grantUnlock('antler_charm', fakeStore);
+        assertEqual(grant2.isNew, false, 'Duplicate unlock grant must report isNew = false');
+
+        // Antler Charm MUST NOT be purchasable in Run 1 even with enough coins!
+        run1.player.coins = 100;
+        var buyRun1 = Village.buyShopItem(run1, 'antler_charm');
+        assertEqual(buyRun1.ok, false, 'Antler Charm must not be purchasable in the run that earned it');
+        assertEqual(buyRun1.reason, 'locked', 'Refusal reason must be locked');
+
+        // Run 2: created with persisted unlocks -> Antler Charm IS purchasable (+8 max HP, heal 8, 30 coins, once)
+        var unlockedList = Storage.loadUnlocks(fakeStore);
+        assert(unlockedList.indexOf('antler_charm') !== -1, 'Unlock must persist in localStorage');
+        var run2 = Engine.createGame('UNLOCK-RUN-2', { unlocked: unlockedList });
+        run2.status = 'village';
+        run2.village = { areaIndex: 0, contractCoins: 42, killCoins: 5, totalEarned: 47, rested: false, areaUnlockId: 'antler_charm', earnedUnlockId: null };
+        run2.player.coins = 50;
+        run2.player.hp = 30;
+        var maxBefore = run2.player.maxHp;
+
+        var buyRun2 = Village.buyShopItem(run2, 'antler_charm');
+        assert(buyRun2.ok, 'Antler Charm must be purchasable in later run');
+        assertEqual(run2.player.coins, 20, 'Antler Charm costs 30 coins');
+        assertEqual(run2.player.maxHp, maxBefore + 8, 'Antler Charm adds +8 max HP');
+        assertEqual(run2.player.hp, 38, 'Antler Charm heals 8 HP');
+        assertEqual(Village.buyShopItem(run2, 'antler_charm').reason, 'maxed', 'Antler Charm is once per run');
+      }
+    },
+    {
+      name: 'Village exits & area transition: victory exit and fake extra area exit preserving all player state',
+      run: function () {
+        // Exit A: default single area -> victory, coins preserved
+        var stVic = setupArena('EXIT-VIC');
+        stVic.status = 'village';
+        stVic.village = { areaIndex: 0, contractCoins: 42, killCoins: 3, totalEarned: 45, rested: false };
+        stVic.player.coins = 45;
+        assertEqual(Village.hasNextArea(stVic), false, 'Default Content.AREAS has no next area after area 0');
+        var vRes = Village.leaveVillage(stVic);
+        assert(vRes.ok && vRes.outcome === 'victory', 'Leaving village with no next area must give victory');
+        assertEqual(stVic.status, 'victory', 'Status must become victory');
+        assertEqual(stVic.player.coins, 45, 'Coins left must be preserved on victory');
+
+        // Exit B: fake extra area (floors 6-9) -> moves to floor 6, keeps EVERYTHING on player
+        var fakeAreas = [
+          Content.AREAS[0],
+          { id: 'drowned_marsh', index: 1, firstFloor: 6, lastFloor: 9, bossKind: 'boss', unlockId: null }
+        ];
+        var stNext = Engine.createGame('EXIT-NEXT', { areas: fakeAreas, unlocked: ['antler_charm'] });
+        stNext.floor = 5;
+        stNext.areaKills = 11;
+        stNext.status = 'village';
+        stNext.village = { areaIndex: 0, contractCoins: 55, killCoins: 11, totalEarned: 66, rested: true };
+        stNext.player.level = 3;
+        stNext.player.xp = 27;
+        stNext.player.perks = ['keen_edge', 'steady_hands'];
+        stNext.player.gear = ['boarhide_vest', 'flint_ring'];
+        stNext.player.potions = 4;
+        stNext.player.oils = 3;
+        stNext.player.bolts = 7;
+        stNext.player.boltsFire = 6;
+        stNext.player.boltsBarbed = 4;
+        stNext.player.coins = 25;
+        stNext.player.upgrades = { steel: 1, silver: 1, armor: 1, crossbow: 1, antler_charm: 1 };
+
+        assertEqual(Village.hasNextArea(stNext), true, 'With fake extra area, hasNextArea must be true');
+        var nRes = Village.leaveVillage(stNext);
+        assert(nRes.ok && nRes.outcome === 'next_area', 'Leaving village with next area must enter next_area');
+        assertEqual(stNext.status, 'playing', 'Status must return to playing');
+        assertEqual(stNext.areaIndex, 1, 'Area index must advance to 1');
+        assertEqual(stNext.floor, 6, 'Must enter next area first floor (6)');
+        assertEqual(stNext.areaKills, 0, 'areaKills must reset to 0 for new area');
+        assert(stNext.map && stNext.map.stairsPos !== null, 'Floor 6 (non-boss floor of area 2) must have stairs');
+
+        // Verify EVERYTHING on player was kept between areas
+        assertEqual(stNext.player.level, 3, 'Keep level');
+        assertEqual(stNext.player.xp, 27, 'Keep xp');
+        assertEqual(JSON.stringify(stNext.player.perks), JSON.stringify(['keen_edge', 'steady_hands']), 'Keep perks');
+        assertEqual(JSON.stringify(stNext.player.gear), JSON.stringify(['boarhide_vest', 'flint_ring']), 'Keep gear');
+        assertEqual(stNext.player.potions, 4, 'Keep potions');
+        assertEqual(stNext.player.oils, 3, 'Keep oils');
+        assertEqual(stNext.player.bolts, 7, 'Keep normal bolts');
+        assertEqual(stNext.player.boltsFire, 6, 'Keep fire bolts');
+        assertEqual(stNext.player.boltsBarbed, 4, 'Keep barbed bolts');
+        assertEqual(stNext.player.coins, 25, 'Keep coins');
+        assertEqual(stNext.player.upgrades.steel, 1, 'Keep steel upgrade');
+        assertEqual(stNext.player.upgrades.antler_charm, 1, 'Keep antler charm upgrade');
+
+        // Verify stairs work from floor 6 -> 7 in area 2
+        stNext.player.x = stNext.map.stairsPos.x;
+        stNext.player.y = stNext.map.stairsPos.y;
+        var descRes = Engine.stepTurn(stNext, { type: 'stairs' });
+        assert(descRes.acted, 'Stairs must work inside area 2');
+        assertEqual(stNext.floor, 7, 'Must descend to floor 7');
+      }
+    },
+    {
+      name: 'Special bolts: cycling, loaded independence, fallback on empty, fire_at hook, burn & pin on all foes',
+      run: function () {
+        // 1. Bolt cycling (free, 0 turns), loaded independence, fallback to normal when selected runs out
+        var stC = setupArena('BOLT-CYCLE');
+        stC.player.bolts = 2;
+        stC.player.boltsFire = 1;
+        stC.player.boltsBarbed = 2;
+        stC.player.crossbowLoaded = true;
+        stC.player.loadedBolt = 'normal';
+        stC.player.selectedBolt = 'normal';
+
+        var turnsBefore = stC.turns;
+        assertEqual(Engine.cycleBoltType(stC).selectedBolt, 'fire', 'Cycle normal -> fire');
+        assertEqual(stC.turns, turnsBefore, 'Cycling bolts must use 0 turns');
+        assertEqual(stC.player.loadedBolt, 'normal', 'Cycling while loaded must NOT change already-loaded bolt');
+        assertEqual(Engine.cycleBoltType(stC).selectedBolt, 'barbed', 'Cycle fire -> barbed');
+        assertEqual(Engine.cycleBoltType(stC).selectedBolt, 'normal', 'Cycle barbed -> normal');
+
+        // Select fire (1 left), fire loaded normal bolt, reload -> loads fire, boltsFire 1->0, selected falls back to normal!
+        Engine.cycleBoltType(stC); // -> fire
+        assertEqual(stC.player.selectedBolt, 'fire');
+        Engine.stepTurn(stC, { type: 'crossbow' }); // fires loaded normal bolt
+        assertEqual(stC.player.crossbowLoaded, false);
+        assertEqual(stC.player.loadedBolt, null);
+        Engine.stepTurn(stC, { type: 'crossbow' }); // reloads selected fire bolt (1 -> 0)
+        assertEqual(stC.player.crossbowLoaded, true);
+        assertEqual(stC.player.loadedBolt, 'fire', 'Reload must load selected bolt type');
+        assertEqual(stC.player.boltsFire, 0, 'Fire bolt count decremented');
+        assertEqual(stC.player.selectedBolt, 'normal', 'Running out of selected special bolt must fall back to normal');
+
+        // Cycling skips empty types (fire is 0 now -> cycles normal -> barbed -> normal)
+        assertEqual(Engine.cycleBoltType(stC).selectedBolt, 'barbed', 'Cycle skips empty fire -> barbed');
+        assertEqual(Engine.cycleBoltType(stC).selectedBolt, 'normal', 'Cycle barbed -> normal');
+
+        // 2. Fire bolt: burn 3 dmg x 3 turns, refresh (no stack), burn kills give XP, never recovered, fire_at emitted
+        var stFire = setupArena('BOLT-FIRE', 15, 11);
+        stFire.player.x = 2;
+        stFire.player.y = 5;
+        stFire.player.facing = { dx: 1, dy: 0 };
+        stFire.player.crossbowLoaded = true;
+        stFire.player.loadedBolt = 'fire';
+
+        // Test fire_at emitted by fire skill as well
+        var spellRes = Engine.stepTurn(stFire, { type: 'fire' });
+        var spellFireAt = spellRes.events.filter(function (e) { return e.type === 'fire_at'; });
+        assertEqual(spellFireAt.length, 1, 'Fire skill must emit fire_at event');
+        assert(spellFireAt[0].tiles.length === 5, 'Fire skill fire_at must carry tile positions');
+
+        // Shoot fire bolt at a sturdy slinger (hp 20 -> 11, then burns 3 at start of turn 1 -> 8)
+        var burnTarget = MapGen.makeMonster('slinger', 'bf_sl', 6, 5, 1);
+        burnTarget.hp = 20;
+        burnTarget.maxHp = 20;
+        burnTarget.aimCooldown = 99;
+        stFire.map.monsters = [burnTarget];
+        Engine.recomputeFov(stFire);
+
+        var shotRes = Engine.stepTurn(stFire, { type: 'crossbow' });
+        var boltFireAt = shotRes.events.filter(function (e) { return e.type === 'fire_at'; });
+        assertEqual(boltFireAt.length, 1, 'Fire bolt must emit fire_at event');
+        assertEqual(boltFireAt[0].tiles.length, 4, 'Fire bolt fire_at must carry traversed tiles (x=3..6)');
+        assertEqual(stFire.map.items.length, 0, 'Fire bolt must NEVER be recovered/dropped');
+        // Bolt hit (20-9=11) + slinger own turn 1 burn tick (11-3=8)
+        assertEqual(burnTarget.hp, 8, 'Fire bolt hit + burn turn 1');
+        assertEqual(burnTarget.burnTurns, 2, 'Burn turns left after turn 1');
+
+        // Refresh test (no stacking): hit with a second fire bolt -> burnTurns resets to 3, not 5!
+        burnTarget.hp = 25;
+        burnTarget.x = 6;
+        burnTarget.y = 5;
+        stFire.player.crossbowLoaded = true;
+        stFire.player.loadedBolt = 'fire';
+        Engine.stepTurn(stFire, { type: 'crossbow' }); // hit 25->16, burnTurns=3, turn 1 burn 16->13 (burnTurns=2)
+        assertEqual(burnTarget.burnTurns, 2, 'Second fire bolt must refresh burn to 3 (not stack), leaving 2 after turn 1');
+        Engine.stepTurn(stFire, { type: 'wait' }); // turn 2 burn 13->10 (burnTurns=1)
+        assertEqual(burnTarget.hp, 10, 'Burn turn 2 deals 3');
+        Engine.stepTurn(stFire, { type: 'wait' }); // turn 3 burn 10->7 (burnTurns=0)
+        assertEqual(burnTarget.hp, 7, 'Burn turn 3 deals 3');
+        Engine.stepTurn(stFire, { type: 'wait' }); // turn 4: burn ended -> no more burn damage
+        assertEqual(burnTarget.hp, 7, 'Burn must stop after 3 turns');
+
+        // Burn kill gives XP (test on wraith too!)
+        var stWraithBurn = setupArena('BOLT-WRAITH-BURN', 15, 11);
+        stWraithBurn.player.x = 2;
+        stWraithBurn.player.y = 5;
+        stWraithBurn.player.facing = { dx: 1, dy: 0 };
+        stWraithBurn.player.crossbowLoaded = true;
+        stWraithBurn.player.loadedBolt = 'fire';
+        var wr = MapGen.makeMonster('wraith', 'bf_wr', 5, 5, 1);
+        wr.hp = 12; // bolt 9 -> 3 HP (wraith turns mist), burn tick 3 -> 0 HP!
+        stWraithBurn.map.monsters = [wr];
+        var xpBeforeBurn = stWraithBurn.player.xp;
+        Engine.stepTurn(stWraithBurn, { type: 'crossbow' });
+        assertEqual(stWraithBurn.map.monsters.length, 0, 'Wraith must die to burn tick');
+        assertEqual(stWraithBurn.player.xp, xpBeforeBurn + wr.xp, 'Burn kill must award XP');
+
+        // Boss phase 2 triggered by burn tick
+        var stBossBurn = setupArena('BOLT-BOSS-BURN', 15, 11);
+        stBossBurn.floor = 5;
+        stBossBurn.player.x = 2;
+        stBossBurn.player.y = 5;
+        stBossBurn.player.facing = { dx: 1, dy: 0 };
+        stBossBurn.player.crossbowLoaded = true;
+        stBossBurn.player.loadedBolt = 'fire';
+        var bBurn = MapGen.makeMonster('boss', 'bf_boss', 6, 5, 5, 'Old Snag-Crown', 0);
+        bBurn.hp = 56; // bolt 9 -> 47 (>45, still phase 1), burn tick 3 -> 44 (<=45 -> triggers phase 2!)
+        bBurn.rootCooldown = 99;
+        bBurn.summonCooldown = 99;
+        stBossBurn.map.monsters = [bBurn];
+        Engine.stepTurn(stBossBurn, { type: 'crossbow' });
+        assertEqual(bBurn.hp, 44, 'Boss HP after fire bolt + burn tick 1');
+        assertEqual(bBurn.phase, 2, 'Boss phase 2 must trigger from burn damage');
+
+        // Fire bolt never recovered over 40 shots
+        var stNoRec = setupArena('BOLT-FIRE-NOREC', 15, 11);
+        stNoRec.player.x = 2;
+        stNoRec.player.y = 5;
+        stNoRec.player.facing = { dx: 1, dy: 0 };
+        stNoRec.player.perks = ['steady_hands']; // 75% normal survival
+        for (var fTry = 0; fTry < 40; fTry++) {
+          stNoRec.player.crossbowLoaded = true;
+          stNoRec.player.loadedBolt = 'fire';
+          Engine.stepTurn(stNoRec, { type: 'crossbow' });
+        }
+        assertEqual(stNoRec.map.items.length, 0, 'Fire bolts must never drop even with Steady Hands');
+
+        // 3. Barbed bolt: pins normal monsters (drowned, wolf, wraith, slinger) for 2 of their turns, boss 1 turn;
+        //    pinned monsters can still attack & aim; recovered as barbed
+        // 3a. Normal monster (drowned, speed 50) -> pinned for 2 of its OWN turns
+        var stPinD = setupArena('PIN-DROWNED', 15, 11);
+        stPinD.player.x = 2;
+        stPinD.player.y = 5;
+        stPinD.player.facing = { dx: 1, dy: 0 };
+        stPinD.player.crossbowLoaded = true;
+        stPinD.player.loadedBolt = 'barbed';
+        var dr = MapGen.makeMonster('drowned', 'pd_1', 6, 5, 1);
+        dr.awake = true;
+        dr.energy = 50; // will act on turn 1
+        stPinD.map.monsters = [dr];
+        Engine.stepTurn(stPinD, { type: 'crossbow' }); // hit, pinnedTurns=2, own turn 1 -> cannot move (pinnedTurns=1)
+        assertEqual(dr.x, 6, 'Pinned drowned must not move on own turn 1');
+        assertEqual(dr.pinnedTurns, 1, 'Pinned drowned has 1 own turn left');
+        Engine.stepTurn(stPinD, { type: 'wait' }); // energy 0->50 (doesn't act)
+        assertEqual(dr.pinnedTurns, 1, 'Drowned slow off-turn must not consume pin');
+        Engine.stepTurn(stPinD, { type: 'wait' }); // energy 50->100 (own turn 2 -> cannot move, pinnedTurns=0)
+        assertEqual(dr.x, 6, 'Pinned drowned must not move on own turn 2');
+        assertEqual(dr.pinnedTurns, 0, 'Pin expired after 2 own turns');
+        Engine.stepTurn(stPinD, { type: 'wait' }); // energy 0->50
+        Engine.stepTurn(stPinD, { type: 'wait' }); // energy 50->100 (own turn 3 -> moves!)
+        assert(dr.x < 6, 'Unpinned drowned must move on own turn 3');
+
+        // 3b. Slinger pinned: cannot move when close or off-line, CAN still aim and fire!
+        var stPinS = setupArena('PIN-SLINGER', 15, 11);
+        stPinS.player.x = 2;
+        stPinS.player.y = 5;
+        stPinS.player.facing = { dx: 1, dy: 0 };
+        stPinS.player.crossbowLoaded = true;
+        stPinS.player.loadedBolt = 'barbed';
+        var sl = MapGen.makeMonster('slinger', 'ps_1', 6, 5, 1);
+        sl.awake = true;
+        stPinS.map.monsters = [sl];
+        Engine.stepTurn(stPinS, { type: 'crossbow' }); // hit, pinned 2 -> own turn 1: still aims!
+        assertEqual(sl.x, 6, 'Pinned slinger stays in place');
+        assert(sl.aim !== null, 'Pinned slinger must still be able to aim');
+        var hpBeforeSling = stPinS.player.hp;
+        Engine.stepTurn(stPinS, { type: 'wait' }); // own turn 2: fires stone while still pinned!
+        assert(stPinS.player.hp < hpBeforeSling, 'Pinned slinger must still fire aimed shot');
+
+        // 3c. Wolf pinned: hurt wolf enters fleeing but cannot flee away while pinned for 2 of its own turns
+        var stPinWolf = setupArena('PIN-WOLF', 15, 11);
+        stPinWolf.player.x = 2;
+        stPinWolf.player.y = 5;
+        stPinWolf.player.facing = { dx: 1, dy: 0 };
+        stPinWolf.player.crossbowLoaded = true;
+        stPinWolf.player.loadedBolt = 'barbed';
+        var wfP = MapGen.makeMonster('wolf', 'pwf_1', 5, 5, 1); // hp 11 -> 2 after 9-dmg bolt -> fleeing!
+        wfP.awake = true;
+        stPinWolf.map.monsters = [wfP];
+        Engine.stepTurn(stPinWolf, { type: 'crossbow' }); // hit, pinned 2, wolf speed 150 -> 1 own turn (pinned 2->1), cannot flee
+        assertEqual(wfP.fleeing, true, 'Badly hurt wolf should enter fleeing');
+        assertEqual(wfP.x, 5, 'Pinned wolf must not flee on own turn 1');
+        assertEqual(wfP.pinnedTurns, 1, 'Pinned wolf has 1 own turn left');
+        Engine.stepTurn(stPinWolf, { type: 'wait' }); // wolf energy 50+150=200 -> own turn 2 (pinned 1->0, stays) then own turn 3 (unpinned, flees!)
+        assert(wfP.x > 5, 'Wolf flees on own turn 3 once 2-turn pin expires');
+
+        // 3d. Wraith pinned: cannot drift through walls, CAN still melee if adjacent
+        var stPinW = setupArena('PIN-WRAITH', 15, 11);
+        stPinW.player.x = 2;
+        stPinW.player.y = 5;
+        stPinW.player.facing = { dx: 1, dy: 0 };
+        stPinW.player.crossbowLoaded = true;
+        stPinW.player.loadedBolt = 'barbed';
+        var wrP = MapGen.makeMonster('wraith', 'pw_1', 5, 5, 1);
+        wrP.awake = true;
+        stPinW.map.monsters = [wrP];
+        Engine.stepTurn(stPinW, { type: 'crossbow' });
+        assertEqual(wrP.x, 5, 'Pinned wraith cannot move on turn 1');
+        Engine.stepTurn(stPinW, { type: 'wait' });
+        assertEqual(wrP.x, 5, 'Pinned wraith cannot move on turn 2');
+        Engine.stepTurn(stPinW, { type: 'wait' });
+        assert(wrP.x < 5, 'Wraith moves again on turn 3');
+
+        // 3d. Boss pinned: 1 turn only; can still melee if adjacent, cannot move on turn 1, moves on turn 2
+        var stPinB = setupArena('PIN-BOSS', 15, 11);
+        stPinB.floor = 5;
+        stPinB.player.x = 2;
+        stPinB.player.y = 5;
+        stPinB.player.facing = { dx: 1, dy: 0 };
+        stPinB.player.crossbowLoaded = true;
+        stPinB.player.loadedBolt = 'barbed';
+        var bPin = MapGen.makeMonster('boss', 'pb_1', 6, 5, 5, 'Old Snag-Crown', 0);
+        bPin.awake = true;
+        bPin.rootCooldown = 99;
+        bPin.summonCooldown = 99;
+        stPinB.map.monsters = [bPin];
+        Engine.stepTurn(stPinB, { type: 'crossbow' }); // hit, pinned 1 -> own turn 1: cannot move, pinnedTurns=0
+        assertEqual(bPin.x, 6, 'Pinned boss must not move on own turn 1');
+        assertEqual(bPin.pinnedTurns, 0, 'Boss pin must last only 1 turn');
+        Engine.stepTurn(stPinB, { type: 'wait' }); // own turn 2 -> boss moves!
+        assert(bPin.x < 6, 'Boss must move again on own turn 2');
+
+        // 3e. Barbed bolt recovery & pickup as barbed
+        var stRecB = setupArena('PIN-RECOVER', 15, 11);
+        stRecB.player.x = 2;
+        stRecB.player.y = 5;
+        stRecB.player.facing = { dx: 1, dy: 0 };
+        var droppedBarbed = null;
+        for (var bTry = 0; bTry < 25; bTry++) {
+          stRecB.player.crossbowLoaded = true;
+          stRecB.player.loadedBolt = 'barbed';
+          stRecB.map.items = [];
+          Engine.stepTurn(stRecB, { type: 'crossbow' });
+          if (stRecB.map.items.length > 0) {
+            droppedBarbed = stRecB.map.items[0];
+            break;
+          }
+        }
+        assert(droppedBarbed !== null, 'Barbed bolt should recover at least once in 25 shots');
+        assertEqual(droppedBarbed.boltType, 'barbed', 'Recovered barbed bolt must keep boltType = barbed');
+        // Walk onto dropped barbed bolt -> increments boltsBarbed, not normal bolts
+        stRecB.player.bolts = 5;
+        stRecB.player.boltsBarbed = 1;
+        droppedBarbed.x = 3;
+        droppedBarbed.y = 5;
+        Engine.stepTurn(stRecB, { type: 'move', dx: 1, dy: 0 });
+        assertEqual(stRecB.player.bolts, 5, 'Normal bolts unchanged when picking up barbed bolt');
+        assertEqual(stRecB.player.boltsBarbed, 2, 'Barbed bolt count must increment on pickup');
+      }
+    },
+    {
+      name: 'Saving: exact round trips across dungeon, slinger aim ref, level-up, village, corrupt & blocked storage',
+      run: function () {
+        function makeStore() {
+          var data = {};
+          return {
+            getItem: function (k) { return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
+            setItem: function (k, v) { data[k] = String(v); },
+            removeItem: function (k) { delete data[k]; }
+          };
+        }
+
+        function fullSnapshot(st) {
+          return JSON.stringify({
+            seed: st.seed,
+            rngState: st.rng.getState(),
+            floorSeeds: st.floorSeeds,
+            areaIndex: st.areaIndex,
+            areaKills: st.areaKills,
+            floor: st.floor,
+            turns: st.turns,
+            kills: st.kills,
+            status: st.status,
+            unlocked: st.unlocked,
+            village: st.village,
+            pendingPerks: st.pendingPerks ? st.pendingPerks.map(function (p) { return p.id; }) : null,
+            pendingRoots: st.pendingRoots,
+            pendingAims: st.pendingAims,
+            player: st.player,
+            tiles: Array.from(st.map.tiles),
+            explored: Array.from(st.map.explored),
+            items: st.map.items,
+            monsters: st.map.monsters.map(function (m) {
+              return {
+                id: m.id, kind: m.kind, x: m.x, y: m.y, hp: m.hp, energy: m.energy,
+                awake: m.awake, fleeing: m.fleeing, aim: m.aim || null,
+                aimCooldown: m.aimCooldown || 0, burnTurns: m.burnTurns || 0, pinnedTurns: m.pinnedTurns || 0
+              };
+            }),
+            log: st.log
+          });
+        }
+
+        // Scripted game run both ways: continuous vs saved & reloaded at 4 points (playing, slinger-aim, level-up, village)
+        var fakeAreas = [
+          Content.AREAS[0],
+          { id: 'marsh_test', index: 1, firstFloor: 6, lastFloor: 9, bossKind: 'boss', unlockId: null }
+        ];
+        var cont = Engine.createGame('SAVE-PARITY-99', { areas: fakeAreas });
+        var saved = Engine.createGame('SAVE-PARITY-99', { areas: fakeAreas });
+        var store = makeStore();
+
+        function saveReload() {
+          var t0 = Date.now();
+          assertEqual(Save.saveGame(saved, store), true, 'saveGame must succeed');
+          var dt = Date.now() - t0;
+          assert(dt < 50, 'Saving should be fast, took ' + dt + 'ms');
+          var loaded = Save.loadGame(store);
+          assert(loaded !== null, 'loadGame must succeed');
+          assert(loaded.map.tiles instanceof Uint8Array, 'Restored tiles must be Uint8Array');
+          assert(loaded.map.explored instanceof Uint8Array, 'Restored explored must be Uint8Array');
+          saved = loaded;
+        }
+
+        // Phase 1: dungeon steps + save/reload mid-floor
+        var phase1 = [
+          { type: 'wait' },
+          { type: 'move', dx: 1, dy: 0 },
+          { type: 'swap_blade', blade: 'silver' },
+          { type: 'oil' },
+          { type: 'crossbow' },
+          { type: 'crossbow' }
+        ];
+        for (var i = 0; i < phase1.length; i++) {
+          Engine.stepTurn(cont, phase1[i]);
+          Engine.stepTurn(saved, phase1[i]);
+          if (i === 2) saveReload();
+        }
+        assertEqual(fullSnapshot(saved), fullSnapshot(cont), 'State must match after phase 1 save/reload');
+
+        // Phase 2: shared slinger aim reference & level-up save/reload
+        function setupSlingerAndLevelUp(st) {
+          st.map.monsters = [];
+          st.pendingAims = [];
+          st.player.x = 3;
+          st.player.y = 5;
+          // Carve open strip for slinger aim
+          for (var x = 2; x <= 9; x++) {
+            st.map.tiles[MapGen.idx(x, 5, st.map.width)] = MapGen.TILE.FLOOR;
+          }
+          var sl = MapGen.makeMonster('slinger', 'sl_ref', 7, 5, 2);
+          sl.awake = true;
+          var fodder = MapGen.makeMonster('drowned', 'fod_xp', 4, 5, 1);
+          fodder.hp = 1;
+          st.player.xp = st.player.nextXp - 1;
+          st.player.blade = 'silver';
+          st.map.monsters.push(sl, fodder);
+          Engine.recomputeFov(st);
+        }
+        setupSlingerAndLevelUp(cont);
+        setupSlingerAndLevelUp(saved);
+
+        // Wait 1 turn so slinger aims -> save/reload -> verify shared reference!
+        Engine.stepTurn(cont, { type: 'wait' });
+        Engine.stepTurn(saved, { type: 'wait' });
+        saveReload();
+        var slRestored = saved.map.monsters.find(function (m) { return m.id === 'sl_ref'; });
+        assert(slRestored && slRestored.aim !== null, 'Restored slinger must keep aim');
+        assert(
+          saved.pendingAims.length === 1 && slRestored.aim === saved.pendingAims[0],
+          'Restored monster.aim must be the EXACT same object reference as pendingAims[0]'
+        );
+
+        // Kill wolf -> triggers level-up -> save/reload in levelup status -> choose perk 1!
+        Engine.stepTurn(cont, { type: 'move', dx: 1, dy: 0 });
+        Engine.stepTurn(saved, { type: 'move', dx: 1, dy: 0 });
+        assertEqual(saved.status, 'levelup', 'Should be in levelup status');
+        saveReload();
+        assertEqual(saved.status, 'levelup', 'Restored status must be levelup');
+        Engine.choosePerk(cont, 1);
+        Engine.choosePerk(saved, 1);
+        assertEqual(fullSnapshot(saved), fullSnapshot(cont), 'State must match after levelup save/reload & perk choice');
+
+        // Phase 3: kill boss -> enter village -> save/reload in village -> buy & leave into area 2 -> continue!
+        function setupBossKill(st) {
+          st.floor = 5;
+          st.player.x = 3;
+          st.player.y = 5;
+          st.player.blade = 'silver';
+          var b = MapGen.makeMonster('boss', 'b_save', 4, 5, 5, st.contract.bossName, st.contract.bossIndex);
+          b.hp = 4;
+          st.map.monsters = [b];
+          st.pendingAims = [];
+          Engine.recomputeFov(st);
+        }
+        setupBossKill(cont);
+        setupBossKill(saved);
+
+        Engine.stepTurn(cont, { type: 'move', dx: 1, dy: 0 });
+        Engine.stepTurn(saved, { type: 'move', dx: 1, dy: 0 });
+        assertEqual(saved.status, 'village', 'Should enter village');
+        saveReload();
+        assertEqual(saved.status, 'village', 'Restored status must be village');
+
+        // Check save summary metadata
+        var summary = Save.getSaveSummary(store);
+        assert(summary !== null && summary.floor === 5 && summary.seed === 'SAVE-PARITY-99', 'Save summary must report floor, level, seed');
+
+        Village.buyShopItem(cont, 'shop_fire_bolts');
+        Village.buyShopItem(saved, 'shop_fire_bolts');
+        saveReload();
+        Village.leaveVillage(cont);
+        Village.leaveVillage(saved);
+        saveReload();
+
+        // Take more turns in area 2 to verify RNG continuity after crossing village
+        var postActions = [{ type: 'wait' }, { type: 'fire' }, { type: 'crossbow' }, { type: 'crossbow' }];
+        for (var pa = 0; pa < postActions.length; pa++) {
+          Engine.stepTurn(cont, postActions[pa]);
+          Engine.stepTurn(saved, postActions[pa]);
+        }
+        assertEqual(fullSnapshot(saved), fullSnapshot(cont), 'Full run with multiple saves/reloads must match unsaved run identically');
+
+        // Corrupt, foreign, wrong-version, and dead/victory saves safely ignored
+        var badInputs = [
+          'not valid json{{{',
+          '{}',
+          JSON.stringify({ format: 'other_game', v: 1 }),
+          JSON.stringify({ format: Save.SAVE_FORMAT, v: 999 }),
+          JSON.stringify({ format: Save.SAVE_FORMAT, v: Save.SAVE_VERSION, status: 'dead' }),
+          JSON.stringify({ format: Save.SAVE_FORMAT, v: Save.SAVE_VERSION, status: 'victory' }),
+          JSON.stringify({ format: Save.SAVE_FORMAT, v: Save.SAVE_VERSION, status: 'playing', seed: 'X', rngState: 1, floorSeeds: ['a'], floor: 1, turns: 0, kills: 0, areaIndex: 0, areaKills: 0, contract: { villageIndex: 0, employerIndex: 0, ruinIndex: 0, bossIndex: 0, rewardIndex: 0, hookIndex: 0 }, map: { width: 5, height: 5, tiles: '012', explored: '01', items: [], monsters: [], rooms: [], startPos: { x: 1, y: 1 } } })
+        ];
+        for (var bi = 0; bi < badInputs.length; bi++) {
+          assertEqual(Save.deserializeState(badInputs[bi]), null, 'Bad save #' + bi + ' must return null safely');
+        }
+
+        // Blocked / full localStorage must never throw or break play
+        var blockedStore = {
+          getItem: function () { throw new Error('SecurityError'); },
+          setItem: function () { throw new Error('QuotaExceededError'); },
+          removeItem: function () { throw new Error('SecurityError'); }
+        };
+        assertEqual(Save.saveGame(cont, blockedStore), false, 'Blocked saveGame returns false');
+        assertEqual(Save.loadGame(blockedStore), null, 'Blocked loadGame returns null');
+        assertEqual(Save.getSaveSummary(blockedStore), null, 'Blocked getSaveSummary returns null');
+        assertEqual(Save.clearSave(blockedStore), false, 'Blocked clearSave returns false');
+      }
+    },
+    {
+      name: 'Stage 2 input, i18n, and renderer smoke: KeyC (EN/KO/IME), EN/KO strings, burning/pinned visuals',
+      run: function () {
+        var playCtx = { screen: 'playing', helpOpen: false, inTextInput: false };
+        var inputCtx = { screen: 'title', helpOpen: false, inTextInput: true };
+        var villageCtx = { screen: 'village', helpOpen: false, inTextInput: false };
+
+        // KeyC mapping incl. Hangul 'ㅊ' & Process & fallback & modifiers & text input
+        var cAscii = Input.mapKeyEvent({ code: 'KeyC', key: 'c' }, playCtx);
+        assert(cAscii && cAscii.type === 'cycle_bolt', 'KeyC should map to cycle_bolt');
+        var cHangul = Input.mapKeyEvent({ code: 'KeyC', key: 'ㅊ' }, playCtx);
+        assert(cHangul && cHangul.type === 'cycle_bolt', 'KeyC with Hangul ㅊ should map to cycle_bolt');
+        var cProc = Input.mapKeyEvent({ code: 'KeyC', key: 'Process', keyCode: 229 }, playCtx);
+        assert(cProc && cProc.type === 'cycle_bolt', 'KeyC with Process should map to cycle_bolt');
+        var cFallback = Input.mapKeyEvent({ code: '', key: 'C' }, playCtx);
+        assert(cFallback && cFallback.type === 'cycle_bolt', 'Fallback key C should map to cycle_bolt');
+        var cHangulFallback = Input.mapKeyEvent({ code: '', key: 'ㅊ' }, playCtx);
+        assert(cHangulFallback && cHangulFallback.type === 'cycle_bolt', 'Fallback Hangul ㅊ should map to cycle_bolt');
+        assertEqual(Input.mapKeyEvent({ code: 'KeyC', key: 'c', ctrlKey: true }, playCtx), null);
+        assertEqual(Input.mapKeyEvent({ code: 'KeyC', key: 'c', altKey: true }, playCtx), null);
+        assertEqual(Input.mapKeyEvent({ code: 'KeyC', key: 'c', metaKey: true }, playCtx), null);
+        assertEqual(Input.mapKeyEvent({ code: 'KeyC', key: 'ㅊ' }, inputCtx), null);
+
+        // Village screen: Escape emits village_escape; Tab/Enter pass through to DOM buttons
+        var vEsc = Input.mapKeyEvent({ code: 'Escape', key: 'Escape' }, villageCtx);
+        assert(vEsc && vEsc.type === 'village_escape', 'Escape in village maps to village_escape');
+        assertEqual(Input.mapKeyEvent({ code: 'Tab', key: 'Tab' }, villageCtx), null, 'Tab passes through in village');
+
+        // Parameterized EN & KO localization checks for all new village/bolt/save strings
+        var samples = [
+          ['hud.xbow_ready_typed', { type: '불화살', bolts: 3, max: 9 }],
+          ['hud.xbow_reload_typed', { type: '갈고리', bolts: 2, max: 9 }],
+          ['hud.bolt_cycle_val', { type: '불화살', bolts: 3, max: 9 }],
+          ['title.continue_meta', { floor: 3, level: 2, seed: '101' }],
+          ['title.overwrite_prompt', { floor: 3, level: 2, seed: '101' }],
+          ['end.coins_val', { coins: 48 }],
+          ['village.coins_val', { coins: 55 }],
+          ['village.breakdown', { contract: 42, kills: 9, total: 51 }],
+          ['village.unlock_banner', { name: '사슴뿔 부적', summary: '최대 체력 +8 및 즉시 8 회복.' }],
+          ['village.summary_hp', { hp: 42, maxHp: 42 }],
+          ['village.summary_potions', { count: 2 }],
+          ['village.summary_oils', { count: 2 }],
+          ['village.summary_bolts', { normal: 5, fire: 3, barbed: 2 }],
+          ['village.summary_upgrades', { list: '강철 +2' }],
+          ['village.price_coins', { price: 35 }],
+          ['village.owned_of_max', { owned: 1, max: 2 }],
+          ['village.owned_count', { owned: 3 }],
+          ['log.crossbow_reload_special', { boltType: 'fire', bolts: 2 }],
+          ['log.crossbow_reload_special', { boltType: 'barbed', bolts: 1 }],
+          ['log.crossbow_hit_fire', { monsterKind: 'drowned', amount: 9 }],
+          ['log.crossbow_hit_barbed', { monsterKind: 'slinger', amount: 9 }],
+          ['log.monster_burning', { monsterKind: 'wolf' }],
+          ['log.monster_burn_tick', { monsterKind: 'wraith', amount: 3 }],
+          ['log.monster_pinned', { monsterKind: 'boss', bossIndex: 0, turns: 1 }],
+          ['log.pickup_special_bolts', { boltType: 'barbed', gained: 1, count: 2, max: 9 }],
+          ['log.pickup_special_bolts_partial', { boltType: 'barbed', gained: 1, left: 1, count: 9, max: 9 }],
+          ['log.pickup_special_bolts_full', { boltType: 'barbed', max: 9 }],
+          ['log.village_buy', { shopItemId: 'steel_edge', price: 35 }],
+          ['log.village_buy', { shopItemId: 'antler_charm', price: 30 }],
+          ['canvas.burn_turns', { turns: 2 }],
+          ['canvas.pin_turns', { turns: 1 }],
+          ['canvas.pickup_fire_bolts', { amount: 3 }],
+          ['canvas.pickup_barbed_bolts', { amount: 2 }]
+        ];
+        for (var i = 0; i < samples.length; i++) {
+          var key = samples[i][0];
+          var params = samples[i][1];
+          var enOut = key.indexOf('log.') === 0
+            ? I18n.resolveLogEntry('en', { key: key, params: params })
+            : I18n.t('en', key, params);
+          var koOut = key.indexOf('log.') === 0
+            ? I18n.resolveLogEntry('ko', { key: key, params: params })
+            : I18n.t('ko', key, params);
+          assert(enOut && !/\{[^}]+\}/.test(enOut), 'EN unresolved placeholder in ' + key + ': ' + enOut);
+          assert(koOut && !/\{[^}]+\}/.test(koOut), 'KO unresolved placeholder in ' + key + ': ' + koOut);
+          assert(!/[A-Za-z]{2,}/.test(koOut), 'KO leaked English in ' + key + ': ' + koOut);
+        }
+
+        // Verify natural Korean particles on new bolt/shop log entries
+        assert(
+          I18n.resolveLogEntry('ko', { key: 'log.crossbow_reload_special', params: { boltType: 'fire', bolts: 2 } }).indexOf('불화살을') !== -1,
+          '불화살 should take 을'
+        );
+        assert(
+          I18n.resolveLogEntry('ko', { key: 'log.crossbow_reload_special', params: { boltType: 'barbed', bolts: 1 } }).indexOf('갈고리 볼트를') !== -1,
+          '갈고리 볼트 should take 를'
+        );
+
+        // Renderer smoke test with burning + pinned monster, fire & barbed projectiles, barbed bolt drop
+        var noop = function () {};
+        var mockGrad = { addColorStop: noop };
+        var mockCtx = {
+          save: noop, restore: noop, translate: noop, rotate: noop, scale: noop, setTransform: noop,
+          fillRect: noop, strokeRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
+          moveTo: noop, lineTo: noop, quadraticCurveTo: noop, arc: noop, ellipse: noop,
+          fill: noop, stroke: noop, setLineDash: noop, fillText: noop, strokeText: noop,
+          drawImage: noop,
+          measureText: function (s) { return { width: String(s || '').length * 8 }; },
+          createRadialGradient: function () { return mockGrad; }
+        };
+        var mockCanvas = { width: 864, height: 528, getContext: function () { return mockCtx; } };
+        var r = Renderer.createRenderer(mockCanvas);
+        var rst = setupArena('RENDER-STAGE2', 15, 11);
+        rst.player.x = 2;
+        rst.player.y = 5;
+        var mBurnPin = MapGen.makeMonster('drowned', 'm_bp', 5, 5, 1);
+        mBurnPin.burnTurns = 2;
+        mBurnPin.pinnedTurns = 1;
+        rst.map.monsters.push(mBurnPin);
+        rst.map.items.push({ id: 'bb1', type: 'bolts', boltType: 'barbed', count: 1, x: 3, y: 5 });
+        Engine.recomputeFov(rst);
+        r.snapCamera(rst);
+        r.spawnEvents([
+          { type: 'projectile', projKind: 'bolt', boltType: 'fire', fromX: 2, fromY: 5, toX: 5, toY: 5, dx: 1, dy: 0, tiles: [{ x: 3, y: 5 }, { x: 4, y: 5 }, { x: 5, y: 5 }], hit: true },
+          { type: 'projectile', projKind: 'bolt', boltType: 'barbed', fromX: 2, fromY: 5, toX: 5, toY: 5, dx: 1, dy: 0, tiles: [{ x: 3, y: 5 }, { x: 4, y: 5 }, { x: 5, y: 5 }], hit: true }
+        ], rst);
+        r.render(rst, 1000, 'en', { showMinimap: true });
+        r.render(rst, 1060, 'ko', { showMinimap: true });
       }
     }
   ];

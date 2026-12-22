@@ -85,6 +85,13 @@
       return scroll ? { type: 'noop', preventDefault: true } : null;
     }
 
+    if (ctx.screen === 'village') {
+      if (code === 'Escape' || key === 'Escape') {
+        return { type: 'village_escape', preventDefault: true };
+      }
+      return null;
+    }
+
     if (ctx.screen === 'levelup') {
       if (code === 'Digit1' || code === 'Numpad1' || (!code && key === '1')) {
         return { type: 'choose_perk', index: 0, preventDefault: true };
@@ -134,6 +141,8 @@
         return { type: 'action', action: { type: 'fire' }, preventDefault: true };
       case 'KeyX':
         return { type: 'action', action: { type: 'crossbow' }, preventDefault: true };
+      case 'KeyC':
+        return { type: 'cycle_bolt', preventDefault: true };
       case 'KeyM':
         return { type: 'toggle_minimap', preventDefault: true };
       case 'KeyE':
@@ -177,6 +186,9 @@
     }
     if (key === 'x' || key === 'X') {
       return { type: 'action', action: { type: 'crossbow' }, preventDefault: true };
+    }
+    if (key === 'c' || key === 'C' || key === 'ㅊ') {
+      return { type: 'cycle_bolt', preventDefault: true };
     }
     if (key === 'm' || key === 'M') {
       return { type: 'toggle_minimap', preventDefault: true };

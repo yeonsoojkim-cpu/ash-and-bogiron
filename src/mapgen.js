@@ -214,19 +214,20 @@
 
   function generateFloor(rng, floor, options) {
     options = options || {};
+    var isBossFloor = typeof options.isBossFloor === 'boolean' ? options.isBossFloor : floor === 5;
     var w = MAP_WIDTH;
     var h = MAP_HEIGHT;
     var tiles = new Uint8Array(w * h); // 0 = WALL
     var explored = new Uint8Array(w * h);
     var rooms = [];
 
-    var targetRooms = floor === 5 ? 7 : rng.int(7, 9);
+    var targetRooms = isBossFloor ? 7 : rng.int(7, 9);
     var maxAttempts = 80;
 
-    // On floor 5, place a generous boss hall (10-11 wide x 8 high) as room 0
+    // On a boss floor, place a generous boss hall (10-11 wide x 8 high) as room 0
     for (var attempt = 0; attempt < maxAttempts && rooms.length < targetRooms; attempt++) {
-      var rw = floor === 5 && rooms.length === 0 ? rng.int(10, 11) : rng.int(4, 7);
-      var rh = floor === 5 && rooms.length === 0 ? 8 : rng.int(4, 6);
+      var rw = isBossFloor && rooms.length === 0 ? rng.int(10, 11) : rng.int(4, 7);
+      var rh = isBossFloor && rooms.length === 0 ? 8 : rng.int(4, 6);
       var rx = rng.int(1, w - rw - 2);
       var ry = rng.int(1, h - rh - 2);
       var candidate = { x: rx, y: ry, w: rw, h: rh };
@@ -245,7 +246,7 @@
 
     // Fallback guarantee: at least 2 rooms
     if (rooms.length < 2) {
-      if (floor === 5) {
+      if (isBossFloor) {
         rooms = [
           { x: 2, y: 2, w: 10, h: 8 },
           { x: w - 9, y: h - 8, w: 7, h: 6 }
@@ -298,9 +299,9 @@
       }
     }
 
-    // Choose start room: on floor 5, room 0 is the boss hall so start in the farthest room from room 0
+    // Choose start room: on a boss floor, room 0 is the boss hall so start in the farthest room from room 0
     var startRoomIndex = 0;
-    if (floor === 5) {
+    if (isBossFloor) {
       var bossHallCenter = roomCenter(rooms[0]);
       var farthestIdx = 1;
       var farthestDist = -1;
@@ -318,12 +319,12 @@
     var startPos = roomCenter(rooms[startRoomIndex]);
     var dist = bfsDistances(tiles, w, h, startPos.x, startPos.y);
 
-    // Find farthest reachable room center for stairs (floors 1-4) or boss (floor 5)
-    var goalRoomIndex = floor === 5 ? 0 : startRoomIndex;
+    // Find farthest reachable room center for stairs (non-boss floors) or boss (boss floor)
+    var goalRoomIndex = isBossFloor ? 0 : startRoomIndex;
     var bestGoalDist = -1;
     var goalPos = null;
 
-    if (floor === 5) {
+    if (isBossFloor) {
       var bc = roomCenter(rooms[0]);
       if (dist[idx(bc.x, bc.y, w)] >= 0) {
         goalPos = bc;
@@ -353,7 +354,7 @@
 
     var stairsPos = null;
     var bossPos = null;
-    if (floor < 5) {
+    if (!isBossFloor) {
       stairsPos = { x: goalPos.x, y: goalPos.y };
       tiles[idx(stairsPos.x, stairsPos.y, w)] = TILE.STAIRS;
     } else {
@@ -444,8 +445,8 @@
       return false;
     }
 
-    // Potions: 2 per floor (3 on floor 5)
-    var potionCount = floor === 5 ? 3 : 2;
+    // Potions: 2 per floor (3 on boss floor)
+    var potionCount = isBossFloor ? 3 : 2;
     for (var pi = 0; pi < potionCount; pi++) {
       placeItemInPool(allReachable, {
         type: 'potion',
@@ -493,11 +494,11 @@
     var monsterGroupIds = [];
     var nextMonsterId = 1;
 
-    if (floor === 5 && bossPos) {
+    if (isBossFloor && bossPos) {
       monsterOccupied[bossPos.x + ',' + bossPos.y] = true;
       monsters.push(
         makeMonster(
-          'boss',
+          options.bossKind || 'boss',
           'm_' + floor + '_' + nextMonsterId++,
           bossPos.x,
           bossPos.y,
@@ -512,7 +513,7 @@
     var nonStartRooms = [];
     for (var nr = 0; nr < rooms.length; nr++) {
       if (nr === startRoomIndex) continue;
-      if (floor === 5 && nr === goalRoomIndex) continue;
+      if (isBossFloor && nr === goalRoomIndex) continue;
       nonStartRooms.push(rooms[nr]);
     }
     nonStartRooms = rng.shuffle(nonStartRooms);
@@ -583,9 +584,9 @@
     }
 
     // 2. Convert existing non-boss monsters (drowned or wolf) to Bog Slingers:
-    //    none on floor 1, 1 on floors 2-4, 2 on floor 5;
+    //    none on floor 1, 1 on intermediate floors, 2 on boss floor;
     //    prefer groups of 2+, never convert the last drowned or wolf on the floor.
-    var targetSlingers = floor <= 1 ? 0 : floor === 5 ? 2 : 1;
+    var targetSlingers = floor <= 1 ? 0 : isBossFloor ? 2 : 1;
     var kindCounts = { drowned: 0, wolf: 0 };
     var groupCounts = {};
     for (var mi = 0; mi < monsters.length; mi++) {
