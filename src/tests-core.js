@@ -967,10 +967,24 @@
         assertEqual(Input.mapKeyEvent({ code: 'KeyM', key: 'm', altKey: true }, playCtx), null);
         assertEqual(Input.mapKeyEvent({ code: 'KeyM', key: 'm', metaKey: true }, playCtx), null);
         assertEqual(Input.mapKeyEvent({ code: 'KeyM', key: 'ㅡ' }, inputCtx), null);
+
+        // KeyX crossbow action (ASCII, Hangul 'ㅌ', Process, fallback key, modifiers, text-input)
+        var xAscii = Input.mapKeyEvent({ code: 'KeyX', key: 'x' }, playCtx);
+        assert(xAscii && xAscii.type === 'action' && xAscii.action.type === 'crossbow', 'KeyX should map to crossbow');
+        var xHangul = Input.mapKeyEvent({ code: 'KeyX', key: 'ㅌ' }, playCtx);
+        assert(xHangul && xHangul.type === 'action' && xHangul.action.type === 'crossbow', 'KeyX with Hangul ㅌ should map to crossbow');
+        var xProc = Input.mapKeyEvent({ code: 'KeyX', key: 'Process', keyCode: 229 }, playCtx);
+        assert(xProc && xProc.type === 'action' && xProc.action.type === 'crossbow', 'KeyX with Process should map to crossbow');
+        var xFallback = Input.mapKeyEvent({ code: '', key: 'X' }, playCtx);
+        assert(xFallback && xFallback.type === 'action' && xFallback.action.type === 'crossbow', 'Fallback key X should map to crossbow');
+        assertEqual(Input.mapKeyEvent({ code: 'KeyX', key: 'x', ctrlKey: true }, playCtx), null);
+        assertEqual(Input.mapKeyEvent({ code: 'KeyX', key: 'x', altKey: true }, playCtx), null);
+        assertEqual(Input.mapKeyEvent({ code: 'KeyX', key: 'x', metaKey: true }, playCtx), null);
+        assertEqual(Input.mapKeyEvent({ code: 'KeyX', key: 'ㅌ' }, inputCtx), null);
       }
     },
     {
-      name: 'Floors 1-4 unchanged: generateFloor matches fixed pre-edit hashes for 10 seeds x 4 floors',
+      name: 'Floors 1-4 unchanged apart from added bolts and converted slingers: matches pre-edit hashes for 10 seeds x 4 floors',
       run: function () {
         var EXPECTED = {
           'F14-CHECK-1': [1493125535, 3155901391, 180489502, 3526809234],
@@ -995,22 +1009,51 @@
               ownedGear: {},
               spawnedGearIds: {}
             });
-            var payload = JSON.stringify({
-              floor: fl.floor,
-              width: fl.width,
-              height: fl.height,
-              tiles: Array.from(fl.tiles),
-              rooms: fl.rooms,
-              startPos: fl.startPos,
-              stairsPos: fl.stairsPos,
-              bossPos: fl.bossPos,
-              items: fl.items,
-              monsters: fl.monsters
-            });
+
+            var boltItems = fl.items.filter(function (it) { return it.type === 'bolts'; });
+            assertEqual(boltItems.length, 1, 'Expected 1 bolt bundle on floor ' + f + ' seed ' + seed);
+            var origItems = fl.items.filter(function (it) { return it.type !== 'bolts'; });
+
+            var slingerIndices = [];
+            for (var mi = 0; mi < fl.monsters.length; mi++) {
+              if (fl.monsters[mi].kind === 'slinger') slingerIndices.push(mi);
+            }
             assertEqual(
-              RNG.hashSeed(payload),
-              EXPECTED[seed][f - 1],
-              'Floor ' + f + ' changed for seed ' + seed
+              slingerIndices.length,
+              f === 1 ? 0 : 1,
+              'Expected ' + (f === 1 ? 0 : 1) + ' slinger(s) on floor ' + f + ' seed ' + seed
+            );
+
+            var expectedHash = EXPECTED[seed][f - 1];
+            var matched = false;
+            var candidateKinds = slingerIndices.length === 0 ? [null] : ['drowned', 'wolf'];
+            for (var ck = 0; ck < candidateKinds.length; ck++) {
+              var restoredMonsters = fl.monsters.slice();
+              if (slingerIndices.length === 1) {
+                var sIdx = slingerIndices[0];
+                var sm = fl.monsters[sIdx];
+                restoredMonsters[sIdx] = MapGen.makeMonster(candidateKinds[ck], sm.id, sm.x, sm.y, f);
+              }
+              var payload = JSON.stringify({
+                floor: fl.floor,
+                width: fl.width,
+                height: fl.height,
+                tiles: Array.from(fl.tiles),
+                rooms: fl.rooms,
+                startPos: fl.startPos,
+                stairsPos: fl.stairsPos,
+                bossPos: fl.bossPos,
+                items: origItems,
+                monsters: restoredMonsters
+              });
+              if (RNG.hashSeed(payload) === expectedHash) {
+                matched = true;
+                break;
+              }
+            }
+            assert(
+              matched,
+              'Floor ' + f + ' layout/items/monsters changed beyond added bolts & slinger conversion for seed ' + seed
             );
           }
         }
@@ -1503,15 +1546,38 @@
           Engine.stepTurn(bState, bossActions[bi]);
         }
 
+        function stripCrossbowAdditions(st) {
+          var pCopy = {};
+          for (var k in st.player) {
+            if (Object.prototype.hasOwnProperty.call(st.player, k) && k !== 'crossbowLoaded' && k !== 'bolts') {
+              pCopy[k] = st.player[k];
+            }
+          }
+          return JSON.stringify({
+            seed: st.seed,
+            floor: st.floor,
+            turns: st.turns,
+            kills: st.kills,
+            status: st.status,
+            contract: st.contract,
+            player: pCopy,
+            tiles: Array.from(st.map.tiles),
+            items: st.map.items.filter(function (it) { return it.type !== 'bolts'; }),
+            monsters: st.map.monsters.map(function (m) {
+              return { kind: m.kind, x: m.x, y: m.y, hp: m.hp, fleeing: m.fleeing };
+            })
+          });
+        }
+
         var combined = JSON.stringify({
-          run: snapshotState(g),
+          run: stripCrossbowAdditions(g),
           runLog: g.log,
-          boss: snapshotState(bState),
+          boss: stripCrossbowAdditions(bState),
           bossLog: bState.log,
           bossRoots: bState.pendingRoots
         });
         var hash = RNG.hashSeed(combined);
-        assertEqual(hash, 2618686099, 'Pre-edit scripted run hash');
+        assertEqual(hash, 2618686099, 'Pre-edit scripted run hash (ignoring added crossbow fields and bolts)');
       }
     },
     {
@@ -1884,6 +1950,670 @@
           ]),
           'Back-to-front foot row sorting order'
         );
+      }
+    },
+    {
+      name: 'Crossbow: range, walls, first target, 2x2 boss once, mist pass-through, reload, no bolts, limits, drop & Steady Hands',
+      run: function () {
+        // 1. Starting state: loaded, 5 spare bolts, carry limit 10
+        var st0 = Engine.createGame('XBOW-START');
+        assertEqual(st0.player.crossbowLoaded, true, 'Crossbow must start loaded');
+        assertEqual(st0.player.bolts, 5, 'Hunter must start with 5 spare bolts');
+        assertEqual(Engine.getStats(st0.player).maxBolts, 10, 'Bolt carry limit must be 10');
+        assertEqual(Engine.getStats(st0.player).crossbowDamage, 9, 'Base crossbow damage must be 9');
+        assertEqual(Engine.getStats(st0.player).crossbowRange, 6, 'Base crossbow range must be 6');
+
+        // 2. Range 6 hits at 6, misses at 7; walls stop shot; first target only
+        var st = setupArena('XBOW-RANGE', 15, 11);
+        st.player.x = 2;
+        st.player.y = 5;
+        st.player.facing = { dx: 1, dy: 0 };
+        var farDrowned = MapGen.makeMonster('drowned', 'm_far', 9, 5, 1); // dist 7 -> out of range
+        farDrowned.awake = false;
+        st.map.monsters.push(farDrowned);
+        Engine.recomputeFov(st);
+
+        var farHp = farDrowned.hp;
+        var resMiss = Engine.stepTurn(st, { type: 'crossbow' });
+        assert(resMiss.acted, 'Shooting loaded crossbow must take a turn');
+        assertEqual(st.player.crossbowLoaded, false, 'Shooting must leave crossbow unloaded');
+        assertEqual(farDrowned.hp, farHp, 'Target at distance 7 must be out of base 6-tile range');
+
+        // Reload takes 1 turn and consumes 1 bolt
+        var boltsBeforeReload = st.player.bolts;
+        var turnsBeforeReload = st.turns;
+        var resReload = Engine.stepTurn(st, { type: 'crossbow' });
+        assert(resReload.acted, 'Reloading with spare bolts must take a turn');
+        assertEqual(st.player.crossbowLoaded, true, 'Reloading must load crossbow');
+        assertEqual(st.player.bolts, boltsBeforeReload - 1, 'Reloading must consume 1 bolt');
+        assertEqual(st.turns, turnsBeforeReload + 1, 'Reloading must advance turn by 1');
+
+        // No-bolt case: unloaded with 0 bolts -> message, NO turn used
+        st.player.crossbowLoaded = false;
+        st.player.bolts = 0;
+        var turnsNoBolt = st.turns;
+        var resNoBolt = Engine.stepTurn(st, { type: 'crossbow' });
+        assertEqual(resNoBolt.acted, false, 'Reloading with 0 bolts must not act');
+        assertEqual(st.turns, turnsNoBolt, 'Reloading with 0 bolts must not consume a turn');
+
+        // Range 6 hit + flat 9 damage regardless of blade, oil, or fire perks + first target only
+        var stHit = setupArena('XBOW-HIT', 15, 11);
+        stHit.player.x = 2;
+        stHit.player.y = 5;
+        stHit.player.facing = { dx: 1, dy: 0 };
+        stHit.player.blade = 'steel'; // wrong blade for cursed drowned
+        stHit.player.oilCharges.steel = 5;
+        stHit.player.perks = ['scorching_gale', 'keen_edge'];
+        stHit.player.gear = ['flint_ring', 'whetstone_gloves', 'silver_medallion'];
+        var first = MapGen.makeMonster('drowned', 'm_1st', 5, 5, 1); // dist 3
+        var second = MapGen.makeMonster('drowned', 'm_2nd', 8, 5, 1); // dist 6 behind first
+        stHit.map.monsters.push(first, second);
+        Engine.recomputeFov(stHit);
+
+        var firstHp = first.hp;
+        var secondHp = second.hp;
+        Engine.stepTurn(stHit, { type: 'crossbow' });
+        assertEqual(firstHp - first.hp, 9, 'Crossbow must deal flat 9 damage regardless of blade/oil/fire perks');
+        assertEqual(second.hp, secondHp, 'Second monster behind first must not be hit');
+        assertEqual(stHit.player.oilCharges.steel, 5, 'Crossbow must not consume oil charges');
+
+        // Wall stops bolt
+        var stWall = setupArena('XBOW-WALL', 15, 11);
+        stWall.player.x = 2;
+        stWall.player.y = 5;
+        stWall.player.facing = { dx: 1, dy: 0 };
+        stWall.map.tiles[MapGen.idx(4, 5, stWall.map.width)] = MapGen.TILE.WALL;
+        var behindWall = MapGen.makeMonster('drowned', 'm_bw', 6, 5, 1);
+        var bwHp = behindWall.hp;
+        stWall.map.monsters.push(behindWall);
+        Engine.recomputeFov(stWall);
+
+        Engine.stepTurn(stWall, { type: 'crossbow' });
+        assertEqual(behindWall.hp, bwHp, 'Wall must stop crossbow bolt');
+        assertEqual(stWall.player.crossbowLoaded, false, 'Wall-stopped shot still unloads crossbow');
+
+        // 2x2 boss takes damage ONCE and phase 2 can trigger; usable while rooted
+        var stBoss = setupArena('XBOW-BOSS', 15, 11);
+        stBoss.floor = 5;
+        stBoss.player.x = 2;
+        stBoss.player.y = 5;
+        stBoss.player.facing = { dx: 1, dy: 0 };
+        stBoss.player.rootedTurns = 2;
+        var boss = MapGen.makeMonster('boss', 'b_xbow', 5, 5, 5, 'Old Snag-Crown', 0);
+        boss.hp = 50; // 50 - 9 = 41 <= 45 (50% of 90) -> triggers phase 2
+        boss.rootCooldown = 99;
+        boss.summonCooldown = 99;
+        stBoss.map.monsters.push(boss);
+        Engine.recomputeFov(stBoss);
+
+        var resRooted = Engine.stepTurn(stBoss, { type: 'crossbow' });
+        assert(resRooted.acted, 'Crossbow must be usable while rooted');
+        assertEqual(50 - boss.hp, 9, '2x2 boss must take crossbow damage exactly once');
+        assertEqual(boss.phase, 2, 'Crossbow dropping boss to <= 50% HP must trigger phase 2');
+
+        // Mist pass-through, solid wraith -> mist, wolf -> flee
+        var stMist = setupArena('XBOW-MIST', 15, 11);
+        stMist.player.x = 2;
+        stMist.player.y = 5;
+        stMist.player.facing = { dx: 1, dy: 0 };
+        var mistWraith = MapGen.makeMonster('wraith', 'w_mist', 4, 5, 1);
+        mistWraith.intangibleTurns = 2;
+        var solidWraith = MapGen.makeMonster('wraith', 'w_solid', 6, 5, 1);
+        var mwHp = mistWraith.hp;
+        var swHp = solidWraith.hp;
+        stMist.map.monsters.push(mistWraith, solidWraith);
+        Engine.recomputeFov(stMist);
+
+        Engine.stepTurn(stMist, { type: 'crossbow' });
+        assertEqual(mistWraith.hp, mwHp, 'Bolt must pass through intangible wraith with 0 damage');
+        assertEqual(swHp - solidWraith.hp, 9, 'Bolt passing through mist must hit solid monster behind it');
+        assert(solidWraith.intangibleTurns > 0, 'Solid wraith hit by bolt must turn to mist');
+
+        var stWolf = setupArena('XBOW-WOLF', 15, 11);
+        stWolf.player.x = 2;
+        stWolf.player.y = 5;
+        stWolf.player.facing = { dx: 1, dy: 0 };
+        var wolf = MapGen.makeMonster('wolf', 'w_flee', 5, 5, 1);
+        wolf.hp = 11;
+        wolf.maxHp = 11;
+        stWolf.map.monsters.push(wolf);
+        Engine.recomputeFov(stWolf);
+        Engine.stepTurn(stWolf, { type: 'crossbow' });
+        assertEqual(wolf.hp, 2, 'Wolf should take 9 damage from crossbow');
+        assertEqual(wolf.fleeing, true, 'Badly hurt wolf hit by bolt must flee');
+
+        // Carry limits: partial pickup leaves rest on floor; full quiver leaves all on floor
+        var stLim = setupArena('XBOW-LIMIT', 13, 11);
+        stLim.player.x = 2;
+        stLim.player.y = 5;
+        stLim.player.bolts = 8;
+        stLim.map.items.push({
+          id: 'b_bundle',
+          type: 'bolts',
+          gearId: null,
+          name: 'Crossbow Bolts',
+          glyph: '/',
+          count: 3,
+          x: 3,
+          y: 5
+        });
+        Engine.stepTurn(stLim, { type: 'move', dx: 1, dy: 0 });
+        assertEqual(stLim.player.bolts, 10, 'Picking up 3 bolts at 8/10 must cap at 10');
+        assertEqual(stLim.map.items.length, 1, 'Excess bolts must remain on the floor');
+        assertEqual(stLim.map.items[0].count, 1, 'Exactly 1 bolt must be left on the floor');
+
+        // Walking back onto remaining bolt while at 10/10 leaves it untouched
+        Engine.stepTurn(stLim, { type: 'move', dx: -1, dy: 0 });
+        Engine.stepTurn(stLim, { type: 'move', dx: 1, dy: 0 });
+        assertEqual(stLim.player.bolts, 10, 'Quiver must stay at 10');
+        assertEqual(stLim.map.items.length, 1, 'Bolt must stay on floor when quiver is full');
+
+        // Drop placement & Steady Hands perk (+4 dmg = 13, +1 range = 7, 75% survival)
+        var stDrop = setupArena('XBOW-DROP', 15, 11);
+        stDrop.player.x = 2;
+        stDrop.player.y = 5;
+        stDrop.player.facing = { dx: 1, dy: 0 };
+        // Place existing item on last open tile (8,5) to verify nearest free tile fallback
+        stDrop.map.items.push({
+          id: 'occ_pot',
+          type: 'potion',
+          gearId: null,
+          name: 'Bitterroot Draught',
+          glyph: '!',
+          x: 8,
+          y: 5
+        });
+        var droppedPos = null;
+        for (var trial = 0; trial < 20; trial++) {
+          stDrop.player.crossbowLoaded = true;
+          stDrop.map.items = [stDrop.map.items[0]];
+          Engine.stepTurn(stDrop, { type: 'crossbow' });
+          var boltDrop = stDrop.map.items.find(function (it) { return it.type === 'bolts'; });
+          if (boltDrop) {
+            droppedPos = { x: boltDrop.x, y: boltDrop.y };
+            break;
+          }
+        }
+        assert(droppedPos !== null, 'Fired bolt should survive at least once in 20 shots');
+        assert(!(droppedPos.x === 8 && droppedPos.y === 5), 'Dropped bolt must not overwrite existing item');
+        assertEqual(
+          Math.abs(droppedPos.x - 8) + Math.abs(droppedPos.y - 5),
+          1,
+          'Occupied drop tile must fall back to nearest free walkable tile (distance 1)'
+        );
+
+        // Steady Hands stats & 7-tile reach & 13 damage & ~75% survival rate
+        var stPerk = setupArena('XBOW-PERK', 15, 11);
+        stPerk.player.x = 2;
+        stPerk.player.y = 5;
+        stPerk.player.facing = { dx: 1, dy: 0 };
+        stPerk.player.perks = ['steady_hands'];
+        var pStats = Engine.getStats(stPerk.player);
+        assertEqual(pStats.crossbowDamage, 13, 'Steady Hands damage must be 13');
+        assertEqual(pStats.crossbowRange, 7, 'Steady Hands range must be 7');
+        assertEqual(pStats.boltSurviveChance, 0.75, 'Steady Hands survival chance must be 75%');
+        var dist7 = MapGen.makeMonster('drowned', 'm_d7', 9, 5, 1); // dist 7
+        var d7Hp = dist7.hp;
+        stPerk.map.monsters.push(dist7);
+        Engine.stepTurn(stPerk, { type: 'crossbow' });
+        assertEqual(d7Hp - dist7.hp, 13, 'Steady Hands must hit at range 7 for 13 damage');
+
+        var survivedCount = 0;
+        var sampleSt = setupArena('XBOW-RATE', 15, 11);
+        sampleSt.player.x = 2;
+        sampleSt.player.y = 5;
+        sampleSt.player.facing = { dx: 1, dy: 0 };
+        sampleSt.player.perks = ['steady_hands'];
+        for (var r = 0; r < 200; r++) {
+          sampleSt.player.crossbowLoaded = true;
+          sampleSt.map.items = [];
+          Engine.stepTurn(sampleSt, { type: 'crossbow' });
+          if (sampleSt.map.items.length > 0) survivedCount++;
+        }
+        assert(
+          survivedCount >= 125 && survivedCount <= 175,
+          'Steady Hands bolt survival should be near 75% over 200 shots, got ' + survivedCount
+        );
+      }
+    },
+    {
+      name: 'Bog Slinger: stats, aim-then-fire timing, armour vs dodge, step aside, monster block & no XP, damage cancel, walls, distance, corner melee & no overlap',
+      run: function () {
+        // 1. Stats & beast category (steel effective, silver ineffective)
+        var sCheck = setupArena('SLING-STATS', 15, 11);
+        var sl0 = MapGen.makeMonster('slinger', 'sl_0', 4, 5, 1);
+        assertEqual(sl0.hp, 12, 'Slinger base HP must be 12');
+        assertEqual(sl0.atk, 6, 'Slinger base ATK must be 6');
+        assertEqual(sl0.speed, 100, 'Slinger speed must be 100');
+        assertEqual(sl0.xp, 18, 'Slinger base XP must be 18');
+        assertEqual(sl0.category, 'beast', 'Slinger must be beast category');
+        assertEqual(sl0.glyph, 'S', 'Slinger badge letter must be S');
+        sCheck.player.blade = 'steel';
+        assert(Engine.computePlayerMeleeDamage(sCheck, sl0).effective, 'Steel must be effective vs slinger');
+        sCheck.player.blade = 'silver';
+        assert(!Engine.computePlayerMeleeDamage(sCheck, sl0).effective, 'Silver must be ineffective vs slinger');
+
+        // 2. Aim then fire timing + armour applies + dodge chance does NOT apply + 3-turn cooldown
+        var st = setupArena('SLING-AIM', 15, 11);
+        st.player.x = 2;
+        st.player.y = 5;
+        st.player.hp = 100;
+        st.player.maxHp = 100;
+        st.player.gear = ['bog_boots', 'boarhide_vest']; // +1 armor, +15% dodge (boosted further via perk test)
+        st.player.perks = ['thick_cloak']; // +2 armor -> total armor 3
+        var sl = MapGen.makeMonster('slinger', 'sl_1', 6, 5, 1); // dist 4, same row
+        sl.awake = true;
+        st.map.monsters.push(sl);
+        Engine.recomputeFov(st);
+
+        // Turn 1: slinger AIMs (stores line in state.pendingAims, deals 0 damage)
+        var hpBefore = st.player.hp;
+        Engine.stepTurn(st, { type: 'wait' });
+        assertEqual(st.pendingAims.length, 1, 'Slinger must store aimed line in state.pendingAims');
+        assert(sl.aim !== null, 'Slinger monster must track its aim');
+        assertEqual(st.player.hp, hpBefore, 'Aim turn must deal 0 damage');
+
+        // Turn 2: player stays on line -> slinger FIRES, armour (3) reduces 6 -> 3, dodge does NOT block
+        Engine.stepTurn(st, { type: 'wait' });
+        assertEqual(st.pendingAims.length, 0, 'Aim line must clear after firing');
+        assertEqual(sl.aim, null, 'Slinger aim must clear after firing');
+        assertEqual(hpBefore - st.player.hp, 3, 'Slinger stone (6 atk - 3 armor) must deal 3 damage');
+        assertEqual(sl.aimCooldown, 3, 'Slinger must enter 3-turn cooldown after firing');
+
+        // Verify dodge chance never dodges slinger stone (run 25 shots with bog_boots equipped)
+        for (var dg = 0; dg < 25; dg++) {
+          var dSt = setupArena('SLING-NODODGE-' + dg, 15, 11);
+          dSt.player.x = 2;
+          dSt.player.y = 5;
+          dSt.player.gear = ['bog_boots'];
+          var dSl = MapGen.makeMonster('slinger', 'sl_nd', 5, 5, 1);
+          dSl.awake = true;
+          dSt.map.monsters.push(dSl);
+          Engine.recomputeFov(dSt);
+          Engine.stepTurn(dSt, { type: 'wait' }); // aim
+          var dHp = dSt.player.hp;
+          Engine.stepTurn(dSt, { type: 'wait' }); // fire
+          assertEqual(dHp - dSt.player.hp, 6, 'Dodge chance must not apply to slinger stone (trial ' + dg + ')');
+        }
+
+        // Verify 3-turn cooldown: turns 3, 4, 5 cannot aim; turn 6 aims again
+        Engine.stepTurn(st, { type: 'wait' }); // cooldown turn 1 (3 -> 2)
+        assertEqual(st.pendingAims.length, 0, 'Must not aim on cooldown turn 1');
+        Engine.stepTurn(st, { type: 'wait' }); // cooldown turn 2 (2 -> 1)
+        assertEqual(st.pendingAims.length, 0, 'Must not aim on cooldown turn 2');
+        Engine.stepTurn(st, { type: 'wait' }); // cooldown turn 3 (1 -> 0)
+        assertEqual(st.pendingAims.length, 0, 'Must not aim on cooldown turn 3');
+        Engine.stepTurn(st, { type: 'wait' }); // turn 4 after fire -> aims again!
+        assertEqual(st.pendingAims.length, 1, 'Slinger should aim again after 3 cooldown turns');
+
+        // 3. Stepping aside avoids the shot
+        var stDodge = setupArena('SLING-STEP', 15, 11);
+        stDodge.player.x = 2;
+        stDodge.player.y = 5;
+        var slDodge = MapGen.makeMonster('slinger', 'sl_step', 6, 5, 1);
+        slDodge.awake = true;
+        stDodge.map.monsters.push(slDodge);
+        Engine.recomputeFov(stDodge);
+        Engine.stepTurn(stDodge, { type: 'wait' }); // aim along y=5
+        assertEqual(stDodge.pendingAims.length, 1, 'Slinger should aim');
+        var stepHp = stDodge.player.hp;
+        Engine.stepTurn(stDodge, { type: 'move', dx: 0, dy: -1 }); // step north to (2,4)
+        assertEqual(stDodge.player.hp, stepHp, 'Stepping aside must avoid slinger shot');
+
+        // 4. Blocked by another monster: hits monster instead, monster-on-monster kill gives NO XP but cleans up & emits monster_die
+        var stBlock = setupArena('SLING-BLOCK', 15, 11);
+        stBlock.player.x = 2;
+        stBlock.player.y = 5;
+        var slBlk = MapGen.makeMonster('slinger', 'sl_blk', 7, 5, 1);
+        slBlk.awake = true;
+        var meatshield = MapGen.makeMonster('drowned', 'm_shield', 4, 5, 1);
+        meatshield.hp = 4; // will die to 6-dmg stone
+        meatshield.awake = false;
+        stBlock.map.monsters.push(slBlk, meatshield);
+        Engine.recomputeFov(stBlock);
+
+        Engine.stepTurn(stBlock, { type: 'wait' }); // slinger aims along y=5
+        var pHpBlk = stBlock.player.hp;
+        var xpBefore = stBlock.player.xp;
+        var fireRes = Engine.stepTurn(stBlock, { type: 'wait' });
+        assertEqual(stBlock.player.hp, pHpBlk, 'Monster in the way must block stone from hitting player');
+        assertEqual(stBlock.player.xp, xpBefore, 'Monster-on-monster kill must give 0 XP');
+        assert(
+          stBlock.map.monsters.every(function (m) { return m.id !== 'm_shield'; }),
+          'Monster killed by slinger must be cleaned up from monster list'
+        );
+        assert(
+          fireRes.events.some(function (e) { return e.type === 'monster_die' && e.monsterId === 'm_shield'; }),
+          'Monster killed by slinger must emit monster_die event for drawing'
+        );
+
+        // 5. Cancelled by damage (crossbow hit while aiming cancels shot) & floor change clears aim
+        var stCancel = setupArena('SLING-CANCEL', 15, 11);
+        stCancel.player.x = 2;
+        stCancel.player.y = 5;
+        stCancel.player.facing = { dx: 1, dy: 0 };
+        var slCan = MapGen.makeMonster('slinger', 'sl_can', 6, 5, 1);
+        slCan.awake = true;
+        stCancel.map.monsters.push(slCan);
+        Engine.recomputeFov(stCancel);
+
+        Engine.stepTurn(stCancel, { type: 'wait' }); // slinger aims
+        assertEqual(stCancel.pendingAims.length, 1, 'Slinger should be aiming');
+        var hpCan = stCancel.player.hp;
+        Engine.stepTurn(stCancel, { type: 'crossbow' }); // deals 9 dmg (12 -> 3), cancels aim!
+        assertEqual(stCancel.player.hp, hpCan, 'Damaged slinger must not fire cancelled shot');
+        assertEqual(slCan.fleeing, false, 'Slinger must not use wolf fleeing logic');
+        // Note: after cancel, slinger has 0 cooldown and is still aligned at dist 4 so on its action it may re-aim,
+        // verify it did NOT fire and did NOT deal damage!
+
+        // Floor change clears pendingAims
+        stCancel.map.tiles[MapGen.idx(2, 5, stCancel.map.width)] = MapGen.TILE.STAIRS;
+        stCancel.pendingAims = [{ monsterId: 'sl_can', fromX: 6, fromY: 5, dx: -1, dy: 0, tiles: [{ x: 5, y: 5 }] }];
+        Engine.stepTurn(stCancel, { type: 'stairs' });
+        assertEqual(stCancel.pendingAims.length, 0, 'Descending stairs must clear pending aim lines');
+
+        // 6. No shot through walls
+        var stNoWall = setupArena('SLING-NOWALL', 15, 11);
+        stNoWall.player.x = 2;
+        stNoWall.player.y = 5;
+        stNoWall.map.tiles[MapGen.idx(4, 5, stNoWall.map.width)] = MapGen.TILE.WALL;
+        var slWall = MapGen.makeMonster('slinger', 'sl_wall', 6, 5, 1);
+        slWall.awake = true;
+        stNoWall.map.monsters.push(slWall);
+        Engine.recomputeFov(stNoWall);
+        Engine.stepTurn(stNoWall, { type: 'wait' });
+        assertEqual(stNoWall.pendingAims.length, 0, 'Slinger must not aim through a wall');
+
+        // 7. Keeps distance when closer than 3 tiles; cornered and adjacent deals weak hit for 3
+        var stDist = setupArena('SLING-DIST', 15, 11);
+        stDist.player.x = 5;
+        stDist.player.y = 5;
+        var slClose = MapGen.makeMonster('slinger', 'sl_close', 6, 5, 1); // dist 1
+        slClose.awake = true;
+        stDist.map.monsters.push(slClose);
+        Engine.recomputeFov(stDist);
+        Engine.stepTurn(stDist, { type: 'wait' });
+        var newDist = Math.abs(slClose.x - stDist.player.x) + Math.abs(slClose.y - stDist.player.y);
+        assert(newDist > 1, 'Slinger closer than 3 tiles must step away when able');
+
+        // Cornered & adjacent -> weak melee hit for 3
+        var stCorner = setupArena('SLING-CORNER', 9, 9);
+        stCorner.player.x = 2;
+        stCorner.player.y = 1;
+        // Put slinger in corner (1,1) surrounded by walls at (0,1),(1,0) and add wall at (1,2) so only neighbor is player at (2,1)
+        stCorner.map.tiles[MapGen.idx(1, 2, stCorner.map.width)] = MapGen.TILE.WALL;
+        var slCorner = MapGen.makeMonster('slinger', 'sl_corner', 1, 1, 1);
+        slCorner.awake = true;
+        stCorner.map.monsters.push(slCorner);
+        Engine.recomputeFov(stCorner);
+        var hpCorner = stCorner.player.hp;
+        Engine.stepTurn(stCorner, { type: 'wait' });
+        assertEqual(hpCorner - stCorner.player.hp, 3, 'Cornered adjacent slinger must deal weak melee hit for 3');
+
+        // 8. Boss summon limit: slingers do NOT count as wolves
+        var stBossW = setupArena('SLING-BOSSWOLF', 15, 11);
+        stBossW.floor = 5;
+        stBossW.player.x = 2;
+        stBossW.player.y = 5;
+        var bossW = MapGen.makeMonster('boss', 'b_w', 8, 5, 5, 'Old Snag-Crown', 0);
+        bossW.awake = true;
+        bossW.rootCooldown = 99;
+        bossW.summonCooldown = 0;
+        var slB1 = MapGen.makeMonster('slinger', 'sl_b1', 11, 2, 5);
+        var slB2 = MapGen.makeMonster('slinger', 'sl_b2', 11, 8, 5);
+        stBossW.map.monsters.push(bossW, slB1, slB2);
+        Engine.recomputeFov(stBossW);
+        Engine.stepTurn(stBossW, { type: 'wait' });
+        var wolvesNow = stBossW.map.monsters.filter(function (m) { return m.kind === 'wolf' && m.hp > 0; });
+        assertEqual(wolvesNow.length, 1, 'Boss must still summon wolves even when 2 slingers are alive');
+
+        // 9. No overlap with walls, player, or other monsters over 120 simulated turns
+        var simMoves = [
+          { type: 'move', dx: 1, dy: 0 },
+          { type: 'move', dx: 0, dy: 1 },
+          { type: 'move', dx: -1, dy: 0 },
+          { type: 'move', dx: 0, dy: -1 },
+          { type: 'wait' }
+        ];
+        for (var seedIdx = 1; seedIdx <= 4; seedIdx++) {
+          var sim = Engine.createGame('SLING-NOOVERLAP-' + seedIdx);
+          sim.floor = 5;
+          sim.map = MapGen.generateFloor(RNG.createRng(sim.floorSeeds[4]), 5, {
+            bossName: sim.contract.bossName,
+            bossIndex: sim.contract.bossIndex,
+            ownedGear: {},
+            spawnedGearIds: {}
+          });
+          sim.player.x = sim.map.startPos.x;
+          sim.player.y = sim.map.startPos.y;
+          sim.player.hp = 9999;
+          sim.player.maxHp = 9999;
+          for (var ai = 0; ai < sim.map.monsters.length; ai++) {
+            sim.map.monsters[ai].awake = true;
+          }
+          Engine.recomputeFov(sim);
+
+          for (var turn = 0; turn < 35; turn++) {
+            if (sim.status !== 'playing') break;
+            Engine.stepTurn(sim, simMoves[(turn + seedIdx) % simMoves.length]);
+            var occupied = {};
+            occupied[sim.player.x + ',' + sim.player.y] = 'player';
+            for (var mi = 0; mi < sim.map.monsters.length; mi++) {
+              var mon = sim.map.monsters[mi];
+              if (mon.hp <= 0) continue;
+              var body = MapGen.monsterBodyTiles(mon);
+              for (var bi = 0; bi < body.length; bi++) {
+                var bt = body[bi];
+                if (!mon.phaseWalls) {
+                  assert(
+                    MapGen.isWalkableTile(sim.map.tiles[MapGen.idx(bt.x, bt.y, sim.map.width)]),
+                    mon.kind + ' overlapped wall at ' + bt.x + ',' + bt.y
+                  );
+                }
+                var key = bt.x + ',' + bt.y;
+                assert(
+                  !occupied[key],
+                  mon.kind + ' overlapped ' + occupied[key] + ' at ' + key + ' on turn ' + turn
+                );
+                occupied[key] = mon.id;
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      name: 'Conversion & bolts across 200 seeds: 0 on F1, 1 on F2-F4, 2 on F5, never last drowned/wolf, all reachable',
+      run: function () {
+        for (var s = 1; s <= 200; s++) {
+          var g = Engine.createGame('CONV200-' + s);
+          for (var f = 1; f <= 5; f++) {
+            var map = MapGen.generateFloor(RNG.createRng(g.floorSeeds[f - 1]), f, {
+              bossName: g.contract.bossName,
+              bossIndex: g.contract.bossIndex,
+              ownedGear: {},
+              spawnedGearIds: {}
+            });
+
+            var dist = MapGen.bfsDistances(
+              map.tiles,
+              map.width,
+              map.height,
+              map.startPos.x,
+              map.startPos.y
+            );
+
+            // Exactly 1 bolt bundle of 3 per floor, on a reachable free floor tile
+            var bolts = map.items.filter(function (it) { return it.type === 'bolts'; });
+            assertEqual(bolts.length, 1, 'Seed ' + s + ' F' + f + ' must have 1 bolt bundle');
+            assertEqual(bolts[0].count, 3, 'Seed ' + s + ' F' + f + ' bolt bundle must have 3 bolts');
+            assert(
+              dist[MapGen.idx(bolts[0].x, bolts[0].y, map.width)] > 0,
+              'Seed ' + s + ' F' + f + ' bolt bundle must be reachable'
+            );
+
+            // Verify no two items share a tile
+            var itemKeys = {};
+            for (var ii = 0; ii < map.items.length; ii++) {
+              var ik = map.items[ii].x + ',' + map.items[ii].y;
+              assert(!itemKeys[ik], 'Seed ' + s + ' F' + f + ' overlapping items at ' + ik);
+              itemKeys[ik] = true;
+            }
+
+            // Count slingers, drowned, wolves
+            var slingerCount = 0;
+            var drownedCount = 0;
+            var wolfCount = 0;
+            for (var mi = 0; mi < map.monsters.length; mi++) {
+              var m = map.monsters[mi];
+              if (m.kind === 'slinger') slingerCount++;
+              else if (m.kind === 'drowned') drownedCount++;
+              else if (m.kind === 'wolf') wolfCount++;
+
+              // All non-wraith monsters (including slingers) must be on reachable floor tiles
+              if (!m.phaseWalls) {
+                assert(
+                  dist[MapGen.idx(m.x, m.y, map.width)] >= 0,
+                  'Seed ' + s + ' F' + f + ' monster ' + m.kind + ' unreachable'
+                );
+              }
+            }
+
+            var expectedSlingers = f === 1 ? 0 : f === 5 ? 2 : 1;
+            assertEqual(
+              slingerCount,
+              expectedSlingers,
+              'Seed ' + s + ' F' + f + ' slinger count mismatch'
+            );
+            assert(drownedCount >= 1, 'Seed ' + s + ' F' + f + ' must never convert last drowned');
+            assert(wolfCount >= 1, 'Seed ' + s + ' F' + f + ' must never convert last wolf');
+          }
+        }
+      }
+    },
+    {
+      name: 'Ranged & Slinger localization and sprite helpers: EN/KO strings, shoot anim, slinger & bolt sprites, renderer smoke',
+      run: function () {
+        // Check all new EN & KO strings render cleanly with no unresolved placeholders or English leaks in KO
+        var paramSamples = [
+          ['hud.xbow_ready', { bolts: 5, max: 10 }],
+          ['hud.xbow_reload', { bolts: 3, max: 10 }],
+          ['hud.xbow_empty', { max: 10 }],
+          ['log.crossbow_reload', { bolts: 4 }],
+          ['log.crossbow_mist', { monsterKind: 'wraith' }],
+          ['log.crossbow_hit', { monsterKind: 'slinger', amount: 9 }],
+          ['log.pickup_bolts', { gained: 3, count: 8, max: 10 }],
+          ['log.pickup_bolts_partial', { gained: 2, left: 1, count: 10, max: 10 }],
+          ['log.pickup_bolts_full', { max: 10 }],
+          ['log.slinger_aim', { monsterKind: 'slinger' }],
+          ['log.slinger_aim_cancelled', { monsterKind: 'slinger' }],
+          ['log.slinger_hit_player', { monsterKind: 'slinger', amount: 6 }],
+          ['log.slinger_hit_monster', { monsterKind: 'slinger', targetKind: 'drowned', amount: 6 }],
+          ['log.slinger_mist', { monsterKind: 'slinger', targetKind: 'wraith' }],
+          ['log.slinger_miss', { monsterKind: 'slinger' }],
+          ['log.monster_fall_no_xp', { monsterKind: 'wolf' }],
+          ['canvas.pickup_bolts', { amount: 3 }]
+        ];
+        for (var i = 0; i < paramSamples.length; i++) {
+          var key = paramSamples[i][0];
+          var params = paramSamples[i][1];
+          var enOut = key.indexOf('log.') === 0
+            ? I18n.resolveLogEntry('en', { key: key, params: params })
+            : I18n.t('en', key, params);
+          var koOut = key.indexOf('log.') === 0
+            ? I18n.resolveLogEntry('ko', { key: key, params: params })
+            : I18n.t('ko', key, params);
+          assert(enOut && !/\{[^}]+\}/.test(enOut), 'EN unresolved placeholder in ' + key + ': ' + enOut);
+          assert(koOut && !/\{[^}]+\}/.test(koOut), 'KO unresolved placeholder in ' + key + ': ' + koOut);
+          assert(!/[A-Za-z]{2,}/.test(koOut), 'KO string leaked English in ' + key + ': ' + koOut);
+        }
+
+        // Death cause for slinger shot in EN & KO
+        var cause = { key: 'death.slinger_shot', params: { monsterKind: 'slinger', floor: 3 } };
+        var enCause = I18n.resolveCauseOfDeath('en', cause);
+        var koCause = I18n.resolveCauseOfDeath('ko', cause);
+        assert(enCause.indexOf('Bog Slinger') !== -1, 'EN slinger death cause');
+        assert(koCause.indexOf('늪 투석꾼') !== -1 && !/[A-Za-z]{2,}/.test(koCause), 'KO slinger death cause');
+
+        // Steady Hands perk in EN & KO
+        var shEn = I18n.resolvePerk('en', 'steady_hands');
+        var shKo = I18n.resolvePerk('ko', 'steady_hands');
+        assertEqual(shEn.name, 'Steady Hands', 'EN Steady Hands name');
+        assertEqual(shKo.name, '침착한 손', 'KO Steady Hands name');
+        assert(!/[A-Za-z]{2,}/.test(shKo.summary), 'KO Steady Hands summary must not leak English');
+
+        // Sprite helpers for slinger, crossbow, bolts & shoot recoil animation
+        function makeAvail(list) {
+          var map = {};
+          for (var j = 0; j < list.length; j++) map[list[j]] = true;
+          return function (n) { return !!map[n]; };
+        }
+        assertEqual(
+          Sprites.selectMonsterSprite('slinger', { attacking: false }, makeAvail(['slinger', 'slinger_atk'])).name,
+          'slinger',
+          'Slinger idle sprite'
+        );
+        assertEqual(
+          Sprites.selectMonsterSprite('slinger', { attacking: true }, makeAvail(['slinger', 'slinger_atk'])).name,
+          'slinger_atk',
+          'Slinger aiming/attacking sprite'
+        );
+        assertEqual(
+          Sprites.selectItemSprite({ type: 'bolts', count: 3 }, makeAvail(['item_bolts'])),
+          'item_bolts',
+          'Bolt item sprite'
+        );
+        assertEqual(
+          Sprites.selectCrossbowSprite(makeAvail(['crossbow'])),
+          'crossbow',
+          'Crossbow sprite selection'
+        );
+        assertEqual(Sprites.selectCrossbowSprite(makeAvail([])), null, 'Missing crossbow sprite -> null');
+
+        var shStart = Sprites.computeShootTransform(0, { dx: 1, dy: 0 });
+        assertEqual(shStart.dx, 0, 'Shoot start dx at rest');
+        assertEqual(shStart.showCrossbow, false, 'Shoot start not showing crossbow yet');
+        var shMid = Sprites.computeShootTransform(Sprites.SHOOT_MS * 0.25, { dx: 1, dy: 0 });
+        assert(shMid.dx < 0 && shMid.dx >= -8, 'Shoot mid recoils opposite to shot direction');
+        assertEqual(shMid.showCrossbow, true, 'Shoot mid shows crossbow');
+        var shEnd = Sprites.computeShootTransform(Sprites.SHOOT_MS, { dx: 1, dy: 0 });
+        assertEqual(shEnd.dx, 0, 'Shoot end returns to rest');
+        assertEqual(shEnd.done, true, 'Shoot end done');
+        var shRed = Sprites.computeShootTransform(Sprites.SHOOT_MS * 0.25, { dx: 1, dy: 0 }, { reducedMotion: true });
+        assertEqual(shRed.dx, 0, 'Reduced motion shoot has 0 recoil');
+        assertEqual(shRed.dy, 0, 'Reduced motion shoot has 0 vertical recoil');
+
+        // Headless renderer smoke test with slinger aiming (visible & out-of-sight), bolts, projectiles
+        var noop = function () {};
+        var mockGrad = { addColorStop: noop };
+        var mockCtx = {
+          save: noop, restore: noop, translate: noop, rotate: noop, scale: noop, setTransform: noop,
+          fillRect: noop, strokeRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
+          moveTo: noop, lineTo: noop, quadraticCurveTo: noop, arc: noop, ellipse: noop,
+          fill: noop, stroke: noop, setLineDash: noop, fillText: noop, strokeText: noop,
+          drawImage: noop,
+          measureText: function (s) { return { width: String(s || '').length * 8 }; },
+          createRadialGradient: function () { return mockGrad; }
+        };
+        var mockCanvas = { width: 864, height: 528, getContext: function () { return mockCtx; } };
+        var r = Renderer.createRenderer(mockCanvas);
+        var rst = setupArena('RENDER-RANGED', 15, 11);
+        rst.player.x = 2;
+        rst.player.y = 5;
+        var rSlinger = MapGen.makeMonster('slinger', 'r_sl', 6, 5, 2);
+        rSlinger.awake = true;
+        rst.map.monsters.push(rSlinger);
+        rst.map.items.push({ id: 'rb1', type: 'bolts', count: 3, x: 3, y: 5 });
+        Engine.recomputeFov(rst);
+        var aimTurn = Engine.stepTurn(rst, { type: 'wait' });
+        r.snapCamera(rst);
+        r.spawnEvents(aimTurn.events, rst);
+        r.render(rst, 1000, 'en', { showMinimap: true });
+
+        var shootTurn = Engine.stepTurn(rst, { type: 'crossbow' });
+        r.spawnEvents(shootTurn.events, rst);
+        r.render(rst, 1040, 'ko', { showMinimap: true });
+        r.render(rst, 1250, 'en', { showMinimap: true });
       }
     }
   ];

@@ -2,6 +2,7 @@
   'use strict';
 
   var NS = (root.AshBogiron = root.AshBogiron || {});
+  var RNG = NS.RNG || (typeof require === 'function' ? require('./rng.js') : null);
   var Content = NS.Content || (typeof require === 'function' ? require('./content.js') : null);
 
   var TILE = {
@@ -189,6 +190,9 @@
       m.size = 2;
       m.phase = 1;
       m.nextRootWide = false;
+    } else if (kind === 'slinger') {
+      m.aim = null;
+      m.aimCooldown = 0;
     }
     return m;
   }
@@ -486,6 +490,7 @@
 
     // Place monsters strictly on reachable tiles outside the start room
     var monsters = [];
+    var monsterGroupIds = [];
     var nextMonsterId = 1;
 
     if (floor === 5 && bossPos) {
@@ -501,6 +506,7 @@
           options.bossIndex
         )
       );
+      monsterGroupIds.push(-1);
     }
 
     var nonStartRooms = [];
@@ -511,7 +517,7 @@
     }
     nonStartRooms = rng.shuffle(nonStartRooms);
 
-    function spawnInRoom(room, kind, count) {
+    function spawnInRoom(room, kind, count, groupId) {
       var candidates = rng.shuffle(roomFloorTiles(room));
       var spawned = 0;
       for (var c = 0; c < candidates.length && spawned < count; c++) {
@@ -522,6 +528,7 @@
         monsters.push(
           makeMonster(kind, 'm_' + floor + '_' + nextMonsterId++, pt.x, pt.y, floor, options.bossName)
         );
+        monsterGroupIds.push(groupId);
         spawned++;
       }
       return spawned;
@@ -535,17 +542,83 @@
     for (var rm = 0; rm < nonStartRooms.length; rm++) {
       var room = nonStartRooms[rm];
       if (rm === 0) {
-        spawnInRoom(room, 'drowned', floor >= 3 ? 3 : 2);
+        spawnInRoom(room, 'drowned', floor >= 3 ? 3 : 2, rm);
       } else if (rm === 1) {
-        spawnInRoom(room, 'wolf', floor >= 4 ? 3 : 2);
+        spawnInRoom(room, 'wolf', floor >= 4 ? 3 : 2, rm);
       } else if (rm === 2) {
-        spawnInRoom(room, 'wraith', floor >= 4 ? 2 : 1);
+        spawnInRoom(room, 'wraith', floor >= 4 ? 2 : 1, rm);
       } else if (rm < 5) {
         var roll = rng.int(1, 3);
-        if (roll === 1) spawnInRoom(room, 'drowned', 2);
-        else if (roll === 2) spawnInRoom(room, 'wolf', 2);
-        else spawnInRoom(room, 'wraith', 1);
+        if (roll === 1) spawnInRoom(room, 'drowned', 2, rm);
+        else if (roll === 2) spawnInRoom(room, 'wolf', 2, rm);
+        else spawnInRoom(room, 'wraith', 1, rm);
       }
+    }
+
+    // Separate final pass with a derived RNG so existing layout, items, and monster positions stay identical.
+    var extrasSeed =
+      (options.runSeed !== undefined ? String(options.runSeed) : String(rng.seed || '0')) +
+      ':ranged:' +
+      floor;
+    var extrasRng = RNG.createRng(extrasSeed);
+
+    // 1. Place one bundle of 3 crossbow bolts on a reachable free floor tile
+    var boltCandidates = extrasRng.shuffle(allReachable);
+    for (var bcIdx = 0; bcIdx < boltCandidates.length; bcIdx++) {
+      var bpt = boltCandidates[bcIdx];
+      var bkey = bpt.x + ',' + bpt.y;
+      if (itemOccupied[bkey]) continue;
+      itemOccupied[bkey] = true;
+      items.push({
+        id: 'item_' + floor + '_' + nextItemId++,
+        type: 'bolts',
+        gearId: null,
+        name: 'Crossbow Bolts',
+        glyph: '/',
+        count: 3,
+        x: bpt.x,
+        y: bpt.y
+      });
+      break;
+    }
+
+    // 2. Convert existing non-boss monsters (drowned or wolf) to Bog Slingers:
+    //    none on floor 1, 1 on floors 2-4, 2 on floor 5;
+    //    prefer groups of 2+, never convert the last drowned or wolf on the floor.
+    var targetSlingers = floor <= 1 ? 0 : floor === 5 ? 2 : 1;
+    var kindCounts = { drowned: 0, wolf: 0 };
+    var groupCounts = {};
+    for (var mi = 0; mi < monsters.length; mi++) {
+      var mon = monsters[mi];
+      if (mon.kind === 'drowned' || mon.kind === 'wolf') {
+        kindCounts[mon.kind] += 1;
+        var gid = monsterGroupIds[mi];
+        groupCounts[gid] = (groupCounts[gid] || 0) + 1;
+      }
+    }
+
+    for (var conv = 0; conv < targetSlingers; conv++) {
+      var preferred = [];
+      var fallback = [];
+      for (var ci2 = 0; ci2 < monsters.length; ci2++) {
+        var cand = monsters[ci2];
+        if (cand.kind !== 'drowned' && cand.kind !== 'wolf') continue;
+        if (kindCounts[cand.kind] < 2) continue;
+        var cg = monsterGroupIds[ci2];
+        if ((groupCounts[cg] || 0) >= 2) {
+          preferred.push(ci2);
+        } else {
+          fallback.push(ci2);
+        }
+      }
+      var pool = preferred.length > 0 ? preferred : fallback;
+      if (pool.length === 0) break;
+      var pickIdx = extrasRng.pick(pool);
+      var oldM = monsters[pickIdx];
+      kindCounts[oldM.kind] -= 1;
+      var oldGid = monsterGroupIds[pickIdx];
+      groupCounts[oldGid] = Math.max(0, (groupCounts[oldGid] || 0) - 1);
+      monsters[pickIdx] = makeMonster('slinger', oldM.id, oldM.x, oldM.y, floor);
     }
 
     return {

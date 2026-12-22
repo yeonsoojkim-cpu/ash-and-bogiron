@@ -110,6 +110,20 @@
       intangibleTurns: 2,
       desc: 'Drifts straight through stone walls. Turns briefly intangible after taking a hit.'
     },
+    slinger: {
+      kind: 'slinger',
+      name: 'Bog Slinger',
+      category: 'beast',
+      glyph: 'S',
+      hp: 12,
+      atk: 6,
+      weakAtk: 3,
+      speed: 100,
+      xp: 18,
+      aimRange: 6,
+      aimCooldown: 3,
+      desc: 'Bog-stalker with a sling. Keeps distance, aims a clear line, then hurls a heavy stone.'
+    },
     boss: {
       kind: 'boss',
       name: 'Old Snag-Crown',
@@ -183,6 +197,12 @@
       name: 'Bogstrider',
       tag: 'VIT',
       summary: '+12 max HP (heal 12 now); roots end 1 turn sooner.'
+    },
+    {
+      id: 'steady_hands',
+      name: 'Steady Hands',
+      tag: 'BOW',
+      summary: 'Crossbow +4 damage, +1 range, and bolts survive 75% of the time.'
     }
   ];
 

@@ -111,6 +111,10 @@
       'hud.btn_fire': '[F] Fire',
       'hud.fire_cost': '{cost} STA',
       'hud.btn_stairs': '[E] Stairs',
+      'hud.btn_crossbow': '[X] Crossbow',
+      'hud.xbow_ready': 'LOADED · {bolts}/{max}',
+      'hud.xbow_reload': 'RELOAD · {bolts}/{max}',
+      'hud.xbow_empty': 'EMPTY · 0/{max}',
 
       'hud.state_title': 'Gear, Perks & State',
       'hud.pill_atk': 'ATK {val}',
@@ -118,20 +122,23 @@
       'hud.pill_rooted': 'ROOTED {turns}t',
       'hud.pill_toxic': 'TOXIC!',
       'hud.pill_root_warn': '! ROOT {turns}t !',
+      'hud.pill_aim_warn': '! AIMED !',
       'hud.no_gear': 'No relics equipped yet.',
       'hud.no_perks': 'Gain XP to earn perks.',
 
       'legend.drowned': 'Drowned',
       'legend.wolf': 'Wolf',
+      'legend.slinger': 'Slinger',
       'legend.wraith': 'Wraith',
       'legend.boss': 'Boss',
       'legend.potion': 'Pot',
       'legend.oil': 'Oil',
+      'legend.bolts': 'Bolts',
 
       'title.seed_label': 'Contract Seed (optional):',
       'title.seed_placeholder': 'Leave blank for random seed',
       'title.reroll': 'Reroll',
-      'title.quick_keys': 'Arrows/WASD move · 1/2 blades · Q potion · O oil · F fire · ? help',
+      'title.quick_keys': 'Arrows/WASD move · 1/2 blades · X crossbow · Q potion · O oil · F fire · ? help',
       'title.start': 'Accept Contract (Start)',
       'title.employer': 'Employer:',
       'title.site': 'Site:',
@@ -159,14 +166,16 @@
       'help.ctrl_potion': 'Q: Drink Bitterroot Potion (+HP, +Toxicity)',
       'help.ctrl_oil': 'O: Oil current blade (+damage for 8 hits)',
       'help.ctrl_fire': 'F: Cast Hearthspark fire cone (facing dir)',
+      'help.ctrl_crossbow': 'X: Shoot Crossbow (6 tiles, 9 dmg) or reload (1 turn)',
       'help.ctrl_stairs': 'E / Enter: Descend stairs when standing on ▼',
       'help.ctrl_perk': '1 / 2 / 3 (level-up): Choose one of three perks',
       'help.ctrl_minimap': 'M: Toggle minimap overlay',
       'help.ctrl_restart': 'R: Start a new run after death or victory',
       'help.ctrl_help': '?: Toggle this help sheet',
-      'help.foe_blades': 'Steel [1] cuts Beasts (Wolves); Silver [2] cuts Cursed foes (Drowned, Wraiths, Boss). Wrong blade deals heavily reduced damage.',
+      'help.foe_blades': 'Steel [1] cuts Beasts (Wolves, Slingers); Silver [2] cuts Cursed foes (Drowned, Wraiths, Boss). Wrong blade deals heavily reduced damage.',
       'help.foe_drowned': 'Drowned One (D): Cursed. Slow (acts every 2nd turn), hits hard, appears in groups.',
       'help.foe_wolf': 'Mire Wolf (W): Beast. Fast, flanks, flees when badly hurt.',
+      'help.foe_slinger': 'Bog Slinger (S): Beast. Aims along a row or column (2–6 tiles), then fires next turn. Step aside, use cover, or hurt it to cancel.',
       'help.foe_wraith': 'Tallow Wraith (R): Cursed. Walks through walls; turns to intangible MIST briefly after being hit.',
       'help.foe_boss': 'Floor 5 Boss (B): Cursed forest spirit. Summons wolves and telegraphs roots—the number shows turns left to clear the marked tiles!',
       'help.foe_tox': 'Toxicity: Fades each turn. Exceeding the yellow mark hurts every turn.',
@@ -246,11 +255,14 @@
       'monster.wolf.desc': 'Fast bog-hound. Flanks in packs and bolts when badly hurt.',
       'monster.wraith.name': 'Tallow Wraith',
       'monster.wraith.desc': 'Drifts straight through stone walls. Turns briefly intangible after taking a hit.',
+      'monster.slinger.name': 'Bog Slinger',
+      'monster.slinger.desc': 'Bog-stalker with a sling. Keeps distance, aims a clear line, then hurls a heavy stone.',
       'monster.boss.name': 'Old Snag-Crown',
       'monster.boss.desc': 'Ancient forest spirit. Summons wolves and snares prey with a one-turn root tremor.',
 
       'item.potion.name': 'Bitterroot Draught',
       'item.oil.name': 'Tallow Blade-Oil',
+      'item.bolts.name': 'Crossbow Bolts',
 
       'blade.steel': 'steel',
       'blade.silver': 'silver',
@@ -307,8 +319,12 @@
       'perk.bogstrider.name': 'Bogstrider',
       'perk.bogstrider.tag': 'VIT',
       'perk.bogstrider.summary': '+12 max HP (heal 12 now); roots end 1 turn sooner.',
+      'perk.steady_hands.name': 'Steady Hands',
+      'perk.steady_hands.tag': 'BOW',
+      'perk.steady_hands.summary': 'Crossbow +4 damage, +1 range, and bolts survive 75% of the time.',
 
       'death.monster': 'Slain by {monster} on Floor {floor}',
+      'death.slinger_shot': 'Struck down by {monster}\'s sling stone on Floor {floor}',
       'death.root': 'Snared by {monster}\'s roots on Floor {floor}',
       'death.toxicity': 'Alchemical toxicity (overdosed on bitterroot draughts)',
 
@@ -316,6 +332,7 @@
       'log.fall_dark': 'You fall in the dark. {cause}.',
       'log.boss_defeated': '{monster} collapses into wet bark and ash! The contract is fulfilled.',
       'log.monster_fall': '{monster} falls (+{xp} XP).',
+      'log.monster_fall_no_xp': '{monster} collapses!',
       'log.level_maxed': 'Level {level}! (+5 Max HP, healed 8).',
       'log.level_up': 'Level {level} reached! Choose a hunter\'s perk.',
       'log.perk_learned': 'Perk learned: {perk} ({summary})',
@@ -346,7 +363,7 @@
       'log.boss_root_warn_wide': '{monster} splits the stone! Wide briars surge around you—move 2 tiles clear!',
       'log.boss_phase2': '{monster} snaps an antler in fury and blazes with swamp-fire! No more polite warnings.',
       'log.boss_summon_wolf': '{monster} howls through hollow bark—a Mire Wolf bounds from the roots!',
-      'log.rooted_blocked': 'Briar roots pin your boots ({turns}t left)! Attack, cast fire, or wait.',
+      'log.rooted_blocked': 'Briar roots pin your boots ({turns}t left)! Attack, shoot, cast fire, or wait.',
       'log.stairs_hint': 'Stone steps descend into deeper mire. Press E or Enter to go down.',
       'log.wait': 'You steady your breath and listen to the dark.',
       'log.blade_already': 'You already hold the {blade} blade.',
@@ -356,6 +373,21 @@
       'log.no_oils': 'No blade-oil left in your satchel.',
       'log.apply_oil': 'You smear tallow oil onto your {blade} blade (+{bonus} dmg for {hits} hits).',
       'log.no_stairs': 'No stairs beneath your boots.',
+      'log.crossbow_no_bolts': 'Your crossbow is unloaded and your quiver is empty.',
+      'log.crossbow_reload': 'You crank a bolt into your crossbow ({bolts} spare left).',
+      'log.crossbow_wall': 'Your bolt sparks and shatters against stone right in front of you.',
+      'log.crossbow_mist': 'Your bolt zips straight through {monster}\'s mist!',
+      'log.crossbow_hit': 'Your bolt pierces {monster} for {amount} damage!',
+      'log.crossbow_miss': 'Your bolt whistles down the dark and clatters on stone.',
+      'log.pickup_bolts': 'Picked up {gained} bolts ({count}/{max} carried).',
+      'log.pickup_bolts_partial': 'Picked up {gained} bolts ({count}/{max}); left {left} on the floor.',
+      'log.pickup_bolts_full': 'Quiver full ({max}/{max} bolts)—left bolts on the floor.',
+      'log.slinger_aim': '{monster} whirls a sling and takes aim!',
+      'log.slinger_aim_cancelled': '{monster} flinches and loses its aim!',
+      'log.slinger_hit_player': '{monster}\'s stone slams into you for {amount} damage!',
+      'log.slinger_hit_monster': '{monster}\'s stone smashes into {target} for {amount} damage!',
+      'log.slinger_mist': '{monster}\'s stone passes straight through {target}\'s mist!',
+      'log.slinger_miss': '{monster}\'s sling stone cracks harmlessly against the wall.',
 
       'canvas.weak': 'WEAK',
       'canvas.tox': 'TOX',
@@ -365,12 +397,15 @@
       'canvas.flee': 'FLEE!',
       'canvas.dodge': 'DODGE',
       'canvas.oiled': 'OILED',
+      'canvas.reloaded': 'LOADED',
+      'canvas.aim_broken': 'BROKEN',
       'canvas.ready': 'READY',
       'canvas.root_turns': 'ROOT {turns}',
       'canvas.root_warn': '! ROOT {turns} !',
       'canvas.boss_phase2': 'ENRAGED',
       'canvas.pickup_potion': '+POT',
       'canvas.pickup_oil': '+OIL',
+      'canvas.pickup_bolts': '+{amount} BOLT',
       'canvas.pickup_gear': '{slot}'
     },
 
@@ -413,6 +448,10 @@
       'hud.btn_fire': '[F] 화염',
       'hud.fire_cost': '기력 {cost}',
       'hud.btn_stairs': '[E] 계단',
+      'hud.btn_crossbow': '[X] 석궁',
+      'hud.xbow_ready': '장전 · {bolts}/{max}',
+      'hud.xbow_reload': '재장전 · {bolts}/{max}',
+      'hud.xbow_empty': '볼트 없음 · 0/{max}',
 
       'hud.state_title': '장비·재주·상태',
       'hud.pill_atk': '공격 {val}',
@@ -420,20 +459,23 @@
       'hud.pill_rooted': '속박 {turns}턴',
       'hud.pill_toxic': '중독!',
       'hud.pill_root_warn': '! 뿌리 {turns}턴 !',
+      'hud.pill_aim_warn': '! 조준됨 !',
       'hud.no_gear': '아직 챙긴 유물이 없다.',
       'hud.no_perks': '경험치를 모아 재주를 익혀라.',
 
       'legend.drowned': '익사체',
       'legend.wolf': '늑대',
+      'legend.slinger': '투석꾼',
       'legend.wraith': '망령',
       'legend.boss': '우두머리',
       'legend.potion': '물약',
       'legend.oil': '기름',
+      'legend.bolts': '볼트',
 
       'title.seed_label': '청부 시드 (선택):',
       'title.seed_placeholder': '비워 두면 무작위 시드',
       'title.reroll': '다른 의뢰',
-      'title.quick_keys': '방향키/WASD 이동 · 1/2 검 교체 · Q 물약 · O 기름 · F 화염 · ? 도움말',
+      'title.quick_keys': '방향키/WASD 이동 · 1/2 검 교체 · X 석궁 · Q 물약 · O 기름 · F 화염 · ? 도움말',
       'title.start': '청부 수락 (시작)',
       'title.employer': '의뢰인:',
       'title.site': '장소:',
@@ -461,14 +503,16 @@
       'help.ctrl_potion': 'Q: 쓴뿌리 물약 마시기 (체력 회복, 독성 증가)',
       'help.ctrl_oil': 'O: 현재 검에 기름 바르기 (8회 추가 피해)',
       'help.ctrl_fire': 'F: 바라보는 방향으로 화덕불꽃 방출',
+      'help.ctrl_crossbow': 'X: 장전된 석궁 발사 (6칸, 피해 9) 또는 재장전 (1턴)',
       'help.ctrl_stairs': 'E / Enter: 계단(▼) 위에서 아래층으로 이동',
       'help.ctrl_perk': '1 / 2 / 3 (레벨업 시): 재주 세 가지 중 하나 선택',
       'help.ctrl_minimap': 'M: 미니맵 표시 켜기/끄기',
       'help.ctrl_restart': 'R: 사망 또는 승리 후 새 청부 시작',
       'help.ctrl_help': '?: 이 수첩 열기/닫기',
-      'help.foe_blades': '강철검[1]은 짐승(늑대)에게, 은검[2]은 저주받은 존재(익사체, 망령, 우두머리)에게 강하다. 맞지 않는 검은 피해가 크게 줄어든다.',
+      'help.foe_blades': '강철검[1]은 짐승(늑대, 투석꾼)에게, 은검[2]은 저주받은 존재(익사체, 망령, 우두머리)에게 강하다. 맞지 않는 검은 피해가 크게 줄어든다.',
       'help.foe_drowned': '익사체 (D): 저주. 두 턴마다 움직여 느리지만 타격이 묵직하며 무리로 나온다.',
       'help.foe_wolf': '늪지 늑대 (W): 짐승. 빠르고 옆구리를 노리며, 크게 다치면 도주한다.',
+      'help.foe_slinger': '늪 투석꾼 (S): 짐승. 가로·세로 2~6칸에서 조준한 뒤 다음 턴에 돌을 던진다. 옆으로 피하거나 엄폐하거나 피해를 입혀 취소시켜라.',
       'help.foe_wraith': '촛농 망령 (R): 저주. 벽을 통과하며, 한 대 맞으면 잠시 안개 상태가 되어 공격을 흘린다.',
       'help.foe_boss': '지하 5층 우두머리 (B): 저주받은 숲의 원령. 늑대를 부르고 뿌리로 발을 묶는다. 표시된 칸의 숫자가 남은 턴이니 그 전에 비켜나라.',
       'help.foe_tox': '독성: 매 턴 조금씩 빠진다. 노란 임계선을 넘기면 매 턴 독 피해를 입는다.',
@@ -548,11 +592,14 @@
       'monster.wolf.desc': '날랜 진흙 들개. 옆구리를 노려 포위하고, 크게 다치면 달아난다.',
       'monster.wraith.name': '촛농 망령',
       'monster.wraith.desc': '돌벽을 그대로 통과한다. 한 대 맞으면 잠시 안개로 흩어져 공격을 흘린다.',
+      'monster.slinger.name': '늪 투석꾼',
+      'monster.slinger.desc': '투석구를 든 늪지 사냥꾼. 거리를 벌리고 일직선으로 조준한 뒤 묵직한 돌을 던진다.',
       'monster.boss.name': '늙은 가지뿔',
       'monster.boss.desc': '오래된 숲의 원령. 늑대를 부르고, 한 턴 전 경고 뒤 뿌리로 발을 묶는다.',
 
       'item.potion.name': '쓴뿌리 물약',
       'item.oil.name': '검기름',
+      'item.bolts.name': '석궁 볼트',
 
       'blade.steel': '강철검',
       'blade.silver': '은검',
@@ -609,8 +656,12 @@
       'perk.bogstrider.name': '수렁걸음',
       'perk.bogstrider.tag': '생명',
       'perk.bogstrider.summary': '최대 체력 +12 (즉시 12 회복), 뿌리 속박 1턴 단축.',
+      'perk.steady_hands.name': '침착한 손',
+      'perk.steady_hands.tag': '석궁',
+      'perk.steady_hands.summary': '석궁 피해 +4, 사거리 +1칸, 발사한 볼트 회수 확률 75%.',
 
       'death.monster': '지하 {floor}층에서 {monster}에게 쓰러짐',
+      'death.slinger_shot': '지하 {floor}층에서 {monster}의 투석에 쓰러짐',
       'death.root': '지하 {floor}층에서 {monster}의 뿌리에 얽혀 쓰러짐',
       'death.toxicity': '연금술 중독 (쓴뿌리 물약 과다 복용)',
 
@@ -618,6 +669,7 @@
       'log.fall_dark': '어둠 속에 쓰러졌다. {cause}.',
       'log.boss_defeated': '{monster|이/가} 젖은 껍질과 재로 무너졌다! 청부가 끝났다.',
       'log.monster_fall': '{monster|이/가} 쓰러졌다 (+{xp} 경험치).',
+      'log.monster_fall_no_xp': '{monster|이/가} 쓰러졌다!',
       'log.level_maxed': '레벨 {level} 달성! (최대 체력 +5, 체력 8 회복).',
       'log.level_up': '레벨 {level}에 올랐다! 사냥꾼의 재주를 골라라.',
       'log.perk_learned': '재주 습득: {perk} ({summary})',
@@ -648,7 +700,7 @@
       'log.boss_root_warn_wide': '{monster|이/가} 석판을 갈라놓았다! 사방으로 가시 뿌리가 솟구친다. 두 칸 밖으로 피해라!',
       'log.boss_phase2': '{monster|이/가} 분노에 뿔 하나를 부러뜨리며 늪불로 타오른다! 이제 점잖은 경고는 끝이다.',
       'log.boss_summon_wolf': '{monster|이/가} 속 빈 나무줄기로 울부짖자 뿌리 사이에서 늪지 늑대가 튀어나왔다!',
-      'log.rooted_blocked': '가시 뿌리가 발을 붙잡고 있다 ({turns}턴 남음)! 공격, 화염, 대기만 가능하다.',
+      'log.rooted_blocked': '가시 뿌리가 발을 붙잡고 있다 ({turns}턴 남음)! 공격, 석궁, 화염, 대기만 가능하다.',
       'log.stairs_hint': '돌계단이 더 깊은 수렁으로 이어진다. E 또는 Enter로 내려갈 수 있다.',
       'log.wait': '숨을 고르며 어둠 속 기척을 살핀다.',
       'log.blade_already': '이미 {blade|을/를} 쥐고 있다.',
@@ -658,6 +710,21 @@
       'log.no_oils': '배낭에 남은 검기름이 없다.',
       'log.apply_oil': '{blade}에 검기름을 발랐다 ({hits}회 피해 +{bonus}).',
       'log.no_stairs': '발밑에 내려갈 계단이 없다.',
+      'log.crossbow_no_bolts': '석궁이 비어 있고 남은 볼트도 없다.',
+      'log.crossbow_reload': '석궁에 볼트를 장전했다 (여분 {bolts}발).',
+      'log.crossbow_wall': '볼트가 바로 앞 돌벽에 부딪혀 부서졌다.',
+      'log.crossbow_mist': '볼트가 {monster}의 안개를 그대로 뚫고 지나갔다!',
+      'log.crossbow_hit': '볼트가 {monster|을/를} 꿰뚫어 {amount} 피해를 입혔다!',
+      'log.crossbow_miss': '볼트가 어둠 속을 가르며 돌바닥에 떨어졌다.',
+      'log.pickup_bolts': '볼트 {gained}발을 주웠다 (보유 {count}/{max}).',
+      'log.pickup_bolts_partial': '볼트 {gained}발을 챙겼고 (보유 {count}/{max}), {left}발을 바닥에 남겼다.',
+      'log.pickup_bolts_full': '볼트 통이 가득 찼다 ({max}/{max}). 바닥에 그대로 두었다.',
+      'log.slinger_aim': '{monster|이/가} 투석구를 돌리며 조준한다!',
+      'log.slinger_aim_cancelled': '{monster|이/가} 움찔하며 조준이 흐트러졌다!',
+      'log.slinger_hit_player': '{monster}의 돌이 당신에게 날아들어 {amount} 피해를 입혔다!',
+      'log.slinger_hit_monster': '{monster}의 돌이 {target|을/를} 때려 {amount} 피해를 입혔다!',
+      'log.slinger_mist': '{monster}의 돌이 {target}의 안개를 그대로 통과했다!',
+      'log.slinger_miss': '{monster}의 돌이 허공을 갈라 벽에 부딪혔다.',
 
       'canvas.weak': '저항',
       'canvas.tox': '독',
@@ -667,12 +734,15 @@
       'canvas.flee': '도주!',
       'canvas.dodge': '회피',
       'canvas.oiled': '기름',
+      'canvas.reloaded': '장전',
+      'canvas.aim_broken': '취소',
       'canvas.ready': '준비',
       'canvas.root_turns': '속박 {turns}',
       'canvas.root_warn': '! 뿌리 {turns} !',
       'canvas.boss_phase2': '격노',
       'canvas.pickup_potion': '+물약',
       'canvas.pickup_oil': '+기름',
+      'canvas.pickup_bolts': '볼트 +{amount}',
       'canvas.pickup_gear': '{slot}'
     }
   };
@@ -763,6 +833,9 @@
     if (p.monsterKind) {
       resolved.monster = resolveMonsterName(lang, p.monsterKind, p.bossIndex, p.monsterFallback);
     }
+    if (p.targetKind) {
+      resolved.target = resolveMonsterName(lang, p.targetKind, p.targetBossIndex, p.targetFallback);
+    }
     return t(lang, causeInfo.key, resolved);
   }
 
@@ -785,6 +858,9 @@
     }
     if (p.monsterKind) {
       resolved.monster = resolveMonsterName(lang, p.monsterKind, p.bossIndex, p.monsterFallback);
+    }
+    if (p.targetKind) {
+      resolved.target = resolveMonsterName(lang, p.targetKind, p.targetBossIndex, p.targetFallback);
     }
     if (p.bladeKey) {
       resolved.blade = t(lang, 'blade.' + p.bladeKey);

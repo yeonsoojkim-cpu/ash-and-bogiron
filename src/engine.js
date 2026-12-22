@@ -10,6 +10,7 @@
 
   var MAX_FLOOR = 5;
   var MAX_LOG = 60;
+  var MAX_BOLTS = 10;
 
   function hasPerk(player, perkId) {
     return player.perks.indexOf(perkId) !== -1;
@@ -38,6 +39,9 @@
     var rootReduction = 0;
     var visionRadius = 6;
     var waitStaminaBonus = 2;
+    var crossbowDamage = 9;
+    var crossbowRange = 6;
+    var boltSurviveChance = 0.5;
 
     for (var g = 0; g < player.gear.length; g++) {
       var def = Content.getGearById(player.gear[g]);
@@ -87,6 +91,11 @@
     if (hasPerk(player, 'bogstrider')) {
       rootReduction += 1;
     }
+    if (hasPerk(player, 'steady_hands')) {
+      crossbowDamage += 4;
+      crossbowRange += 1;
+      boltSurviveChance = 0.75;
+    }
 
     return {
       armor: armor,
@@ -106,7 +115,11 @@
       dodgeChance: Math.min(0.4, dodgeChance),
       rootReduction: rootReduction,
       visionRadius: visionRadius,
-      waitStaminaBonus: waitStaminaBonus
+      waitStaminaBonus: waitStaminaBonus,
+      crossbowDamage: crossbowDamage,
+      crossbowRange: crossbowRange,
+      boltSurviveChance: boltSurviveChance,
+      maxBolts: MAX_BOLTS
     };
   }
 
@@ -263,6 +276,7 @@
       spawnedGearIds: {},
       pendingPerks: null,
       pendingRoots: [],
+      pendingAims: [],
       log: [],
       player: {
         x: 0,
@@ -279,6 +293,8 @@
         oilCharges: { steel: 0, silver: 0 },
         potions: 2,
         oils: 2,
+        crossbowLoaded: true,
+        bolts: 5,
         baseDamage: 7,
         baseArmor: 0,
         facing: { dx: 1, dy: 0 },
@@ -319,7 +335,8 @@
       kind: options.kind || 'melee',
       attackerId: options.attackerId || null,
       fromX: typeof options.fromX === 'number' ? options.fromX : null,
-      fromY: typeof options.fromY === 'number' ? options.fromY : null
+      fromY: typeof options.fromY === 'number' ? options.fromY : null,
+      flightTiles: typeof options.flightTiles === 'number' ? options.flightTiles : 0
     });
     if (player.hp <= 0 && state.status !== 'dead') {
       state.status = 'dead';
@@ -341,9 +358,148 @@
     };
   }
 
-  function handleMonsterDeath(state, monster, events) {
-    state.kills += 1;
-    state.player.xp += monster.xp;
+  function clearSlingerAim(state, monster) {
+    if (!monster) return;
+    monster.aim = null;
+    if (!state.pendingAims || state.pendingAims.length === 0) return;
+    var kept = [];
+    for (var i = 0; i < state.pendingAims.length; i++) {
+      if (state.pendingAims[i].monsterId !== monster.id) {
+        kept.push(state.pendingAims[i]);
+      }
+    }
+    state.pendingAims = kept;
+  }
+
+  function cancelSlingerAimOnDamage(state, monster, events) {
+    if (!monster || monster.kind !== 'slinger' || !monster.aim) return;
+    clearSlingerAim(state, monster);
+    addLog(state, 'log.slinger_aim_cancelled', monsterParams(monster), 'info');
+    pushEvent(events, 'float_text', {
+      x: monster.x,
+      y: monster.y,
+      textKey: 'canvas.aim_broken',
+      tone: 'good'
+    });
+  }
+
+  function setSlingerAim(state, monster, dx, dy, tiles) {
+    clearSlingerAim(state, monster);
+    var aim = {
+      monsterId: monster.id,
+      fromX: monster.x,
+      fromY: monster.y,
+      dx: dx,
+      dy: dy,
+      tiles: tiles
+    };
+    monster.aim = aim;
+    if (!state.pendingAims) state.pendingAims = [];
+    state.pendingAims.push(aim);
+    return aim;
+  }
+
+  function isAlignedClearLine(map, x1, y1, x2, y2, minDist, maxDist) {
+    if (x1 !== x2 && y1 !== y2) return null;
+    var dx = x2 === x1 ? 0 : x2 > x1 ? 1 : -1;
+    var dy = y2 === y1 ? 0 : y2 > y1 ? 1 : -1;
+    var dist = Math.abs(x2 - x1) + Math.abs(y2 - y1);
+    if (dist < minDist || dist > maxDist) return null;
+    for (var s = 1; s < dist; s++) {
+      var tx = x1 + dx * s;
+      var ty = y1 + dy * s;
+      if (!MapGen.inBounds(tx, ty, map.width, map.height)) return null;
+      if (map.tiles[MapGen.idx(tx, ty, map.width)] === MapGen.TILE.WALL) return null;
+    }
+    return { dx: dx, dy: dy, dist: dist };
+  }
+
+  function traceLineTiles(map, startX, startY, dx, dy, maxRange) {
+    var out = [];
+    for (var s = 1; s <= maxRange; s++) {
+      var tx = startX + dx * s;
+      var ty = startY + dy * s;
+      if (!MapGen.inBounds(tx, ty, map.width, map.height)) break;
+      if (map.tiles[MapGen.idx(tx, ty, map.width)] === MapGen.TILE.WALL) break;
+      out.push({ x: tx, y: ty });
+    }
+    return out;
+  }
+
+  function findNearestFreeItemTile(state, startX, startY) {
+    var map = state.map;
+    var w = map.width;
+    var h = map.height;
+    if (
+      MapGen.inBounds(startX, startY, w, h) &&
+      MapGen.isWalkableTile(map.tiles[MapGen.idx(startX, startY, w)]) &&
+      !itemAt(state, startX, startY)
+    ) {
+      return { x: startX, y: startY };
+    }
+    var visited = new Uint8Array(w * h);
+    var qx = new Int16Array(w * h);
+    var qy = new Int16Array(w * h);
+    var head = 0;
+    var tail = 0;
+    if (MapGen.inBounds(startX, startY, w, h)) {
+      visited[MapGen.idx(startX, startY, w)] = 1;
+      qx[tail] = startX;
+      qy[tail] = startY;
+      tail++;
+    }
+    var dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1]
+    ];
+    var fallback = null;
+    while (head < tail) {
+      var cx = qx[head];
+      var cy = qy[head];
+      head++;
+      for (var d = 0; d < 4; d++) {
+        var nx = cx + dirs[d][0];
+        var ny = cy + dirs[d][1];
+        if (!MapGen.inBounds(nx, ny, w, h)) continue;
+        var ni = MapGen.idx(nx, ny, w);
+        if (visited[ni]) continue;
+        visited[ni] = 1;
+        if (!MapGen.isWalkableTile(map.tiles[ni])) continue;
+        if (!itemAt(state, nx, ny)) {
+          var isPlayerPos = nx === state.player.x && ny === state.player.y;
+          var isStairs = map.tiles[ni] === MapGen.TILE.STAIRS;
+          if (!isPlayerPos && !isStairs) {
+            return { x: nx, y: ny };
+          }
+          if (!fallback) fallback = { x: nx, y: ny };
+        }
+        qx[tail] = nx;
+        qy[tail] = ny;
+        tail++;
+      }
+    }
+    return fallback;
+  }
+
+  function handleMonsterDeath(state, monster, events, opts) {
+    opts = opts || {};
+    var grantXp = opts.grantXp !== false;
+    var countKill = opts.countKill !== false;
+    var fromX = typeof opts.fromX === 'number' ? opts.fromX : state.player.x;
+    var fromY = typeof opts.fromY === 'number' ? opts.fromY : state.player.y;
+
+    if (monster.kind === 'slinger') {
+      clearSlingerAim(state, monster);
+    }
+
+    if (countKill || monster.isBoss) {
+      state.kills += 1;
+    }
+    if (grantXp) {
+      state.player.xp += monster.xp;
+    }
     pushEvent(events, 'monster_die', {
       monsterId: monster.id,
       x: monster.x,
@@ -354,12 +510,13 @@
       isBoss: !!monster.isBoss,
       phase: monster.phase || 1,
       intangibleTurns: monster.intangibleTurns || 0,
-      fromX: state.player.x,
-      fromY: state.player.y
+      fromX: fromX,
+      fromY: fromY
     });
 
     if (monster.isBoss) {
       state.pendingRoots = [];
+      state.pendingAims = [];
       state.status = 'victory';
       addLog(state, 'log.boss_defeated', monsterParams(monster), 'victory');
       pushEvent(events, 'victory', { bossIndex: monster.bossIndex });
@@ -367,9 +524,13 @@
     }
 
     var mp = monsterParams(monster);
-    mp.xp = monster.xp;
-    addLog(state, 'log.monster_fall', mp, 'good');
-    checkLevelUp(state, events);
+    if (grantXp) {
+      mp.xp = monster.xp;
+      addLog(state, 'log.monster_fall', mp, 'good');
+      checkLevelUp(state, events);
+    } else {
+      addLog(state, 'log.monster_fall_no_xp', mp, 'info');
+    }
   }
 
   function checkLevelUp(state, events) {
@@ -510,6 +671,7 @@
       return;
     }
 
+    cancelSlingerAimOnDamage(state, monster, events);
     checkBossPhase2(state, monster, events);
 
     // Wraith becomes briefly intangible after taking a hit
@@ -544,6 +706,52 @@
     var found = itemAt(state, state.player.x, state.player.y);
     if (!found) return;
     var item = found.item;
+
+    if (item.type === 'bolts') {
+      var amt = item.count || 1;
+      var space = MAX_BOLTS - state.player.bolts;
+      if (space <= 0) {
+        addLog(state, 'log.pickup_bolts_full', { max: MAX_BOLTS }, 'info');
+        return;
+      }
+      if (amt <= space) {
+        state.map.items.splice(found.index, 1);
+        state.player.bolts += amt;
+        addLog(
+          state,
+          'log.pickup_bolts',
+          { gained: amt, count: state.player.bolts, max: MAX_BOLTS },
+          'good'
+        );
+        pushEvent(events, 'pickup', {
+          x: item.x,
+          y: item.y,
+          textKey: 'canvas.pickup_bolts',
+          amount: amt,
+          itemType: item.type,
+          gearId: null
+        });
+      } else {
+        state.player.bolts += space;
+        item.count = amt - space;
+        addLog(
+          state,
+          'log.pickup_bolts_partial',
+          { gained: space, left: item.count, count: state.player.bolts, max: MAX_BOLTS },
+          'good'
+        );
+        pushEvent(events, 'pickup', {
+          x: item.x,
+          y: item.y,
+          textKey: 'canvas.pickup_bolts',
+          amount: space,
+          itemType: item.type,
+          gearId: null
+        });
+      }
+      return;
+    }
+
     state.map.items.splice(found.index, 1);
 
     if (item.type === 'potion') {
@@ -758,6 +966,7 @@
       if (m.hp <= 0) {
         handleMonsterDeath(state, m, events);
       } else {
+        cancelSlingerAimOnDamage(state, m, events);
         checkBossPhase2(state, m, events);
         if (m.kind === 'wraith') {
           m.intangibleTurns = Content.MONSTERS.wraith.intangibleTurns;
@@ -775,6 +984,180 @@
     if (hitCount === 0) {
       addLog(state, 'log.fire_empty', {}, 'fire');
     }
+    return true;
+  }
+
+  function useCrossbow(state, events) {
+    var player = state.player;
+    var stats = getStats(player);
+
+    // Reloading when unloaded
+    if (!player.crossbowLoaded) {
+      if (player.bolts <= 0) {
+        addLog(state, 'log.crossbow_no_bolts', {}, 'warn');
+        return false;
+      }
+      player.bolts -= 1;
+      player.crossbowLoaded = true;
+      addLog(state, 'log.crossbow_reload', { bolts: player.bolts }, 'info');
+      pushEvent(events, 'float_text', {
+        x: player.x,
+        y: player.y,
+        textKey: 'canvas.reloaded',
+        tone: 'good'
+      });
+      return true;
+    }
+
+    // Firing when loaded
+    var dx = player.facing && player.facing.dx ? player.facing.dx : 0;
+    var dy = player.facing && player.facing.dy ? player.facing.dy : 0;
+    if (dx === 0 && dy === 0) dx = 1;
+
+    player.crossbowLoaded = false;
+    pushEvent(events, 'player_shoot', {
+      x: player.x,
+      y: player.y,
+      dx: dx,
+      dy: dy
+    });
+
+    var map = state.map;
+    var pathTiles = [];
+    var lastOpenTile = null;
+    var hitMonster = null;
+    var hitTile = null;
+    var passedMist = {};
+
+    for (var step = 1; step <= stats.crossbowRange; step++) {
+      var tx = player.x + dx * step;
+      var ty = player.y + dy * step;
+      if (!MapGen.inBounds(tx, ty, map.width, map.height)) break;
+      if (map.tiles[MapGen.idx(tx, ty, map.width)] === MapGen.TILE.WALL) break;
+
+      var pt = { x: tx, y: ty };
+      pathTiles.push(pt);
+      lastOpenTile = pt;
+
+      var m = monsterAt(state, tx, ty);
+      if (m) {
+        if (m.intangibleTurns > 0) {
+          if (!passedMist[m.id]) {
+            passedMist[m.id] = true;
+            addLog(state, 'log.crossbow_mist', monsterParams(m), 'warn');
+            pushEvent(events, 'float_text', {
+              x: m.x,
+              y: m.y,
+              size: MapGen.getMonsterSize(m),
+              textKey: 'canvas.mist_bang',
+              tone: 'mist'
+            });
+          }
+          continue;
+        }
+        hitMonster = m;
+        hitTile = pt;
+        break;
+      }
+    }
+
+    var endTile = hitTile || lastOpenTile || { x: player.x, y: player.y };
+    pushEvent(events, 'projectile', {
+      projKind: 'bolt',
+      fromX: player.x,
+      fromY: player.y,
+      toX: endTile.x,
+      toY: endTile.y,
+      dx: dx,
+      dy: dy,
+      tiles: pathTiles,
+      hit: !!hitMonster
+    });
+
+    // Bolt survival check & drop on target tile or last open tile
+    var dropAnchor = hitTile || lastOpenTile;
+    if (dropAnchor && state.rng.chance(stats.boltSurviveChance)) {
+      var dropPos = findNearestFreeItemTile(state, dropAnchor.x, dropAnchor.y);
+      if (dropPos) {
+        state.map.items.push({
+          id: 'item_bolt_' + state.turns + '_' + state.map.items.length,
+          type: 'bolts',
+          gearId: null,
+          name: 'Crossbow Bolts',
+          glyph: '/',
+          count: 1,
+          x: dropPos.x,
+          y: dropPos.y
+        });
+      }
+    }
+
+    if (pathTiles.length === 0) {
+      addLog(state, 'log.crossbow_wall', {}, 'warn');
+      return true;
+    }
+
+    if (!hitMonster) {
+      addLog(state, 'log.crossbow_miss', {}, 'info');
+      return true;
+    }
+
+    var dmg = stats.crossbowDamage;
+    hitMonster.hp = Math.max(0, hitMonster.hp - dmg);
+    hitMonster.awake = true;
+
+    var hpParams = monsterParams(hitMonster);
+    hpParams.amount = dmg;
+    addLog(state, 'log.crossbow_hit', hpParams, 'combat');
+
+    pushEvent(events, 'monster_hit', {
+      monsterId: hitMonster.id,
+      kind: hitMonster.kind,
+      x: hitMonster.x,
+      y: hitMonster.y,
+      size: MapGen.getMonsterSize(hitMonster),
+      amount: dmg,
+      effective: true,
+      ranged: true,
+      projKind: 'bolt',
+      flightTiles: pathTiles.length,
+      fromX: player.x,
+      fromY: player.y
+    });
+
+    if (hitMonster.hp <= 0) {
+      handleMonsterDeath(state, hitMonster, events, {
+        fromX: player.x,
+        fromY: player.y,
+        grantXp: true
+      });
+    } else {
+      cancelSlingerAimOnDamage(state, hitMonster, events);
+      checkBossPhase2(state, hitMonster, events);
+      if (hitMonster.kind === 'wraith') {
+        hitMonster.intangibleTurns = Content.MONSTERS.wraith.intangibleTurns;
+        addLog(state, 'log.wraith_turns_mist', monsterParams(hitMonster), 'warn');
+        pushEvent(events, 'float_text', {
+          x: hitMonster.x,
+          y: hitMonster.y,
+          textKey: 'canvas.mist',
+          tone: 'mist'
+        });
+      } else if (hitMonster.kind === 'wolf') {
+        var fleeHp = Math.ceil(hitMonster.maxHp * Content.MONSTERS.wolf.fleeThreshold);
+        if (hitMonster.hp <= fleeHp && !hitMonster.fleeing) {
+          hitMonster.fleeing = true;
+          addLog(state, 'log.wolf_flees', monsterParams(hitMonster), 'info');
+          pushEvent(events, 'float_text', {
+            x: hitMonster.x,
+            y: hitMonster.y,
+            textKey: 'canvas.flee',
+            tone: 'warn'
+          });
+        }
+      }
+    }
+
     return true;
   }
 
@@ -867,7 +1250,7 @@
     }
   }
 
-  function monsterMeleePlayer(state, monster, events) {
+  function monsterMeleePlayer(state, monster, events, damageOverride) {
     var player = state.player;
     var stats = getStats(player);
     var mSize = MapGen.getMonsterSize(monster);
@@ -898,9 +1281,10 @@
 
     var deathParams = monsterParams(monster);
     deathParams.floor = state.floor;
+    var rawAtk = typeof damageOverride === 'number' ? damageOverride : monster.atk;
     var dmg = damagePlayer(
       state,
-      monster.atk,
+      rawAtk,
       { key: 'death.monster', params: deathParams },
       events,
       { kind: 'melee', attackerId: monster.id, fromX: mcx, fromY: mcy }
@@ -1402,6 +1786,331 @@
     }
   }
 
+  function stepSlingerToLineUp(state, monster, targetX, targetY) {
+    var map = state.map;
+    var w = map.width;
+    var h = map.height;
+    var maxRange = Content.MONSTERS.slinger.aimRange;
+
+    // Already lined up at a safe firing distance (3..6) with no wall between: hold lane
+    if (isAlignedClearLine(map, monster.x, monster.y, targetX, targetY, 3, maxRange)) {
+      return false;
+    }
+
+    var dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1]
+    ];
+
+    function bfsFindLineUpStep(blockOtherMonsters) {
+      var dist = new Int16Array(w * h);
+      var firstDir = new Int8Array(w * h);
+      for (var i = 0; i < dist.length; i++) {
+        dist[i] = -1;
+        firstDir[i] = -1;
+      }
+
+      var startIdx = MapGen.idx(monster.x, monster.y, w);
+      dist[startIdx] = 0;
+
+      var qx = new Int16Array(w * h);
+      var qy = new Int16Array(w * h);
+      var head = 0;
+      var tail = 0;
+      qx[tail] = monster.x;
+      qy[tail] = monster.y;
+      tail++;
+
+      var bestPreferred = null; // distToPlayer 3..6
+      var bestFallback = null; // distToPlayer === 2
+
+      while (head < tail) {
+        var cx = qx[head];
+        var cy = qy[head];
+        head++;
+        var ci = MapGen.idx(cx, cy, w);
+        var cd = dist[ci];
+        var cFirst = firstDir[ci];
+
+        if (bestPreferred && cd >= bestPreferred.steps) {
+          break;
+        }
+
+        for (var d = 0; d < 4; d++) {
+          var nx = cx + dirs[d][0];
+          var ny = cy + dirs[d][1];
+          if (!MapGen.inBounds(nx, ny, w, h)) continue;
+          var ni = MapGen.idx(nx, ny, w);
+          if (dist[ni] !== -1) continue;
+          if (!canMonsterEnter(state, monster, nx, ny, !blockOtherMonsters)) continue;
+
+          var stepDir = cd === 0 ? d : cFirst;
+          dist[ni] = cd + 1;
+          firstDir[ni] = stepDir;
+          qx[tail] = nx;
+          qy[tail] = ny;
+          tail++;
+
+          var lineInfo = isAlignedClearLine(map, nx, ny, targetX, targetY, 2, maxRange);
+          if (lineInfo) {
+            var prefScore = Math.abs(lineInfo.dist - 4);
+            if (lineInfo.dist >= 3) {
+              if (
+                !bestPreferred ||
+                cd + 1 < bestPreferred.steps ||
+                (cd + 1 === bestPreferred.steps && prefScore < bestPreferred.score)
+              ) {
+                bestPreferred = { steps: cd + 1, score: prefScore, dir: stepDir };
+              }
+            } else if (!bestFallback || cd + 1 < bestFallback.steps) {
+              bestFallback = { steps: cd + 1, score: prefScore, dir: stepDir };
+            }
+          }
+        }
+      }
+
+      var chosen = bestPreferred || bestFallback;
+      if (!chosen) return null;
+      var sx = monster.x + dirs[chosen.dir][0];
+      var sy = monster.y + dirs[chosen.dir][1];
+      if (!canMonsterEnter(state, monster, sx, sy, false)) return null;
+      return { x: sx, y: sy };
+    }
+
+    var step = bfsFindLineUpStep(true) || bfsFindLineUpStep(false);
+    if (step) {
+      monster.x = step.x;
+      monster.y = step.y;
+      return true;
+    }
+    return stepMonsterToward(state, monster, targetX, targetY, false);
+  }
+
+  function fireSlingerStone(state, monster, aim, events) {
+    var map = state.map;
+    var player = state.player;
+    var tiles = aim.tiles || [];
+    var flightTiles = [];
+    var hitType = null; // 'player' | 'monster'
+    var hitMonster = null;
+    var passedMist = {};
+
+    pushEvent(events, 'monster_attack', {
+      monsterId: monster.id,
+      kind: monster.kind,
+      x: monster.x,
+      y: monster.y,
+      size: 1,
+      targetX: tiles.length > 0 ? tiles[tiles.length - 1].x : monster.x + aim.dx,
+      targetY: tiles.length > 0 ? tiles[tiles.length - 1].y : monster.y + aim.dy,
+      dx: aim.dx,
+      dy: aim.dy
+    });
+
+    for (var i = 0; i < tiles.length; i++) {
+      var tx = tiles[i].x;
+      var ty = tiles[i].y;
+      if (!MapGen.inBounds(tx, ty, map.width, map.height)) break;
+      if (map.tiles[MapGen.idx(tx, ty, map.width)] === MapGen.TILE.WALL) break;
+
+      flightTiles.push({ x: tx, y: ty });
+
+      if (player.x === tx && player.y === ty) {
+        hitType = 'player';
+        break;
+      }
+
+      var occ = monsterAt(state, tx, ty);
+      if (occ && occ.id !== monster.id) {
+        if (occ.intangibleTurns > 0) {
+          if (!passedMist[occ.id]) {
+            passedMist[occ.id] = true;
+            var mistParams = monsterParams(monster);
+            mistParams.targetKind = occ.kind;
+            mistParams.targetBossIndex = occ.bossIndex;
+            mistParams.targetFallback = occ.name;
+            addLog(state, 'log.slinger_mist', mistParams, 'info');
+            pushEvent(events, 'float_text', {
+              x: occ.x,
+              y: occ.y,
+              size: MapGen.getMonsterSize(occ),
+              textKey: 'canvas.mist_bang',
+              tone: 'mist'
+            });
+          }
+          continue;
+        }
+        hitType = 'monster';
+        hitMonster = occ;
+        break;
+      }
+    }
+
+    var endPt =
+      flightTiles.length > 0 ? flightTiles[flightTiles.length - 1] : { x: monster.x, y: monster.y };
+    pushEvent(events, 'projectile', {
+      projKind: 'stone',
+      monsterId: monster.id,
+      fromX: monster.x,
+      fromY: monster.y,
+      toX: endPt.x,
+      toY: endPt.y,
+      dx: aim.dx,
+      dy: aim.dy,
+      tiles: flightTiles,
+      hit: !!hitType
+    });
+
+    if (hitType === 'player') {
+      var deathParams = monsterParams(monster);
+      deathParams.floor = state.floor;
+      // Armour applies; dodge chance does not
+      var dmg = damagePlayer(
+        state,
+        monster.atk,
+        { key: 'death.slinger_shot', params: deathParams },
+        events,
+        {
+          kind: 'ranged',
+          attackerId: monster.id,
+          fromX: monster.x,
+          fromY: monster.y,
+          flightTiles: flightTiles.length
+        }
+      );
+      var hitLog = monsterParams(monster);
+      hitLog.amount = dmg;
+      addLog(state, 'log.slinger_hit_player', hitLog, 'danger');
+    } else if (hitType === 'monster' && hitMonster) {
+      var mDmg = monster.atk;
+      hitMonster.hp = Math.max(0, hitMonster.hp - mDmg);
+      hitMonster.awake = true;
+      var ffParams = monsterParams(monster);
+      ffParams.targetKind = hitMonster.kind;
+      ffParams.targetBossIndex = hitMonster.bossIndex;
+      ffParams.targetFallback = hitMonster.name;
+      ffParams.amount = mDmg;
+      addLog(state, 'log.slinger_hit_monster', ffParams, 'combat');
+
+      pushEvent(events, 'monster_hit', {
+        monsterId: hitMonster.id,
+        kind: hitMonster.kind,
+        x: hitMonster.x,
+        y: hitMonster.y,
+        size: MapGen.getMonsterSize(hitMonster),
+        amount: mDmg,
+        effective: true,
+        ranged: true,
+        projKind: 'stone',
+        flightTiles: flightTiles.length,
+        fromX: monster.x,
+        fromY: monster.y
+      });
+
+      if (hitMonster.hp <= 0) {
+        // Monster-on-monster kills give no XP, but count as deaths for cleanup and drawing
+        handleMonsterDeath(state, hitMonster, events, {
+          grantXp: false,
+          countKill: false,
+          fromX: monster.x,
+          fromY: monster.y
+        });
+      } else {
+        cancelSlingerAimOnDamage(state, hitMonster, events);
+        checkBossPhase2(state, hitMonster, events);
+        if (hitMonster.kind === 'wraith') {
+          hitMonster.intangibleTurns = Content.MONSTERS.wraith.intangibleTurns;
+          addLog(state, 'log.wraith_turns_mist', monsterParams(hitMonster), 'warn');
+          pushEvent(events, 'float_text', {
+            x: hitMonster.x,
+            y: hitMonster.y,
+            textKey: 'canvas.mist',
+            tone: 'mist'
+          });
+        } else if (hitMonster.kind === 'wolf') {
+          var fleeHp = Math.ceil(hitMonster.maxHp * Content.MONSTERS.wolf.fleeThreshold);
+          if (hitMonster.hp <= fleeHp && !hitMonster.fleeing) {
+            hitMonster.fleeing = true;
+            addLog(state, 'log.wolf_flees', monsterParams(hitMonster), 'info');
+            pushEvent(events, 'float_text', {
+              x: hitMonster.x,
+              y: hitMonster.y,
+              textKey: 'canvas.flee',
+              tone: 'warn'
+            });
+          }
+        }
+      }
+    } else {
+      addLog(state, 'log.slinger_miss', monsterParams(monster), 'info');
+    }
+  }
+
+  function slingerAct(state, monster, events) {
+    var player = state.player;
+    var spec = Content.MONSTERS.slinger;
+
+    // If currently aiming: fire along the fixed aimed line, then enter cooldown of 3 of its turns
+    if (monster.aim) {
+      var lockedAim = monster.aim;
+      clearSlingerAim(state, monster);
+      fireSlingerStone(state, monster, lockedAim, events);
+      monster.aimCooldown = spec.aimCooldown;
+      return;
+    }
+
+    // Check if aligned 2..6 tiles away with no wall between and no cooldown -> AIM
+    if ((monster.aimCooldown || 0) <= 0) {
+      var aligned = isAlignedClearLine(
+        state.map,
+        monster.x,
+        monster.y,
+        player.x,
+        player.y,
+        2,
+        spec.aimRange
+      );
+      if (aligned) {
+        var lineTiles = traceLineTiles(
+          state.map,
+          monster.x,
+          monster.y,
+          aligned.dx,
+          aligned.dy,
+          spec.aimRange
+        );
+        setSlingerAim(state, monster, aligned.dx, aligned.dy, lineTiles);
+        addLog(state, 'log.slinger_aim', monsterParams(monster), 'warn');
+        pushEvent(events, 'slinger_aim', {
+          monsterId: monster.id,
+          x: monster.x,
+          y: monster.y,
+          dx: aligned.dx,
+          dy: aligned.dy,
+          tiles: lineTiles
+        });
+        return;
+      }
+    } else {
+      monster.aimCooldown -= 1;
+    }
+
+    // Not aiming: closer than 3 tiles -> step away if possible; if cornered and adjacent -> weak hit for 3
+    var dist = Math.abs(monster.x - player.x) + Math.abs(monster.y - player.y);
+    if (dist < 3) {
+      var stepped = stepMonsterAway(state, monster, player.x, player.y);
+      if (!stepped && dist === 1) {
+        monsterMeleePlayer(state, monster, events, spec.weakAtk);
+      }
+      return;
+    }
+
+    // Otherwise move toward a tile where it lines up with the player
+    stepSlingerToLineUp(state, monster, player.x, player.y);
+  }
+
   function singleMonsterAction(state, monster, events) {
     if (state.status !== 'playing' || monster.hp <= 0) return;
 
@@ -1420,6 +2129,11 @@
       } else {
         return;
       }
+    }
+
+    if (monster.kind === 'slinger') {
+      slingerAct(state, monster, events);
+      return;
     }
 
     // Wolf fleeing behaviour when badly hurt
@@ -1573,6 +2287,9 @@
     } else if (action.type === 'fire') {
       acted = castFire(state, events);
       if (!acted) return { acted: false, events: events };
+    } else if (action.type === 'crossbow') {
+      acted = useCrossbow(state, events);
+      if (!acted) return { acted: false, events: events };
     } else if (action.type === 'stairs') {
       if (map.tiles[MapGen.idx(player.x, player.y, map.width)] !== MapGen.TILE.STAIRS) {
         addLog(state, 'log.no_stairs', {}, 'info');
@@ -1583,6 +2300,7 @@
       }
       state.floor += 1;
       state.pendingRoots = [];
+      state.pendingAims = [];
       player.rootedTurns = 0;
       state.map = buildFloorForState(state, state.floor);
       player.x = state.map.startPos.x;
@@ -1617,6 +2335,7 @@
 
   NS.Engine = {
     MAX_FLOOR: MAX_FLOOR,
+    MAX_BOLTS: MAX_BOLTS,
     createGame: createGame,
     stepTurn: stepTurn,
     choosePerk: choosePerk,

@@ -55,6 +55,7 @@
       flashes: [],
       cones: [],
       snaps: [],
+      projectiles: [],
       particles: [],
       corpses: [],
       pickups: [],
@@ -65,6 +66,7 @@
     var monsterVisuals = {};
     var playerAnim = {
       attack: null,
+      shoot: null,
       hurt: null,
       cast: null
     };
@@ -185,6 +187,7 @@
       }
       monsterVisuals = {};
       playerAnim.attack = null;
+      playerAnim.shoot = null;
       playerAnim.hurt = null;
       playerAnim.cast = null;
     }
@@ -292,6 +295,7 @@
         if (ev.type === 'descend') {
           effects.cones = [];
           effects.snaps = [];
+          effects.projectiles = [];
           effects.corpses = [];
           effects.pickups = [];
           effects.particles = [];
@@ -299,6 +303,7 @@
           if (state) snapCamera(state);
         } else if (ev.type === 'blade_swap') {
           playerAnim.attack = null;
+          playerAnim.shoot = null;
           if (state && !reduced) {
             var swapX = state.player.x * TILE_SIZE + TILE_SIZE * 0.5;
             var swapY = state.player.y * TILE_SIZE + TILE_SIZE * 0.45;
@@ -322,6 +327,7 @@
           if (ev.dx !== 0) {
             cam.lastHoriz = ev.dx > 0 ? 1 : -1;
           }
+          playerAnim.shoot = null;
           playerAnim.attack = {
             start: now,
             duration: S ? S.ATTACK_MS : 180,
@@ -330,6 +336,36 @@
             blade: ev.blade || (state ? state.player.blade : 'steel'),
             oiled: !!ev.oiled
           };
+        } else if (ev.type === 'player_shoot') {
+          if (ev.dx !== 0) {
+            cam.lastHoriz = ev.dx > 0 ? 1 : -1;
+          }
+          playerAnim.attack = null;
+          playerAnim.shoot = {
+            start: now,
+            duration: S && S.SHOOT_MS ? S.SHOOT_MS : 220,
+            dx: ev.dx || cam.lastHoriz,
+            dy: ev.dy || 0
+          };
+        } else if (ev.type === 'projectile') {
+          var projTiles = ev.tiles || [];
+          var projDur = reduced
+            ? 140
+            : Math.min(160, Math.max(25, Math.max(1, projTiles.length) * 25));
+          effects.projectiles.push({
+            projKind: ev.projKind || 'bolt',
+            fromX: ev.fromX,
+            fromY: ev.fromY,
+            toX: ev.toX,
+            toY: ev.toY,
+            dx: ev.dx || 1,
+            dy: ev.dy || 0,
+            tiles: projTiles,
+            hit: !!ev.hit,
+            reduced: reduced,
+            start: now,
+            duration: projDur
+          });
         } else if (ev.type === 'monster_attack') {
           var maFacing = Math.abs(ev.dx || 0) > 0.01 ? (ev.dx > 0 ? 1 : -1) : 1;
           var mvAtk = ensureMonsterVisual(ev.monsterId, ev.x, ev.y, maFacing);
@@ -343,14 +379,24 @@
             };
           }
         } else if (ev.type === 'monster_hit') {
-          var hitColor = ev.fire ? '#ff8b3d' : ev.effective ? '#f4e0b5' : '#96a0ab';
+          var hitColor = ev.fire
+            ? '#ff8b3d'
+            : ev.projKind === 'bolt'
+              ? '#ffe6ad'
+              : ev.projKind === 'stone'
+                ? '#e6c082'
+                : ev.effective
+                  ? '#f4e0b5'
+                  : '#96a0ab';
+          var mHitDelay =
+            !reduced && ev.flightTiles > 0 ? Math.min(160, ev.flightTiles * 25) : 0;
           var mcx = ev.x + (sz - 1) * 0.5;
           var knockDx = typeof ev.fromX === 'number' ? mcx - ev.fromX : 0;
           if (ev.monsterId) {
             var mvHit = ensureMonsterVisual(ev.monsterId, ev.x, ev.y, knockDx < 0 ? 1 : -1);
             if (mvHit) {
               mvHit.hurt = {
-                start: now,
+                start: now + mHitDelay,
                 duration: 240,
                 color: hitColor,
                 dx: knockDx
@@ -363,7 +409,7 @@
             y: ev.y,
             size: sz,
             color: hitColor,
-            start: now,
+            start: now + mHitDelay,
             duration: 240
           });
           effects.floats.push({
@@ -373,7 +419,7 @@
             amount: ev.amount,
             effective: ev.effective,
             color: ev.fire ? '#ff9f4d' : ev.effective ? '#fff0c4' : '#b2bcc7',
-            start: now,
+            start: now + mHitDelay,
             duration: 720
           });
         } else if (ev.type === 'monster_die') {
@@ -447,9 +493,11 @@
           }
         } else if (ev.type === 'player_hit') {
           var pColor = ev.kind === 'toxic' ? '#8fd14f' : '#e04840';
+          var pDelay =
+            !reduced && ev.flightTiles > 0 ? Math.min(160, ev.flightTiles * 25) : 0;
           var pKnock = typeof ev.fromX === 'number' ? ev.x - ev.fromX : 0;
           playerAnim.hurt = {
-            start: now,
+            start: now + pDelay,
             duration: 280,
             color: pColor,
             dx: pKnock
@@ -460,7 +508,7 @@
             y: ev.y,
             size: 1,
             color: pColor,
-            start: now,
+            start: now + pDelay,
             duration: 280
           });
           effects.floats.push({
@@ -470,7 +518,7 @@
             amount: ev.amount,
             hitKind: ev.kind,
             color: ev.kind === 'toxic' ? '#a6e665' : '#ff6b63',
-            start: now,
+            start: now + pDelay,
             duration: 760
           });
         } else if (ev.type === 'heal') {
@@ -507,6 +555,7 @@
             kind: 'pickup',
             textKey: ev.textKey,
             slotKey: ev.slotKey || null,
+            amount: ev.amount || 1,
             color: '#f2cc6d',
             start: now,
             duration: 740
@@ -698,7 +747,7 @@
         if (flt.slotKey) {
           return t(lang, 'canvas.pickup_gear', { slot: t(lang, 'slot.' + flt.slotKey) });
         }
-        return t(lang, flt.textKey || 'canvas.pickup_potion');
+        return t(lang, flt.textKey || 'canvas.pickup_potion', { amount: flt.amount || 1 });
       }
       if (flt.textKey) {
         return t(lang, flt.textKey);
@@ -711,6 +760,7 @@
       effects.flashes = [];
       effects.cones = [];
       effects.snaps = [];
+      effects.projectiles = [];
       effects.particles = [];
       effects.corpses = [];
       effects.pickups = [];
@@ -718,6 +768,7 @@
       effects.shake = null;
       monsterVisuals = {};
       playerAnim.attack = null;
+      playerAnim.shoot = null;
       playerAnim.hurt = null;
       playerAnim.cast = null;
       trackedFloor = -1;
@@ -940,6 +991,47 @@
         ctx.strokeRect(px + 21, py + 12, 6, 7);
         ctx.fillStyle = '#f6cc68';
         ctx.fillRect(px + 18, py + 24, 12, 4);
+      } else if (item.type === 'bolts') {
+        // Bundle of crossbow bolts: angled wooden shafts, steel tips, pale fletching, leather strap
+        var offsets = [-4, 0, 4];
+        for (var bi = 0; bi < offsets.length; bi++) {
+          var ox = offsets[bi];
+          ctx.strokeStyle = '#8b5e34';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(px + 15 + ox, py + 35);
+          ctx.lineTo(px + 30 + ox, py + 14);
+          ctx.stroke();
+
+          // Steel arrowhead
+          ctx.fillStyle = '#d4dee8';
+          ctx.strokeStyle = '#252b32';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(px + 32 + ox, py + 11);
+          ctx.lineTo(px + 27 + ox, py + 15);
+          ctx.lineTo(px + 31 + ox, py + 17);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Pale fletching
+          ctx.strokeStyle = '#efe2c8';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(px + 17 + ox, py + 32);
+          ctx.lineTo(px + 13 + ox, py + 33);
+          ctx.moveTo(px + 15 + ox, py + 35);
+          ctx.lineTo(px + 17 + ox, py + 37);
+          ctx.stroke();
+        }
+        // Leather tie strap across bundle
+        ctx.strokeStyle = '#d9a441';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(px + 18, py + 24);
+        ctx.lineTo(px + 29, py + 28);
+        ctx.stroke();
       } else if (item.type === 'gear') {
         var gid = item.gearId;
         if (gid === 'boarhide_vest') {
@@ -1309,6 +1401,77 @@
       ctx.restore();
     }
 
+    function drawSlingerFallback(m, px, py, now) {
+      var aiming = !!m.aim;
+      ctx.save();
+      ctx.fillStyle = 'rgba(18, 14, 10, 0.52)';
+      ctx.beginPath();
+      ctx.ellipse(px + 24, py + 42, 14, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Legs
+      ctx.fillStyle = '#3f3526';
+      ctx.strokeStyle = '#d9c6a3';
+      ctx.lineWidth = 1.3;
+      ctx.fillRect(px + 16, py + 32, 6, 10);
+      ctx.strokeRect(px + 16, py + 32, 6, 10);
+      ctx.fillRect(px + 26, py + 32, 6, 10);
+      ctx.strokeRect(px + 26, py + 32, 6, 10);
+
+      // Hunched ochre/moss bog-cloak
+      ctx.fillStyle = aiming ? '#7d5b2b' : '#635334';
+      ctx.strokeStyle = aiming ? '#ffe08a' : '#e6d4b5';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(px + 12, py + 34);
+      ctx.lineTo(px + 13, py + 17);
+      ctx.quadraticCurveTo(px + 24, py + 9, px + 34, py + 16);
+      ctx.lineTo(px + 36, py + 34);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Hood & glowing amber eyes
+      ctx.fillStyle = '#473c26';
+      ctx.beginPath();
+      ctx.arc(px + 24, py + 15, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#14110b';
+      ctx.beginPath();
+      ctx.ellipse(px + 26, py + 15, 4.5, 3.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = aiming ? '#ffdf6b' : '#e8a845';
+      ctx.fillRect(px + 24, py + 14, 2.2, 2.2);
+      ctx.fillRect(px + 28, py + 14, 2.2, 2.2);
+
+      // Sling arm & leather sling (raised and taut/whirling when aiming)
+      ctx.strokeStyle = '#d9b578';
+      ctx.lineWidth = 2;
+      if (aiming) {
+        var spin = prefersReducedMotion() ? 0 : Math.sin(now * 0.025) * 4;
+        ctx.beginPath();
+        ctx.moveTo(px + 32, py + 21);
+        ctx.lineTo(px + 40, py + 12 + spin * 0.4);
+        ctx.lineTo(px + 42, py + 20 + spin);
+        ctx.stroke();
+        ctx.fillStyle = '#e8d8ba';
+        ctx.beginPath();
+        ctx.arc(px + 42, py + 20 + spin, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(px + 32, py + 24);
+        ctx.quadraticCurveTo(px + 39, py + 30, px + 36, py + 36);
+        ctx.stroke();
+        ctx.fillStyle = '#b5a892';
+        ctx.beginPath();
+        ctx.arc(px + 36, py + 36, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     function drawBossFallback(m, px, py, now) {
       ctx.save();
       var isP2 = m.phase === 2;
@@ -1599,7 +1762,47 @@
       ctx.restore();
     }
 
-    function drawPlayerFallback(p, px, py, now, swordAngleOffset, trailAlpha, reduced) {
+    function drawFallbackCrossbowAtHand(hx, hy, dirSign, angle) {
+      ctx.save();
+      ctx.translate(hx, hy);
+      if (angle) ctx.rotate(angle);
+      if (dirSign < 0) ctx.scale(-1, 1);
+
+      // Wooden stock (grip at 0,0; points right +x)
+      ctx.fillStyle = '#6b4222';
+      ctx.strokeStyle = '#1e140c';
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(-10, -2.5, 24, 5);
+      ctx.strokeRect(-10, -2.5, 24, 5);
+
+      // Iron bow prod at front
+      ctx.strokeStyle = '#bcc7d1';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(10, -10);
+      ctx.quadraticCurveTo(15, 0, 10, 10);
+      ctx.stroke();
+
+      // Bowstring
+      ctx.strokeStyle = '#efe0be';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(10, -9);
+      ctx.lineTo(3, 0);
+      ctx.lineTo(10, 9);
+      ctx.stroke();
+
+      // Steel bolt tip
+      ctx.strokeStyle = '#e5eef5';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(3, 0);
+      ctx.lineTo(17, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawPlayerFallback(p, px, py, now, swordAngleOffset, trailAlpha, reduced, shootInfo) {
       var hasVest = hasGearItem(p, 'boarhide_vest');
       var hasCharm = hasGearItem(p, 'salt_charm');
       var hasRing = hasGearItem(p, 'flint_ring');
@@ -1750,10 +1953,17 @@
         drawFlintRingSpark(9, 26, now, reduced);
       }
 
-      if (trailAlpha > 0.02) {
-        drawSwordTrail(36, 27, 1, p.blade, isOiled, trailAlpha, 22);
+      if (shootInfo && shootInfo.showCrossbow) {
+        var fbCrossAngle = 0;
+        if (shootInfo.dy < 0) fbCrossAngle = -Math.PI * 0.5;
+        else if (shootInfo.dy > 0) fbCrossAngle = Math.PI * 0.5;
+        drawFallbackCrossbowAtHand(36, 27, 1, fbCrossAngle);
+      } else {
+        if (trailAlpha > 0.02) {
+          drawSwordTrail(36, 27, 1, p.blade, isOiled, trailAlpha, 22);
+        }
+        drawFallbackSwordAtHand(36, 27, 1, SWORD_REST_RAD + swordAngleOffset, isSilver, isOiled, now, reduced);
       }
-      drawFallbackSwordAtHand(36, 27, 1, SWORD_REST_RAD + swordAngleOffset, isSilver, isOiled, now, reduced);
 
       ctx.restore();
     }
@@ -1782,6 +1992,7 @@
       var flashAlpha = 0;
       var flashColor = null;
       var hopY = 0;
+      var showCrossbow = false;
 
       if (opts.moveTransform && !opts.moveTransform.done) {
         hopY = opts.moveTransform.hopY || 0;
@@ -1805,6 +2016,22 @@
           swordAngleOffset = atkTr.swordAngleOffset || 0;
           trailAlpha = atkTr.trailAlpha || 0;
           if (atkTr.pose === 'atk') pose = 'atk';
+        }
+      }
+
+      if (opts.shoot && S && S.computeShootTransform) {
+        var shTr = S.computeShootTransform(now - opts.shoot.start, opts.shoot, {
+          durationMs: opts.shoot.duration,
+          reducedMotion: reduced,
+          facingSign: opts.facingSign
+        });
+        if (!shTr.done) {
+          dx += shTr.dx;
+          dy += shTr.dy;
+          sx *= shTr.scaleX;
+          sy *= shTr.scaleY;
+          rot += shTr.rotation;
+          showCrossbow = !!shTr.showCrossbow;
         }
       }
 
@@ -1863,7 +2090,8 @@
         swordAngleOffset: swordAngleOffset,
         trailAlpha: trailAlpha,
         flashAlpha: flashAlpha,
-        flashColor: flashColor
+        flashColor: flashColor,
+        showCrossbow: showCrossbow
       };
     }
 
@@ -1874,6 +2102,9 @@
 
       if (playerAnim.attack && now - playerAnim.attack.start >= playerAnim.attack.duration) {
         playerAnim.attack = null;
+      }
+      if (playerAnim.shoot && now - playerAnim.shoot.start >= playerAnim.shoot.duration) {
+        playerAnim.shoot = null;
       }
       if (playerAnim.hurt && now - playerAnim.hurt.start >= playerAnim.hurt.duration) {
         playerAnim.hurt = null;
@@ -1895,6 +2126,7 @@
         facingSign: cam.lastHoriz,
         moveTransform: moveTr,
         attack: playerAnim.attack,
+        shoot: playerAnim.shoot,
         hurt: playerAnim.hurt,
         cast: playerAnim.cast
       });
@@ -1967,8 +2199,37 @@
             }
           }
 
-          // 3. Active sword at hands.front
-          if (swordName) {
+          // 3. Active weapon at hands.front (crossbow briefly during shot, otherwise sword)
+          if (tr.showCrossbow) {
+            var shootDy = playerAnim.shoot ? playerAnim.shoot.dy : 0;
+            var crossAngle = 0;
+            if (shootDy < 0) crossAngle = flipped ? Math.PI * 0.5 : -Math.PI * 0.5;
+            else if (shootDy > 0) crossAngle = flipped ? -Math.PI * 0.5 : Math.PI * 0.5;
+            var crossName = S.selectCrossbowSprite ? S.selectCrossbowSprite() : null;
+            var drewCrossSprite = false;
+            if (crossName) {
+              var cMetrics = S.getSpriteMetrics(crossName);
+              var cCanvas = cMetrics
+                ? S.getScaledSprite(crossName, cMetrics.drawW, cMetrics.drawH, backingScale, flipped)
+                : null;
+              if (cMetrics && cCanvas) {
+                drewCrossSprite = true;
+                var cgDef = data && data.crossbow;
+                var cgxPx = cgDef && typeof cgDef.gripX === 'number' ? cgDef.gripX : cMetrics.entry.w * 0.42;
+                var cgyPx = cgDef && typeof cgDef.gripY === 'number' ? cgDef.gripY : cMetrics.entry.h * 0.5;
+                var cgx = (flipped ? cMetrics.entry.w - cgxPx : cgxPx) * cMetrics.scale;
+                var cgy = cgyPx * cMetrics.scale;
+                ctx.save();
+                ctx.translate(fx, fy);
+                if (crossAngle) ctx.rotate(crossAngle);
+                ctx.drawImage(cCanvas, -cgx, -cgy, cMetrics.drawW, cMetrics.drawH);
+                ctx.restore();
+              }
+            }
+            if (!drewCrossSprite) {
+              drawFallbackCrossbowAtHand(fx, fy, dirSign, crossAngle);
+            }
+          } else if (swordName) {
             var sMetrics = S.getSpriteMetrics(swordName);
             var sCanvas = sMetrics
               ? S.getScaledSprite(swordName, sMetrics.drawW, sMetrics.drawH, backingScale, flipped)
@@ -2095,7 +2356,16 @@
         if (tr.rotation) ctx.rotate(tr.rotation);
         if (tr.scaleX !== 1 || tr.scaleY !== 1) ctx.scale(tr.scaleX, tr.scaleY);
         ctx.translate(-TILE_SIZE * 0.5, -(TILE_SIZE - FOOT_OFFSET_Y));
-        drawPlayerFallback(p, 0, 0, now, tr.swordAngleOffset, tr.trailAlpha, reduced);
+        drawPlayerFallback(
+          p,
+          0,
+          0,
+          now,
+          tr.swordAngleOffset,
+          tr.trailAlpha,
+          reduced,
+          tr.showCrossbow ? { showCrossbow: true, dy: playerAnim.shoot ? playerAnim.shoot.dy : 0 } : null
+        );
         ctx.restore();
         headTopY = py + tr.dy;
       }
@@ -2151,9 +2421,10 @@
       });
 
       var isMist = m.kind === 'wraith' && m.intangibleTurns > 0;
+      var isAiming = !corpse && m.kind === 'slinger' && !!m.aim;
       var selected = S
         ? S.selectMonsterSprite(m.kind, {
-            attacking: !corpse && tr.pose === 'atk',
+            attacking: !corpse && (tr.pose === 'atk' || isAiming),
             enraged: enraged
           })
         : { name: null, fallbackGlow: false };
@@ -2253,6 +2524,8 @@
           drawWolfFallback(m, 0, 0);
         } else if (m.kind === 'wraith') {
           drawWraithFallback(m, 0, 0);
+        } else if (m.kind === 'slinger') {
+          drawSlingerFallback(m, 0, 0, now);
         }
         ctx.restore();
         headTopY = py + tr.dy;
@@ -2295,7 +2568,9 @@
         var existing = monsterVisuals[m.id];
 
         var facing = existing ? existing.facing : 1;
-        if (state.player.x > mcx + 0.01) {
+        if (m.kind === 'slinger' && m.aim && m.aim.dx !== 0) {
+          facing = m.aim.dx > 0 ? 1 : -1;
+        } else if (state.player.x > mcx + 0.01) {
           facing = 1;
         } else if (state.player.x < mcx - 0.01) {
           facing = -1;
@@ -2404,6 +2679,229 @@
           delete monsterVisuals[keys[k]];
         }
       }
+    }
+
+    function drawSlingerAimLines(state, camX, camY, now) {
+      var aims = state.pendingAims;
+      if (!aims || aims.length === 0) return;
+      var map = state.map;
+      var w = map.width;
+      var reduced = prefersReducedMotion();
+      var pulse = reduced ? 0.72 : 0.45 + 0.45 * Math.sin(now * 0.0085);
+
+      ctx.save();
+      for (var ai = 0; ai < aims.length; ai++) {
+        var aim = aims[ai];
+        var tiles = aim.tiles || [];
+        if (tiles.length === 0) continue;
+
+        // Gather visible tiles along the aimed line (even if slinger itself is out of sight)
+        var visTiles = [];
+        for (var ti = 0; ti < tiles.length; ti++) {
+          var tPos = tiles[ti];
+          if (!NS.MapGen.inBounds(tPos.x, tPos.y, w, map.height)) continue;
+          if (state.visible[tPos.y * w + tPos.x] !== 1) continue;
+          visTiles.push({ x: tPos.x, y: tPos.y, idx: ti });
+        }
+        if (visTiles.length === 0) continue;
+
+        // 1. Softly pulsing amber tiles (distinct from root warning X-box)
+        for (var vi = 0; vi < visTiles.length; vi++) {
+          var vt = visTiles[vi];
+          var tx = vt.x * TILE_SIZE - camX;
+          var ty = vt.y * TILE_SIZE - camY;
+          ctx.fillStyle = 'rgba(245, 184, 52, ' + (0.12 + 0.12 * pulse).toFixed(2) + ')';
+          ctx.fillRect(tx + 3, ty + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+          ctx.strokeStyle = 'rgba(255, 206, 84, ' + (0.22 + 0.16 * pulse).toFixed(2) + ')';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx + 4.5, ty + 4.5, TILE_SIZE - 9, TILE_SIZE - 9);
+        }
+
+        // 2. Dashed amber line connecting consecutive visible segments
+        var slingerVis =
+          NS.MapGen.inBounds(aim.fromX, aim.fromY, w, map.height) &&
+          state.visible[aim.fromY * w + aim.fromX] === 1;
+        var ang = Math.atan2(aim.dy, aim.dx);
+        var half = TILE_SIZE * 0.5;
+
+        var segStart = 0;
+        while (segStart < visTiles.length) {
+          var segEnd = segStart;
+          while (
+            segEnd + 1 < visTiles.length &&
+            visTiles[segEnd + 1].idx === visTiles[segEnd].idx + 1
+          ) {
+            segEnd++;
+          }
+          var firstT = visTiles[segStart];
+          var lastT = visTiles[segEnd];
+
+          var x1 = firstT.x * TILE_SIZE - camX + half;
+          var y1 = firstT.y * TILE_SIZE - camY + half;
+          if (firstT.idx === 0 && slingerVis) {
+            x1 = aim.fromX * TILE_SIZE - camX + half + aim.dx * 10;
+            y1 = aim.fromY * TILE_SIZE - camY + half + aim.dy * 10;
+          } else {
+            x1 -= aim.dx * (half - 4);
+            y1 -= aim.dy * (half - 4);
+          }
+
+          var x2 = lastT.x * TILE_SIZE - camX + half + aim.dx * 12;
+          var y2 = lastT.y * TILE_SIZE - camY + half + aim.dy * 12;
+
+          // Dark backing stroke for contrast on bright/painted flagstones
+          ctx.strokeStyle = 'rgba(14, 10, 6, 0.72)';
+          ctx.lineWidth = 5;
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+
+          // Dashed amber line
+          ctx.strokeStyle = 'rgba(255, 198, 72, ' + (0.78 + 0.2 * pulse).toFixed(2) + ')';
+          ctx.lineWidth = 2.4;
+          ctx.setLineDash([7, 5]);
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Small directional arrowhead at the tip of the visible segment
+          ctx.save();
+          ctx.translate(x2, y2);
+          ctx.rotate(ang);
+          ctx.fillStyle = '#ffd970';
+          ctx.strokeStyle = '#140e07';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(6, 0);
+          ctx.lineTo(-5, -5.5);
+          ctx.lineTo(-2.5, 0);
+          ctx.lineTo(-5, 5.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+
+          segStart = segEnd + 1;
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawProjectiles(camX, camY, now) {
+      if (!effects.projectiles || effects.projectiles.length === 0) return;
+      var active = [];
+      var reduced = prefersReducedMotion();
+
+      for (var i = 0; i < effects.projectiles.length; i++) {
+        var pr = effects.projectiles[i];
+        var age = (now - pr.start) / pr.duration;
+        if (age >= 1 || age < 0) continue;
+        active.push(pr);
+
+        var sx = pr.fromX * TILE_SIZE - camX + TILE_SIZE * 0.5;
+        var sy = pr.fromY * TILE_SIZE - camY + TILE_SIZE * 0.48;
+        var ex = pr.toX * TILE_SIZE - camX + TILE_SIZE * 0.5;
+        var ey = pr.toY * TILE_SIZE - camY + TILE_SIZE * 0.48;
+        if (pr.tiles.length === 0) {
+          ex = sx + pr.dx * 18;
+          ey = sy + pr.dy * 18;
+        }
+        var isBolt = pr.projKind === 'bolt';
+
+        ctx.save();
+        if (reduced || pr.reduced) {
+          // Reduced motion: no flight, just a clean fading line along the trajectory
+          var lineAlpha = Math.max(0, 1 - age);
+          ctx.strokeStyle = isBolt
+            ? 'rgba(245, 224, 166, ' + (lineAlpha * 0.85).toFixed(2) + ')'
+            : 'rgba(238, 182, 92, ' + (lineAlpha * 0.85).toFixed(2) + ')';
+          ctx.lineWidth = isBolt ? 2.2 : 2.6;
+          ctx.setLineDash(isBolt ? [] : [5, 3]);
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+          continue;
+        }
+
+        var cx = sx + (ex - sx) * age;
+        var cy = sy + (ey - sy) * age;
+        var totalDx = ex - sx;
+        var totalDy = ey - sy;
+        var totalLen = Math.sqrt(totalDx * totalDx + totalDy * totalDy) || 1;
+        var trailLen = Math.min(totalLen * age, TILE_SIZE * 2.1);
+        var tailX = cx - (totalDx / totalLen) * trailLen;
+        var tailY = cy - (totalDy / totalLen) * trailLen;
+
+        // Thin motion trail
+        ctx.strokeStyle = isBolt ? 'rgba(255, 238, 190, 0.62)' : 'rgba(235, 194, 126, 0.56)';
+        ctx.lineWidth = isBolt ? 1.8 : 2.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(tailX, tailY);
+        ctx.lineTo(cx, cy);
+        ctx.stroke();
+
+        var ang = Math.atan2(pr.dy, pr.dx);
+        ctx.translate(cx, cy);
+        ctx.rotate(ang);
+        if (isBolt) {
+          // Crossbow bolt: dark shaft, pale fletching, bright steel head
+          ctx.strokeStyle = '#3a2414';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.moveTo(-10, 0);
+          ctx.lineTo(6, 0);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#d4b078';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(-9, 0);
+          ctx.lineTo(4, 0);
+          ctx.stroke();
+
+          ctx.fillStyle = '#eef5fb';
+          ctx.beginPath();
+          ctx.moveTo(9, 0);
+          ctx.lineTo(2, -3);
+          ctx.lineTo(3.5, 0);
+          ctx.lineTo(2, 3);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.strokeStyle = '#f5e8cc';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.moveTo(-7, 0);
+          ctx.lineTo(-11, -3);
+          ctx.moveTo(-7, 0);
+          ctx.lineTo(-11, 3);
+          ctx.stroke();
+        } else {
+          // Sling stone: heavy dark-grey/ochre rock with glint
+          ctx.fillStyle = '#5c544a';
+          ctx.strokeStyle = '#181410';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 5.2, 4.2, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#e6d7b8';
+          ctx.beginPath();
+          ctx.arc(1.2, -1.2, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      effects.projectiles = active;
     }
 
     function drawRootWarningUnder(px, py, turnsRemaining, now) {
@@ -2728,9 +3226,11 @@
           ? '#ffad3b'
           : m.kind === 'wraith'
             ? '#9ed5f5'
-            : m.kind === 'wolf'
-              ? '#dbb079'
-              : '#7ec2a1';
+            : m.kind === 'slinger'
+              ? '#f0ba54'
+              : m.kind === 'wolf'
+                ? '#dbb079'
+                : '#7ec2a1';
 
         ctx.save();
         ctx.translate(Math.round(ax), Math.round(ay));
@@ -2799,7 +3299,13 @@
         var it = map.items[ii];
         if (!map.explored[it.y * map.width + it.x]) continue;
         ctx.fillStyle =
-          it.type === 'potion' ? '#e05860' : it.type === 'oil' ? '#e5ab3c' : '#70c8de';
+          it.type === 'potion'
+            ? '#e05860'
+            : it.type === 'oil'
+              ? '#e5ab3c'
+              : it.type === 'bolts'
+                ? '#d8c27a'
+                : '#70c8de';
         ctx.fillRect(ox + it.x * MINIMAP_TILE + 1, oy + it.y * MINIMAP_TILE + 1, 2, 2);
       }
 
@@ -2998,7 +3504,7 @@
         }
       }
 
-      // 3. Pending boss root warning floor fills (under entities)
+      // 3. Pending boss root warning floor fills & slinger aim lines (under entities)
       for (var rt = 0; rt < state.pendingRoots.length; rt++) {
         var trap = state.pendingRoots[rt];
         var trapTiles = trap.tiles && trap.tiles.length > 0 ? trap.tiles : [{ x: trap.x, y: trap.y }];
@@ -3013,6 +3519,7 @@
           );
         }
       }
+      drawSlingerAimLines(state, camX, camY, now);
 
       // 4. Fire cone flame animations
       drawFireCones(camX, camY, now);
@@ -3119,8 +3626,9 @@
         }
       }
 
-      // 7. Root snap bursts (thorny roots bursting up over tile)
+      // 7. Root snap bursts & flying projectiles
       drawRootSnaps(camX, camY, now);
+      drawProjectiles(camX, camY, now);
 
       // 8. Flying picked-up items
       drawPickups(camX, camY, view.playerWorldX, view.playerWorldY, now);
@@ -3133,8 +3641,9 @@
       for (var fl = 0; fl < effects.flashes.length; fl++) {
         var flash = effects.flashes[fl];
         var fAge = (now - flash.start) / flash.duration;
-        if (fAge >= 1 || fAge < 0) continue;
+        if (fAge >= 1 || flash.start - now > 1000) continue;
         activeFlashes.push(flash);
+        if (fAge < 0) continue;
 
         var handledBySprite =
           (flash.isPlayer && playerUsedSprite) ||
@@ -3168,13 +3677,39 @@
         }
 
         // Small letter badge above the head so it doesn't cover the art
-        var badgeChar = mObj.isBoss ? 'B' : mObj.kind === 'drowned' ? 'D' : mObj.kind === 'wolf' ? 'W' : 'R';
-        var badgeBg = mObj.isBoss ? '#331c10' : mObj.kind === 'drowned' ? '#1a2822' : mObj.kind === 'wolf' ? '#261e16' : '#152530';
-        var badgeFg = mObj.isBoss ? '#ffe08a' : mObj.kind === 'drowned' ? '#cde6d8' : mObj.kind === 'wolf' ? '#f2dec0' : '#d4f0ff';
+        var badgeChar = mObj.isBoss
+          ? 'B'
+          : mObj.kind === 'drowned'
+            ? 'D'
+            : mObj.kind === 'wolf'
+              ? 'W'
+              : mObj.kind === 'slinger'
+                ? 'S'
+                : 'R';
+        var badgeBg = mObj.isBoss
+          ? '#331c10'
+          : mObj.kind === 'drowned'
+            ? '#1a2822'
+            : mObj.kind === 'wolf'
+              ? '#261e16'
+              : mObj.kind === 'slinger'
+                ? '#2d210f'
+                : '#152530';
+        var badgeFg = mObj.isBoss
+          ? '#ffe08a'
+          : mObj.kind === 'drowned'
+            ? '#cde6d8'
+            : mObj.kind === 'wolf'
+              ? '#f2dec0'
+              : mObj.kind === 'slinger'
+                ? '#ffd978'
+                : '#d4f0ff';
         var badgeTop = drawHeadBadge(inf.footX, inf.headTopY, badgeChar, badgeBg, badgeFg);
 
         // State tags above the badge
-        if (mObj.kind === 'drowned' && mObj.energy >= 50) {
+        if (mObj.kind === 'slinger' && mObj.aim) {
+          drawStateTag(inf.footX, badgeTop, inf.bottomY, '!', '#523008', '#ffe169');
+        } else if (mObj.kind === 'drowned' && mObj.energy >= 50) {
           drawStateTag(inf.footX, badgeTop, inf.bottomY, t(lang, 'canvas.ready'), '#2a1d14', '#f2bf66');
         } else if (mObj.kind === 'wolf' && mObj.fleeing) {
           drawStateTag(inf.footX, badgeTop, inf.bottomY, t(lang, 'canvas.flee'), '#3d2a12', '#ffd166');
@@ -3228,8 +3763,9 @@
       for (var ft = 0; ft < effects.floats.length; ft++) {
         var flt = effects.floats[ft];
         var tAge = (now - flt.start) / flt.duration;
-        if (tAge >= 1 || tAge < 0) continue;
+        if (tAge >= 1 || flt.start - now > 1000) continue;
         activeFloats.push(flt);
+        if (tAge < 0) continue;
         var label = resolveFloatText(flt, lang);
         ctx.save();
         ctx.globalAlpha = Math.min(1, (1 - tAge) * 1.45);

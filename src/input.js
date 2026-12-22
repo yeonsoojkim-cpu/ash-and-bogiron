@@ -132,6 +132,8 @@
         return { type: 'action', action: { type: 'oil' }, preventDefault: true };
       case 'KeyF':
         return { type: 'action', action: { type: 'fire' }, preventDefault: true };
+      case 'KeyX':
+        return { type: 'action', action: { type: 'crossbow' }, preventDefault: true };
       case 'KeyM':
         return { type: 'toggle_minimap', preventDefault: true };
       case 'KeyE':
@@ -172,6 +174,9 @@
     }
     if (key === 'f' || key === 'F') {
       return { type: 'action', action: { type: 'fire' }, preventDefault: true };
+    }
+    if (key === 'x' || key === 'X') {
+      return { type: 'action', action: { type: 'crossbow' }, preventDefault: true };
     }
     if (key === 'm' || key === 'M') {
       return { type: 'toggle_minimap', preventDefault: true };

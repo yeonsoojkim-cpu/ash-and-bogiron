@@ -9,9 +9,11 @@
     drowned: 130,
     wolf: 90,
     wraith: 120,
+    slinger: 115,
     boss: 145
   };
   var ATTACK_MS = 180;
+  var SHOOT_MS = 220;
   var HURT_MS = 200;
   var DEATH_MS = {
     normal: 350,
@@ -279,6 +281,11 @@
     return avail(name) ? name : null;
   }
 
+  function selectCrossbowSprite(isAvailableFn) {
+    var avail = typeof isAvailableFn === 'function' ? isAvailableFn : isReady;
+    return avail('crossbow') ? 'crossbow' : null;
+  }
+
   function selectItemSprite(item, isAvailableFn) {
     if (!item) return null;
     var avail = typeof isAvailableFn === 'function' ? isAvailableFn : isReady;
@@ -287,6 +294,8 @@
       name = 'item_potion';
     } else if (item.type === 'oil') {
       name = 'item_oil';
+    } else if (item.type === 'bolts') {
+      name = 'item_bolts';
     } else if (item.type === 'gear' && item.gearId) {
       name = 'item_' + item.gearId;
     }
@@ -733,10 +742,86 @@
     };
   }
 
+  function computeShootTransform(elapsedMs, dir, opts) {
+    opts = opts || {};
+    var durationMs = opts.durationMs > 0 ? opts.durationMs : SHOOT_MS;
+    var elapsed = typeof elapsedMs === 'number' && isFinite(elapsedMs) ? elapsedMs : 0;
+
+    if (elapsed <= 0) {
+      return {
+        dx: 0,
+        dy: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        alpha: 1,
+        pose: 'idle',
+        showCrossbow: false,
+        done: false
+      };
+    }
+    if (elapsed >= durationMs) {
+      return {
+        dx: 0,
+        dy: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        alpha: 1,
+        pose: 'idle',
+        showCrossbow: false,
+        done: true
+      };
+    }
+
+    if (opts.reducedMotion) {
+      return {
+        dx: 0,
+        dy: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        alpha: 1,
+        pose: 'shoot',
+        showCrossbow: true,
+        done: false
+      };
+    }
+
+    var u = elapsed / durationMs;
+    var recoil =
+      u < 0.25
+        ? Math.sin((u / 0.25) * (Math.PI * 0.5))
+        : Math.cos(((u - 0.25) / 0.75) * (Math.PI * 0.5));
+
+    var rawDx = dir && typeof dir.dx === 'number' ? dir.dx : 0;
+    var rawDy = dir && typeof dir.dy === 'number' ? dir.dy : 0;
+    if (rawDx === 0 && rawDy === 0) {
+      rawDx = opts.facingSign && opts.facingSign < 0 ? -1 : 1;
+    }
+    var len = Math.sqrt(rawDx * rawDx + rawDy * rawDy) || 1;
+    var nx = rawDx / len;
+    var ny = rawDy / len;
+    var leanSign = nx !== 0 ? (nx > 0 ? 1 : -1) : (opts.facingSign && opts.facingSign < 0 ? -1 : 1);
+
+    return {
+      dx: -nx * 5.2 * recoil,
+      dy: -ny * 4.2 * recoil,
+      scaleX: 1 - recoil * 0.03,
+      scaleY: 1 + recoil * 0.025,
+      rotation: -leanSign * recoil * 0.055,
+      alpha: 1,
+      pose: 'shoot',
+      showCrossbow: true,
+      done: false
+    };
+  }
+
   function computeAnimation(animKind, entityKind, elapsedMs, dir, opts) {
     if (animKind === 'idle') return computeIdleTransform(entityKind, elapsedMs, opts);
     if (animKind === 'move') return computeMoveTransform(entityKind, elapsedMs, opts);
     if (animKind === 'attack') return computeAttackTransform(entityKind, elapsedMs, dir, opts);
+    if (animKind === 'shoot') return computeShootTransform(elapsedMs, dir, opts);
     if (animKind === 'hurt') return computeHurtTransform(entityKind, elapsedMs, dir, opts);
     if (animKind === 'death') return computeDeathTransform(entityKind, elapsedMs, dir, opts);
     if (animKind === 'cast') return computeCastTransform(elapsedMs, opts);
@@ -878,6 +963,7 @@
     MAX_PARTICLES: MAX_PARTICLES,
     MOVE_MS: MOVE_MS,
     ATTACK_MS: ATTACK_MS,
+    SHOOT_MS: SHOOT_MS,
     HURT_MS: HURT_MS,
     DEATH_MS: DEATH_MS,
     CAST_MS: CAST_MS,
@@ -900,10 +986,12 @@
     selectHunterSprite: selectHunterSprite,
     selectHunterOverlays: selectHunterOverlays,
     selectSwordSprite: selectSwordSprite,
+    selectCrossbowSprite: selectCrossbowSprite,
     selectItemSprite: selectItemSprite,
     computeIdleTransform: computeIdleTransform,
     computeMoveTransform: computeMoveTransform,
     computeAttackTransform: computeAttackTransform,
+    computeShootTransform: computeShootTransform,
     computeHurtTransform: computeHurtTransform,
     computeDeathTransform: computeDeathTransform,
     computeCastTransform: computeCastTransform,

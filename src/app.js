@@ -54,6 +54,8 @@
       steelOil: document.getElementById('steel-oil'),
       silverOil: document.getElementById('silver-oil'),
 
+      btnCrossbow: document.getElementById('btn-crossbow'),
+      crossbowStatus: document.getElementById('crossbow-status'),
       btnPotion: document.getElementById('btn-potion'),
       btnOil: document.getElementById('btn-oil'),
       btnFire: document.getElementById('btn-fire'),
@@ -377,7 +379,21 @@
           ? t('hud.oil_charges', { count: p.oilCharges.silver })
           : t('hud.oil_dry');
 
-      // Satchel
+      // Satchel & Crossbow
+      if (els.btnCrossbow && els.crossbowStatus) {
+        var xbowKey = p.crossbowLoaded
+          ? 'hud.xbow_ready'
+          : p.bolts > 0
+            ? 'hud.xbow_reload'
+            : 'hud.xbow_empty';
+        els.crossbowStatus.textContent = t(xbowKey, {
+          bolts: p.bolts,
+          max: stats.maxBolts
+        });
+        els.btnCrossbow.classList.toggle('crossbow-loaded', !!p.crossbowLoaded);
+        els.btnCrossbow.disabled =
+          state.status !== 'playing' || (!p.crossbowLoaded && p.bolts <= 0);
+      }
       els.potionCount.textContent = String(p.potions);
       els.oilCount.textContent = String(p.oils);
       els.fireCostLabel.textContent = t('hud.fire_cost', { cost: stats.fireCost });
@@ -409,6 +425,21 @@
             escapeHtml(t('hud.pill_root_warn', { turns: state.pendingRoots[0].turnsRemaining })) +
             '</span>'
         );
+      }
+      if (state.pendingAims && state.pendingAims.length > 0) {
+        var playerAimed = false;
+        for (var ai = 0; ai < state.pendingAims.length && !playerAimed; ai++) {
+          var aTiles = state.pendingAims[ai].tiles || [];
+          for (var at = 0; at < aTiles.length; at++) {
+            if (aTiles[at].x === p.x && aTiles[at].y === p.y) {
+              playerAimed = true;
+              break;
+            }
+          }
+        }
+        if (playerAimed) {
+          pills.push('<span class="pill pill-warn">' + escapeHtml(t('hud.pill_aim_warn')) + '</span>');
+        }
       }
       els.statusPills.innerHTML = pills.join('');
 
@@ -627,6 +658,11 @@
     els.bladeSilver.addEventListener('click', function () {
       dispatchAction({ type: 'swap_blade', blade: 'silver' });
     });
+    if (els.btnCrossbow) {
+      els.btnCrossbow.addEventListener('click', function () {
+        dispatchAction({ type: 'crossbow' });
+      });
+    }
     els.btnPotion.addEventListener('click', function () {
       dispatchAction({ type: 'potion' });
     });
