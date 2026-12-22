@@ -8,6 +8,7 @@
   var LOGICAL_H = 528;
   var TILE_SIZE = 48;
   var MINIMAP_TILE = 4;
+  var TILE_TEXTURE_SPAN = 4;
   var SLIDE_MS = 120;
   var FOOT_OFFSET_Y = 5;
   var ITEM_ICON_H = 34;
@@ -730,6 +731,65 @@
       ctx.ellipse(cx, cy, Math.max(2, rx), Math.max(1.5, ry), 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
+    }
+
+    // Painted tiles: each texture covers 4x4 map tiles. Returns false until the image is ready.
+    function drawPaintedTile(name, px, py, tx, ty, light, exploredOnly) {
+      var S = getSpritesApi();
+      if (!S || !S.getScaledSprite) return false;
+      var span = TILE_SIZE * TILE_TEXTURE_SPAN;
+      var tex = S.getScaledSprite(name, span, span, backingScale, false);
+      if (!tex) return false;
+      var srcSize = tex.width / TILE_TEXTURE_SPAN;
+      ctx.drawImage(
+        tex,
+        (tx % TILE_TEXTURE_SPAN) * srcSize, (ty % TILE_TEXTURE_SPAN) * srcSize, srcSize, srcSize,
+        px, py, TILE_SIZE, TILE_SIZE
+      );
+      shadeTile(px, py, light, exploredOnly);
+      return true;
+    }
+
+    function shadeTile(px, py, light, exploredOnly) {
+      ctx.fillStyle = exploredOnly
+        ? 'rgba(13, 15, 21, 0.8)'
+        : 'rgba(10, 7, 4, ' + (0.56 * (1 - light)).toFixed(3) + ')';
+      ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+    }
+
+    function drawPaintedWall(px, py, tx, ty, light, exploredOnly, openBelow) {
+      if (!drawPaintedTile('t_wall', px, py, tx, ty, light, exploredOnly)) return false;
+      if (openBelow) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+        ctx.fillRect(px, py + TILE_SIZE - 3, TILE_SIZE, 3);
+      } else {
+        // Walls with no floor in front read as solid rock, so room edges stand out.
+        ctx.fillStyle = 'rgba(8, 6, 5, 0.42)';
+        ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+      }
+      return true;
+    }
+
+    function drawPaintedFloor(px, py, tx, ty, light, exploredOnly, wallAbove) {
+      if (!drawPaintedTile('t_floor', px, py, tx, ty, light, exploredOnly)) return false;
+      if (wallAbove) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';
+        ctx.fillRect(px, py, TILE_SIZE, 10);
+        ctx.fillRect(px, py, TILE_SIZE, 5);
+      }
+      return true;
+    }
+
+    function drawPaintedStairs(px, py, light, exploredOnly) {
+      var S = getSpritesApi();
+      var img = S && S.getScaledSprite ? S.getScaledSprite('t_stairs', TILE_SIZE, TILE_SIZE, backingScale, false) : null;
+      if (!img) return false;
+      ctx.drawImage(img, px, py, TILE_SIZE, TILE_SIZE);
+      shadeTile(px, py, exploredOnly ? 0 : Math.max(0.6, light), false);
+      ctx.strokeStyle = exploredOnly ? '#5e6573' : '#c9a664';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(px + 1, py + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+      return true;
     }
 
     function drawWall(px, py, light, exploredOnly, hash) {
@@ -2906,11 +2966,17 @@
           }
 
           if (tile === MapGen.TILE.WALL) {
-            drawWall(px, py, light, !vis, hash);
+            var below = y + 1 < h ? map.tiles[i + w] : MapGen.TILE.WALL;
+            if (!drawPaintedWall(px, py, x, y, light, !vis, below !== MapGen.TILE.WALL)) {
+              drawWall(px, py, light, !vis, hash);
+            }
           } else if (tile === MapGen.TILE.STAIRS) {
-            drawStairs(px, py, light, !vis);
+            if (!drawPaintedStairs(px, py, light, !vis)) drawStairs(px, py, light, !vis);
           } else {
-            drawFloor(px, py, light, !vis, hash);
+            var wallAbove = y > 0 && map.tiles[i - w] === MapGen.TILE.WALL;
+            if (!drawPaintedFloor(px, py, x, y, light, !vis, wallAbove)) {
+              drawFloor(px, py, light, !vis, hash);
+            }
           }
         }
       }
