@@ -2,10 +2,16 @@
   'use strict';
 
   var NS = (root.AshBogiron = root.AshBogiron || {});
+  var Sprites = NS.Sprites || (typeof require === 'function' ? require('./sprites.js') : null);
 
+  var LOGICAL_W = 864;
+  var LOGICAL_H = 528;
   var TILE_SIZE = 48;
   var MINIMAP_TILE = 4;
   var SLIDE_MS = 120;
+  var FOOT_OFFSET_Y = 5;
+  var ITEM_ICON_H = 34;
+  var SWORD_REST_RAD = (25 * Math.PI) / 180;
   var CANVAS_FONT = '"Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", Consolas, monospace';
 
   function computeCamera(playerX, playerY, mapW, mapH, viewW, viewH, tile) {
@@ -35,15 +41,34 @@
     }
   }
 
+  function getSpritesApi() {
+    return NS.Sprites || Sprites;
+  }
+
   function createRenderer(canvas) {
     var ctx = canvas.getContext('2d');
+    var backingScale = 2;
+
     var effects = {
       floats: [],
       flashes: [],
       cones: [],
       snaps: [],
+      particles: [],
+      corpses: [],
+      pickups: [],
+      rings: [],
       shake: null
     };
+
+    var monsterVisuals = {};
+    var playerAnim = {
+      attack: null,
+      hurt: null,
+      cast: null
+    };
+    var trackedFloor = -1;
+    var lastFrameTime = 0;
 
     var cam = {
       initialized: false,
@@ -56,18 +81,77 @@
       pFromY: 0,
       pToX: 0,
       pToY: 0,
+      lastTileX: 0,
+      lastTileY: 0,
       start: 0,
       duration: SLIDE_MS,
       lastHoriz: 1
     };
 
+    function syncBackingStore() {
+      var S = getSpritesApi();
+      var dpr = typeof root !== 'undefined' && root.devicePixelRatio ? root.devicePixelRatio : 1;
+      var nextScale = S ? S.computeBackingScale(dpr) : Math.max(2, Math.min(3, Math.ceil(dpr * 1.5)));
+      var targetW = LOGICAL_W * nextScale;
+      var targetH = LOGICAL_H * nextScale;
+      if (backingScale !== nextScale || canvas.width !== targetW || canvas.height !== targetH) {
+        backingScale = nextScale;
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      if (ctx && ctx.setTransform) {
+        ctx.setTransform(backingScale, 0, 0, backingScale, 0, 0);
+      }
+      if (ctx) {
+        ctx.imageSmoothingEnabled = true;
+        if ('imageSmoothingQuality' in ctx) {
+          ctx.imageSmoothingQuality = 'high';
+        }
+      }
+    }
+
+    syncBackingStore();
+
     function t(lang, key, params) {
       return NS.I18n ? NS.I18n.t(lang, key, params) : key;
+    }
+
+    function spawnParticle(p) {
+      if (prefersReducedMotion()) return;
+      var S = getSpritesApi();
+      var maxP = S && S.MAX_PARTICLES ? S.MAX_PARTICLES : 150;
+      if (effects.particles.length >= maxP) {
+        effects.particles.shift();
+      }
+      effects.particles.push(p);
+    }
+
+    function spawnBurstParticles(worldX, worldY, count, now, cfg) {
+      if (prefersReducedMotion()) return;
+      for (var i = 0; i < count; i++) {
+        var angle = cfg.angleMin + Math.random() * (cfg.angleMax - cfg.angleMin);
+        var speed = cfg.speedMin + Math.random() * (cfg.speedMax - cfg.speedMin);
+        var color = cfg.colors[i % cfg.colors.length];
+        spawnParticle({
+          x: worldX + (Math.random() - 0.5) * (cfg.spreadX || 12),
+          y: worldY + (Math.random() - 0.5) * (cfg.spreadY || 12),
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          gravity: cfg.gravity || 0,
+          size: cfg.sizeMin + Math.random() * (cfg.sizeMax - cfg.sizeMin),
+          color: color,
+          start: now,
+          duration: cfg.durMin + Math.random() * (cfg.durMax - cfg.durMin),
+          shape: cfg.shape || 'square'
+        });
+      }
     }
 
     function snapCamera(state) {
       if (!state || !state.map) {
         cam.initialized = false;
+        trackedFloor = -1;
+        monsterVisuals = {};
         return;
       }
       var target = computeCamera(
@@ -75,12 +159,13 @@
         state.player.y,
         state.map.width,
         state.map.height,
-        canvas.width,
-        canvas.height,
+        LOGICAL_W,
+        LOGICAL_H,
         TILE_SIZE
       );
       cam.initialized = true;
       cam.floor = state.floor;
+      trackedFloor = state.floor;
       cam.fromX = target.x;
       cam.fromY = target.y;
       cam.toX = target.x;
@@ -89,12 +174,18 @@
       cam.pFromY = state.player.y * TILE_SIZE;
       cam.pToX = state.player.x * TILE_SIZE;
       cam.pToY = state.player.y * TILE_SIZE;
+      cam.lastTileX = state.player.x;
+      cam.lastTileY = state.player.y;
       cam.start = 0;
       if (state.player.facing && state.player.facing.dx !== 0) {
         cam.lastHoriz = state.player.facing.dx > 0 ? 1 : -1;
       } else {
         cam.lastHoriz = 1;
       }
+      monsterVisuals = {};
+      playerAnim.attack = null;
+      playerAnim.hurt = null;
+      playerAnim.cast = null;
     }
 
     function sampleCamera(state, now) {
@@ -103,8 +194,8 @@
         state.player.y,
         state.map.width,
         state.map.height,
-        canvas.width,
-        canvas.height,
+        LOGICAL_W,
+        LOGICAL_H,
         TILE_SIZE
       );
       var targetPx = state.player.x * TILE_SIZE;
@@ -114,13 +205,15 @@
         cam.lastHoriz = state.player.facing.dx > 0 ? 1 : -1;
       }
 
-      if (!cam.initialized || cam.floor !== state.floor || prefersReducedMotion()) {
+      var tileJump = Math.abs(state.player.x - cam.lastTileX) + Math.abs(state.player.y - cam.lastTileY);
+      if (!cam.initialized || cam.floor !== state.floor || prefersReducedMotion() || tileJump > 2) {
         snapCamera(state);
         return {
           camX: cam.toX,
           camY: cam.toY,
           playerWorldX: cam.pToX,
-          playerWorldY: cam.pToY
+          playerWorldY: cam.pToY,
+          moveElapsed: SLIDE_MS
         };
       }
 
@@ -141,35 +234,134 @@
         cam.pFromY = curPy;
         cam.pToX = targetPx;
         cam.pToY = targetPy;
+        cam.lastTileX = state.player.x;
+        cam.lastTileY = state.player.y;
         cam.start = now;
         cam.duration = SLIDE_MS;
       }
 
-      var curElapsed = Math.max(0, now - cam.start);
+      var curElapsed = cam.start > 0 ? Math.max(0, now - cam.start) : SLIDE_MS;
       var p = cam.duration > 0 ? Math.min(1, curElapsed / cam.duration) : 1;
       var e = 1 - (1 - p) * (1 - p);
 
       return {
         camX: Math.round(cam.fromX + (cam.toX - cam.fromX) * e),
         camY: Math.round(cam.fromY + (cam.toY - cam.fromY) * e),
-        playerWorldX: Math.round(cam.pFromX + (cam.pToX - cam.pFromX) * e),
-        playerWorldY: Math.round(cam.pFromY + (cam.pToY - cam.pFromY) * e)
+        playerWorldX: cam.pFromX + (cam.pToX - cam.pFromX) * e,
+        playerWorldY: cam.pFromY + (cam.pToY - cam.pFromY) * e,
+        moveElapsed: curElapsed
       };
     }
 
+    function ensureMonsterVisual(id, x, y, facing) {
+      if (!id) return null;
+      if (!monsterVisuals[id]) {
+        monsterVisuals[id] = {
+          worldX: x * TILE_SIZE,
+          worldY: y * TILE_SIZE,
+          fromX: x * TILE_SIZE,
+          fromY: y * TILE_SIZE,
+          toX: x * TILE_SIZE,
+          toY: y * TILE_SIZE,
+          tileX: x,
+          tileY: y,
+          moveStart: 0,
+          moveDuration: 0,
+          facing: facing || 1,
+          seenLastFrame: false,
+          attack: null,
+          hurt: null,
+          moveTransform: null,
+          dustSpawned: true,
+          lastEmberAt: 0
+        };
+      }
+      return monsterVisuals[id];
+    }
+
     function spawnEvents(events, state) {
-      var now = performance.now();
+      var now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+      var S = getSpritesApi();
+      var reduced = prefersReducedMotion();
+
       for (var i = 0; i < events.length; i++) {
         var ev = events[i];
         var sz = ev.size || 1;
+
         if (ev.type === 'descend') {
+          effects.cones = [];
+          effects.snaps = [];
+          effects.corpses = [];
+          effects.pickups = [];
+          effects.particles = [];
+          effects.flashes = [];
           if (state) snapCamera(state);
+        } else if (ev.type === 'blade_swap') {
+          playerAnim.attack = null;
+          if (state && !reduced) {
+            var swapX = state.player.x * TILE_SIZE + TILE_SIZE * 0.5;
+            var swapY = state.player.y * TILE_SIZE + TILE_SIZE * 0.45;
+            spawnBurstParticles(swapX, swapY, 5, now, {
+              angleMin: -Math.PI,
+              angleMax: Math.PI,
+              speedMin: 18,
+              speedMax: 45,
+              gravity: 10,
+              sizeMin: 1.8,
+              sizeMax: 3.2,
+              durMin: 180,
+              durMax: 300,
+              spreadX: 10,
+              spreadY: 10,
+              colors: ev.blade === 'silver' ? ['#e6f6ff', '#8bcaf5'] : ['#d4dce3', '#f0dfb4'],
+              shape: 'circle'
+            });
+          }
+        } else if (ev.type === 'player_attack') {
+          if (ev.dx !== 0) {
+            cam.lastHoriz = ev.dx > 0 ? 1 : -1;
+          }
+          playerAnim.attack = {
+            start: now,
+            duration: S ? S.ATTACK_MS : 180,
+            dx: ev.dx || cam.lastHoriz,
+            dy: ev.dy || 0,
+            blade: ev.blade || (state ? state.player.blade : 'steel'),
+            oiled: !!ev.oiled
+          };
+        } else if (ev.type === 'monster_attack') {
+          var maFacing = Math.abs(ev.dx || 0) > 0.01 ? (ev.dx > 0 ? 1 : -1) : 1;
+          var mvAtk = ensureMonsterVisual(ev.monsterId, ev.x, ev.y, maFacing);
+          if (mvAtk) {
+            if (Math.abs(ev.dx || 0) > 0.01) mvAtk.facing = maFacing;
+            mvAtk.attack = {
+              start: now,
+              duration: S ? S.ATTACK_MS : 180,
+              dx: ev.dx || maFacing,
+              dy: ev.dy || 0
+            };
+          }
         } else if (ev.type === 'monster_hit') {
+          var hitColor = ev.fire ? '#ff8b3d' : ev.effective ? '#f4e0b5' : '#96a0ab';
+          var mcx = ev.x + (sz - 1) * 0.5;
+          var knockDx = typeof ev.fromX === 'number' ? mcx - ev.fromX : 0;
+          if (ev.monsterId) {
+            var mvHit = ensureMonsterVisual(ev.monsterId, ev.x, ev.y, knockDx < 0 ? 1 : -1);
+            if (mvHit) {
+              mvHit.hurt = {
+                start: now,
+                duration: 240,
+                color: hitColor,
+                dx: knockDx
+              };
+            }
+          }
           effects.flashes.push({
+            entityId: ev.monsterId || null,
             x: ev.x,
             y: ev.y,
             size: sz,
-            color: ev.fire ? '#ff8b3d' : ev.effective ? '#f4e0b5' : '#96a0ab',
+            color: hitColor,
             start: now,
             duration: 240
           });
@@ -183,12 +375,90 @@
             start: now,
             duration: 720
           });
+        } else if (ev.type === 'monster_die') {
+          var dieSz = ev.size || (ev.isBoss ? 2 : 1);
+          var mvDie = ev.monsterId ? monsterVisuals[ev.monsterId] : null;
+          var dieWx = mvDie ? mvDie.worldX : ev.x * TILE_SIZE;
+          var dieWy = mvDie ? mvDie.worldY : ev.y * TILE_SIZE;
+          var dieCenterX = dieWx + (dieSz * TILE_SIZE) / 2;
+          var dieCenterY = dieWy + (dieSz * TILE_SIZE) / 2;
+          var dieFacing = mvDie
+            ? mvDie.facing
+            : typeof ev.fromX === 'number' && ev.fromX < ev.x
+              ? -1
+              : 1;
+          var dieKnock =
+            typeof ev.fromX === 'number' ? ev.x + (dieSz - 1) * 0.5 - ev.fromX : 1;
+          var dieDur = ev.isBoss
+            ? S ? S.DEATH_MS.boss : 900
+            : S ? S.DEATH_MS.normal : 350;
+
+          effects.corpses.push({
+            id: ev.monsterId || 'corpse_' + now + '_' + i,
+            kind: ev.kind,
+            isBoss: !!ev.isBoss,
+            size: dieSz,
+            phase: ev.phase || 1,
+            intangibleTurns: ev.intangibleTurns || 0,
+            worldX: dieWx,
+            worldY: dieWy,
+            facing: dieFacing,
+            start: now,
+            duration: dieDur,
+            knockDx: dieKnock >= 0 ? 1 : -1,
+            hurt: mvDie && mvDie.hurt ? mvDie.hurt : { start: now, duration: 180, color: '#f4e0b5', dx: dieKnock }
+          });
+
+          if (!reduced) {
+            if (ev.isBoss) {
+              spawnBurstParticles(dieCenterX, dieCenterY, 46, now, {
+                angleMin: -Math.PI,
+                angleMax: Math.PI,
+                speedMin: 26,
+                speedMax: 115,
+                gravity: -18,
+                sizeMin: 2.5,
+                sizeMax: 6,
+                durMin: 480,
+                durMax: 920,
+                spreadX: 44,
+                spreadY: 44,
+                colors: ['#ff8833', '#ffd26b', '#8d8072', '#52473c', '#c7baa8'],
+                shape: 'square'
+              });
+            } else {
+              spawnBurstParticles(dieCenterX, dieCenterY, 14, now, {
+                angleMin: -Math.PI * 0.9,
+                angleMax: -Math.PI * 0.1,
+                speedMin: 18,
+                speedMax: 58,
+                gravity: -14,
+                sizeMin: 2,
+                sizeMax: 4,
+                durMin: 260,
+                durMax: 480,
+                spreadX: 18,
+                spreadY: 16,
+                colors: ev.kind === 'wraith' ? ['#b8e2fa', '#78a5bf', '#e2f5ff'] : ['#a8a095', '#6e665c', '#d4ccc0'],
+                shape: 'square'
+              });
+            }
+          }
         } else if (ev.type === 'player_hit') {
+          var pColor = ev.kind === 'toxic' ? '#8fd14f' : '#e04840';
+          var pKnock = typeof ev.fromX === 'number' ? ev.x - ev.fromX : 0;
+          playerAnim.hurt = {
+            start: now,
+            duration: 280,
+            color: pColor,
+            dx: pKnock
+          };
           effects.flashes.push({
+            isPlayer: true,
             x: ev.x,
             y: ev.y,
             size: 1,
-            color: ev.kind === 'toxic' ? '#8fd14f' : '#e04840',
+            color: pColor,
             start: now,
             duration: 280
           });
@@ -212,6 +482,23 @@
             start: now,
             duration: 740
           });
+          if (!reduced) {
+            spawnBurstParticles(ev.x * TILE_SIZE + 24, ev.y * TILE_SIZE + 28, 16, now, {
+              angleMin: -Math.PI * 0.85,
+              angleMax: -Math.PI * 0.15,
+              speedMin: 20,
+              speedMax: 56,
+              gravity: -18,
+              sizeMin: 2.2,
+              sizeMax: 4.2,
+              durMin: 360,
+              durMax: 660,
+              spreadX: 20,
+              spreadY: 16,
+              colors: ['#6be888', '#a6f59e', '#e84c57', '#ff9ca3'],
+              shape: 'sparkle'
+            });
+          }
         } else if (ev.type === 'pickup') {
           effects.floats.push({
             x: ev.x,
@@ -223,6 +510,59 @@
             start: now,
             duration: 740
           });
+          effects.pickups.push({
+            item: {
+              type: ev.itemType || (ev.slotKey ? 'gear' : 'potion'),
+              gearId: ev.gearId || null
+            },
+            fromX: ev.x * TILE_SIZE,
+            fromY: ev.y * TILE_SIZE,
+            start: now,
+            duration: 280
+          });
+          if (!reduced) {
+            spawnBurstParticles(ev.x * TILE_SIZE + 24, ev.y * TILE_SIZE + 28, 8, now, {
+              angleMin: -Math.PI,
+              angleMax: Math.PI,
+              speedMin: 18,
+              speedMax: 52,
+              gravity: -10,
+              sizeMin: 2,
+              sizeMax: 3.5,
+              durMin: 220,
+              durMax: 420,
+              spreadX: 12,
+              spreadY: 10,
+              colors: ['#ffe28a', '#f2b84b', '#fff6d6'],
+              shape: 'sparkle'
+            });
+          }
+        } else if (ev.type === 'levelup') {
+          var lx = (typeof ev.x === 'number' ? ev.x : state ? state.player.x : 0) * TILE_SIZE + 24;
+          var ly = (typeof ev.y === 'number' ? ev.y : state ? state.player.y : 0) * TILE_SIZE + TILE_SIZE - 8;
+          effects.rings.push({
+            worldX: lx,
+            worldY: ly,
+            start: now,
+            duration: 620
+          });
+          if (!reduced) {
+            spawnBurstParticles(lx, ly - 10, 18, now, {
+              angleMin: -Math.PI,
+              angleMax: Math.PI,
+              speedMin: 28,
+              speedMax: 78,
+              gravity: -24,
+              sizeMin: 2.2,
+              sizeMax: 4.5,
+              durMin: 380,
+              durMax: 680,
+              spreadX: 16,
+              spreadY: 14,
+              colors: ['#ffe88a', '#f5c249', '#fff8d4'],
+              shape: 'sparkle'
+            });
+          }
         } else if (ev.type === 'float_text') {
           effects.floats.push({
             x: ev.x + (sz - 1) * 0.5,
@@ -235,20 +575,79 @@
             duration: 680
           });
         } else if (ev.type === 'fire_cone') {
+          var ox = typeof ev.originX === 'number' ? ev.originX : state ? state.player.x : 0;
+          var oy = typeof ev.originY === 'number' ? ev.originY : state ? state.player.y : 0;
+          var fdx = typeof ev.dx === 'number' ? ev.dx : state ? state.player.facing.dx : 1;
+          var fdy = typeof ev.dy === 'number' ? ev.dy : state ? state.player.facing.dy : 0;
+          playerAnim.cast = {
+            start: now,
+            duration: S ? S.CAST_MS : 260
+          };
           effects.cones.push({
             tiles: ev.tiles || [],
+            originX: ox,
+            originY: oy,
+            dx: fdx,
+            dy: fdy,
             start: now,
-            duration: 380
+            duration: 420
           });
+          if (!reduced && ev.tiles && ev.tiles.length > 0) {
+            var baseAng = Math.atan2(fdy, fdx);
+            var perTile = ev.tiles.length > 10 ? 2 : 3;
+            for (var ct = 0; ct < ev.tiles.length; ct++) {
+              var ft = ev.tiles[ct];
+              spawnBurstParticles(ft.x * TILE_SIZE + 24, ft.y * TILE_SIZE + 26, perTile, now, {
+                angleMin: baseAng - 0.8,
+                angleMax: baseAng + 0.8,
+                speedMin: 35,
+                speedMax: 95,
+                gravity: -28,
+                sizeMin: 2,
+                sizeMax: 4,
+                durMin: 220,
+                durMax: 420,
+                spreadX: 20,
+                spreadY: 20,
+                colors: ['#ff7b24', '#ffc74d', '#fff0a8'],
+                shape: 'circle'
+              });
+            }
+          }
         } else if (ev.type === 'root_snap') {
           effects.snaps.push({
             x: ev.x,
             y: ev.y,
             start: now,
-            duration: 440
+            duration: 460,
+            seed: (ev.x * 31 + ev.y * 17) & 255
           });
+          if (!reduced) {
+            spawnBurstParticles(ev.x * TILE_SIZE + 24, ev.y * TILE_SIZE + 38, 8, now, {
+              angleMin: -Math.PI * 0.82,
+              angleMax: -Math.PI * 0.18,
+              speedMin: 38,
+              speedMax: 88,
+              gravity: 145,
+              sizeMin: 2.2,
+              sizeMax: 4.5,
+              durMin: 260,
+              durMax: 460,
+              spreadX: 24,
+              spreadY: 6,
+              colors: ['#8c5b2b', '#c9883a', '#4a3018', '#e6b85c'],
+              shape: 'square'
+            });
+          }
         } else if (ev.type === 'boss_phase2') {
+          if (ev.monsterId) {
+            var mvP2 = ensureMonsterVisual(ev.monsterId, ev.x, ev.y, 1);
+            if (mvP2) {
+              mvP2.hurt = { start: now, duration: 380, color: '#ff642e', dx: 0 };
+            }
+          }
           effects.flashes.push({
+            entityId: ev.monsterId || null,
             x: ev.x,
             y: ev.y,
             size: sz,
@@ -256,8 +655,29 @@
             start: now,
             duration: 380
           });
-          if (!prefersReducedMotion()) {
+          if (!reduced) {
             effects.shake = { start: now, duration: 340, mag: 6 };
+            spawnBurstParticles(
+              ev.x * TILE_SIZE + (sz * TILE_SIZE) / 2,
+              ev.y * TILE_SIZE + (sz * TILE_SIZE) / 2,
+              22,
+              now,
+              {
+                angleMin: -Math.PI,
+                angleMax: Math.PI,
+                speedMin: 35,
+                speedMax: 105,
+                gravity: -25,
+                sizeMin: 2.5,
+                sizeMax: 5,
+                durMin: 380,
+                durMax: 720,
+                spreadX: 36,
+                spreadY: 36,
+                colors: ['#ff5924', '#ff9d3b', '#ffe388'],
+                shape: 'circle'
+              }
+            );
           }
         }
       }
@@ -290,7 +710,26 @@
       effects.flashes = [];
       effects.cones = [];
       effects.snaps = [];
+      effects.particles = [];
+      effects.corpses = [];
+      effects.pickups = [];
+      effects.rings = [];
       effects.shake = null;
+      monsterVisuals = {};
+      playerAnim.attack = null;
+      playerAnim.hurt = null;
+      playerAnim.cast = null;
+      trackedFloor = -1;
+      lastFrameTime = 0;
+    }
+
+    function drawSoftShadow(cx, cy, rx, ry, alpha) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 0, 0, ' + (alpha !== undefined ? alpha : 0.44).toFixed(2) + ')';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, Math.max(2, rx), Math.max(1.5, ry), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
     function drawWall(px, py, light, exploredOnly, hash) {
@@ -315,7 +754,6 @@
       ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
       ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
 
-      // Detailed stone masonry blocks
       ctx.strokeStyle = 'rgba(10, 8, 6, ' + (0.48 + 0.25 * light).toFixed(2) + ')';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
@@ -333,7 +771,6 @@
       ctx.lineTo(px + 18, py + TILE_SIZE);
       ctx.stroke();
 
-      // Subtle bevel & moss speckles
       ctx.fillStyle = 'rgba(245, 210, 140, ' + (0.14 * light).toFixed(2) + ')';
       ctx.fillRect(px + 1, py + 1, TILE_SIZE - 2, 3);
       ctx.fillRect(px + 1, py + 17, TILE_SIZE - 2, 1.5);
@@ -359,14 +796,12 @@
       ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
       ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
 
-      // Flagstone grout
       ctx.fillStyle = 'rgba(12, 9, 6, 0.36)';
       ctx.fillRect(px, py, TILE_SIZE, 1);
       ctx.fillRect(px, py, 1, TILE_SIZE);
       if (hash % 3 === 0) {
         ctx.fillRect(px + 24, py + 1, 1, 22);
       }
-      // Mud / pebble detail
       if (hash % 4 === 0) {
         ctx.fillStyle = 'rgba(220, 175, 105, ' + (0.14 * light).toFixed(2) + ')';
         ctx.fillRect(px + 9 + (hash % 21), py + 10 + ((hash * 5) % 24), 3, 2);
@@ -381,13 +816,11 @@
       drawFloor(px, py, light, exploredOnly, 1);
       ctx.save();
       ctx.globalAlpha = exploredOnly ? 0.55 : 0.96;
-      // Dark pit opening
       ctx.fillStyle = '#0a0806';
       ctx.fillRect(px + 6, py + 6, TILE_SIZE - 12, TILE_SIZE - 12);
       ctx.strokeStyle = exploredOnly ? '#5e6573' : '#c9a664';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(px + 6, py + 6, TILE_SIZE - 12, TILE_SIZE - 12);
-      // Descending stone steps
       for (var s = 0; s < 5; s++) {
         var inset = 8 + s * 3;
         var stepW = TILE_SIZE - inset * 2;
@@ -396,7 +829,6 @@
           : 'rgb(' + (212 - s * 22) + ',' + (182 - s * 20) + ',' + (120 - s * 16) + ')';
         ctx.fillRect(px + inset, py + 8 + s * 6, stepW, 4);
       }
-      // Bright downward chevron
       ctx.fillStyle = exploredOnly ? '#a4adbd' : '#fff2c2';
       ctx.beginPath();
       ctx.moveTo(px + 24, py + 41);
@@ -407,16 +839,14 @@
       ctx.restore();
     }
 
-    function drawItem(item, px, py) {
+    function drawItemFallback(item, px, py) {
       ctx.save();
-      // Subtle floor halo so loot reads cleanly on dark stone
       ctx.fillStyle = 'rgba(240, 210, 145, 0.12)';
       ctx.beginPath();
       ctx.ellipse(px + 24, py + 36, 13, 5, 0, 0, Math.PI * 2);
       ctx.fill();
 
       if (item.type === 'potion') {
-        // Ruby potion bottle with cork and glass highlight
         ctx.fillStyle = '#c83d46';
         ctx.strokeStyle = '#f5dec9';
         ctx.lineWidth = 1.8;
@@ -424,19 +854,16 @@
         ctx.arc(px + 24, py + 29, 10, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        // Bottle neck & cork
         ctx.fillStyle = '#d9c5a6';
         ctx.fillRect(px + 20, py + 13, 8, 7);
         ctx.strokeRect(px + 20, py + 13, 8, 7);
         ctx.fillStyle = '#8b5e34';
         ctx.fillRect(px + 21, py + 10, 6, 4);
-        // Glass specular shine
         ctx.fillStyle = 'rgba(255, 240, 230, 0.7)';
         ctx.beginPath();
         ctx.arc(px + 20, py + 25, 2.6, 0, Math.PI * 2);
         ctx.fill();
       } else if (item.type === 'oil') {
-        // Tall amber oil flask with wax seal
         ctx.fillStyle = '#c78c28';
         ctx.strokeStyle = '#f7e4bc';
         ctx.lineWidth = 1.8;
@@ -448,17 +875,14 @@
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        // Neck + dark stopper
         ctx.fillStyle = '#6f481b';
         ctx.fillRect(px + 21, py + 12, 6, 7);
         ctx.strokeRect(px + 21, py + 12, 6, 7);
-        // Golden liquid shimmer band
         ctx.fillStyle = '#f6cc68';
         ctx.fillRect(px + 18, py + 24, 12, 4);
       } else if (item.type === 'gear') {
         var gid = item.gearId;
         if (gid === 'boarhide_vest') {
-          // Bulky studded brown vest icon
           ctx.fillStyle = '#7c4c2a';
           ctx.strokeStyle = '#efd8b8';
           ctx.lineWidth = 1.6;
@@ -473,14 +897,12 @@
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
-          // Brass studs
           ctx.fillStyle = '#e5be72';
           var studs = [[18, 22], [30, 22], [18, 30], [30, 30], [24, 26]];
           for (var s = 0; s < studs.length; s++) {
             ctx.fillRect(px + studs[s][0] - 1, py + studs[s][1] - 1, 3, 3);
           }
         } else if (gid === 'salt_charm') {
-          // Pale braided salt pouch on cord
           ctx.strokeStyle = '#d4c8ad';
           ctx.lineWidth = 1.6;
           ctx.beginPath();
@@ -497,7 +919,6 @@
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
-          // Salt cross weave
           ctx.strokeStyle = '#a4947a';
           ctx.beginPath();
           ctx.moveTo(px + 19, py + 24);
@@ -506,7 +927,6 @@
           ctx.lineTo(px + 19, py + 32);
           ctx.stroke();
         } else if (gid === 'flint_ring') {
-          // Ring band with glowing orange ember
           ctx.strokeStyle = '#d6b06b';
           ctx.lineWidth = 3.2;
           ctx.beginPath();
@@ -521,26 +941,21 @@
           ctx.arc(px + 24, py + 17, 2.5, 0, Math.PI * 2);
           ctx.fill();
         } else if (gid === 'whetstone_gloves') {
-          // Pair of light-grey gauntlets
           ctx.fillStyle = '#c4cdd4';
           ctx.strokeStyle = '#2a3138';
           ctx.lineWidth = 1.6;
-          // Left glove
           ctx.fillRect(px + 11, py + 18, 10, 17);
           ctx.strokeRect(px + 11, py + 18, 10, 17);
           ctx.fillRect(px + 19, py + 23, 4, 7);
           ctx.strokeRect(px + 19, py + 23, 4, 7);
-          // Right glove
           ctx.fillRect(px + 27, py + 15, 10, 17);
           ctx.strokeRect(px + 27, py + 15, 10, 17);
           ctx.fillRect(px + 25, py + 20, 4, 7);
           ctx.strokeRect(px + 25, py + 20, 4, 7);
         } else if (gid === 'bog_boots') {
-          // Pair of tall olive-brown boots
           ctx.fillStyle = '#627543';
           ctx.strokeStyle = '#e5ebd2';
           ctx.lineWidth = 1.5;
-          // Left boot
           ctx.beginPath();
           ctx.moveTo(px + 12, py + 13);
           ctx.lineTo(px + 20, py + 13);
@@ -551,7 +966,6 @@
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
-          // Right boot
           ctx.beginPath();
           ctx.moveTo(px + 26, py + 11);
           ctx.lineTo(px + 34, py + 11);
@@ -563,7 +977,6 @@
           ctx.fill();
           ctx.stroke();
         } else {
-          // Silver-etched medallion on chain with star glint
           ctx.strokeStyle = '#bcd3e6';
           ctx.lineWidth = 1.4;
           ctx.beginPath();
@@ -578,7 +991,6 @@
           ctx.arc(px + 24, py + 28, 9, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
-          // 4-point silver glint
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 1.6;
           ctx.beginPath();
@@ -592,21 +1004,53 @@
       ctx.restore();
     }
 
-    function drawCornerBadge(px, py, sizePx, text, bg, fg) {
+    function drawItem(item, px, py, now, animateBob) {
+      var S = getSpritesApi();
+      var reduced = prefersReducedMotion();
+      var bob = animateBob && !reduced
+        ? Math.sin(now * 0.004 + (item.x || 0) * 1.7 + (item.y || 0) * 2.3) * 2.2
+        : 0;
+      var spriteName = S ? S.selectItemSprite(item) : null;
+      if (spriteName) {
+        var shadowScale = 1 - Math.max(0, -bob) * 0.04;
+        drawSoftShadow(px + 24, py + 40, 12 * shadowScale, 4 * shadowScale, 0.38);
+        var entry = S.getSpriteEntry(spriteName);
+        var iconH = entry && entry.cssH > 0 ? entry.cssH : ITEM_ICON_H;
+        S.drawSingleSprite(ctx, spriteName, px + 24, py + 39 + bob, {
+          backingScale: backingScale,
+          cssHOverride: iconH
+        });
+        return;
+      }
+
       ctx.save();
-      var bw = 13;
-      var bh = 13;
+      if (bob !== 0) ctx.translate(0, bob);
+      drawItemFallback(item, px, py);
+      ctx.restore();
+    }
+
+    function drawHeadBadge(centerX, topY, text, bg, fg) {
+      ctx.save();
+      var bw = 12;
+      var bh = 12;
+      var x = Math.round(centerX - bw / 2);
+      var y = Math.round(topY - bh - 2);
+      if (x < 2) x = 2;
+      if (x + bw > LOGICAL_W - 2) x = LOGICAL_W - 2 - bw;
+      if (y < 2) y = 2;
+      if (y + bh > LOGICAL_H - 2) y = LOGICAL_H - 2 - bh;
       ctx.fillStyle = bg;
-      ctx.fillRect(px + sizePx - bw - 2, py + 2, bw, bh);
+      ctx.fillRect(x, y, bw, bh);
       ctx.strokeStyle = fg;
       ctx.lineWidth = 0.8;
-      ctx.strokeRect(px + sizePx - bw - 1.5, py + 2.5, bw - 1, bh - 1);
+      ctx.strokeRect(x + 0.5, y + 0.5, bw - 1, bh - 1);
       ctx.fillStyle = fg;
-      ctx.font = 'bold 9.5px monospace';
+      ctx.font = 'bold 9px monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, px + sizePx - bw / 2 - 2, py + 9);
+      ctx.fillText(text, x + bw / 2, y + bh / 2 + 0.5);
       ctx.restore();
+      return y;
     }
 
     function drawStateTag(centerX, topY, bottomY, text, bg, fg) {
@@ -616,10 +1060,10 @@
       var h = 15;
       var x = Math.round(centerX - w / 2);
       if (x < 3) x = 3;
-      if (x + w > canvas.width - 3) x = canvas.width - 3 - w;
+      if (x + w > LOGICAL_W - 3) x = LOGICAL_W - 3 - w;
       var y = Math.round(topY - h - 2);
       if (y < 3) y = Math.round(bottomY + 2);
-      if (y + h > canvas.height - 3) y = canvas.height - 3 - h;
+      if (y + h > LOGICAL_H - 3) y = LOGICAL_H - 3 - h;
       ctx.fillStyle = bg;
       ctx.fillRect(x, y, w, h);
       ctx.strokeStyle = fg;
@@ -632,15 +1076,13 @@
       ctx.restore();
     }
 
-    function drawDrowned(m, px, py, lang) {
+    function drawDrownedFallback(m, px, py) {
       ctx.save();
-      // Ground puddle shadow
       ctx.fillStyle = 'rgba(20, 38, 32, 0.55)';
       ctx.beginPath();
       ctx.ellipse(px + 24, py + 42, 16, 5, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Heavy legs
       ctx.fillStyle = '#3b5248';
       ctx.strokeStyle = '#cfe0d4';
       ctx.lineWidth = 1.4;
@@ -649,7 +1091,6 @@
       ctx.fillRect(px + 27, py + 31, 7, 11);
       ctx.strokeRect(px + 27, py + 31, 7, 11);
 
-      // Hunched bloated mire torso
       ctx.fillStyle = '#537364';
       ctx.strokeStyle = '#d3e5d7';
       ctx.lineWidth = 1.6;
@@ -663,7 +1104,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // Long heavy dangling arms with claws
       ctx.fillStyle = '#476558';
       ctx.beginPath();
       ctx.moveTo(px + 10, py + 20);
@@ -682,7 +1122,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // Drooping waterlogged head & sunken eyes
       ctx.fillStyle = '#668978';
       ctx.beginPath();
       ctx.arc(px + 24, py + 15, 7.5, 0, Math.PI * 2);
@@ -694,24 +1133,17 @@
       ctx.fillStyle = '#9dd4b8';
       ctx.fillRect(px + 21, py + 14, 1, 1);
       ctx.fillRect(px + 27, py + 14, 1, 1);
-      // Tattered rag & dripping algae
       ctx.strokeStyle = '#2d4037';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(px + 15, py + 26);
       ctx.lineTo(px + 33, py + 28);
       ctx.stroke();
-
-      drawCornerBadge(px, py, TILE_SIZE, 'D', '#1a2822', '#cde6d8');
-      if (m.energy >= 50) {
-        drawStateTag(px + 24, py, py + TILE_SIZE, t(lang, 'canvas.ready'), '#2a1d14', '#f2bf66');
-      }
       ctx.restore();
     }
 
-    function drawWolf(m, px, py, lang) {
+    function drawWolfFallback(m, px, py) {
       ctx.save();
-      // Ground shadow
       ctx.fillStyle = 'rgba(10, 8, 6, 0.5)';
       ctx.beginPath();
       ctx.ellipse(px + 24, py + 41, 17, 4.5, 0, 0, Math.PI * 2);
@@ -721,7 +1153,6 @@
       ctx.strokeStyle = '#efe2cd';
       ctx.lineWidth = 1.6;
 
-      // Tail (tucked when fleeing, raised when hunting)
       ctx.beginPath();
       if (m.fleeing) {
         ctx.moveTo(px + 10, py + 27);
@@ -736,27 +1167,25 @@
       ctx.fill();
       ctx.stroke();
 
-      // Muscular body + legs
       ctx.beginPath();
       ctx.moveTo(px + 10, py + 24);
       ctx.quadraticCurveTo(px + 20, py + 19, px + 31, py + 19);
-      ctx.lineTo(px + 35, py + 12); // back ear
+      ctx.lineTo(px + 35, py + 12);
       ctx.lineTo(px + 37, py + 18);
-      ctx.lineTo(px + 44, py + 22); // snout
-      ctx.lineTo(px + 42, py + 26); // jaw
+      ctx.lineTo(px + 44, py + 22);
+      ctx.lineTo(px + 42, py + 26);
       ctx.lineTo(px + 36, py + 27);
-      ctx.lineTo(px + 36, py + 40); // front leg
+      ctx.lineTo(px + 36, py + 40);
       ctx.lineTo(px + 31, py + 40);
       ctx.lineTo(px + 30, py + 31);
       ctx.lineTo(px + 19, py + 31);
-      ctx.lineTo(px + 17, py + 40); // hind leg
+      ctx.lineTo(px + 17, py + 40);
       ctx.lineTo(px + 11, py + 40);
       ctx.lineTo(px + 12, py + 30);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Neck ruff fur detail
       ctx.fillStyle = '#735c43';
       ctx.beginPath();
       ctx.moveTo(px + 26, py + 20);
@@ -765,92 +1194,71 @@
       ctx.closePath();
       ctx.fill();
 
-      // Amber eye + white fang
       ctx.fillStyle = '#ffd052';
       ctx.fillRect(px + 35, py + 20, 3, 2.5);
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(px + 40, py + 25, 2, 2);
-
-      drawCornerBadge(px, py, TILE_SIZE, 'W', '#261e16', '#f2dec0');
-      if (m.fleeing) {
-        drawStateTag(px + 24, py, py + TILE_SIZE, t(lang, 'canvas.flee'), '#3d2a12', '#ffd166');
-      }
       ctx.restore();
     }
 
-    function drawWraith(m, px, py, now, lang) {
+    function drawWraithFallback(m, px, py) {
       ctx.save();
       var isMist = m.intangibleTurns > 0;
-      var bob = Math.sin(now * 0.0055 + m.x) * 2.5;
-
-      // Eerie glow beneath
       ctx.fillStyle = isMist ? 'rgba(140, 200, 240, 0.14)' : 'rgba(130, 195, 235, 0.25)';
       ctx.beginPath();
       ctx.ellipse(px + 24, py + 41, 13, 4, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.globalAlpha = isMist ? 0.48 : 0.94;
+      ctx.globalAlpha *= isMist ? 0.48 : 0.94;
       ctx.fillStyle = isMist ? 'rgba(155, 205, 235, 0.26)' : '#6e95ae';
       ctx.strokeStyle = '#dff3ff';
       ctx.lineWidth = 1.8;
       if (isMist) ctx.setLineDash([5, 3]);
 
-      // Floating hooded shroud with tattered wisps
       ctx.beginPath();
-      ctx.moveTo(px + 24, py + 6 + bob);
-      ctx.quadraticCurveTo(px + 37, py + 11 + bob, px + 36, py + 37 + bob);
-      ctx.lineTo(px + 31, py + 32 + bob);
-      ctx.lineTo(px + 28, py + 41 + bob);
-      ctx.lineTo(px + 24, py + 34 + bob);
-      ctx.lineTo(px + 19, py + 41 + bob);
-      ctx.lineTo(px + 16, py + 32 + bob);
-      ctx.lineTo(px + 12, py + 37 + bob);
-      ctx.quadraticCurveTo(px + 11, py + 11 + bob, px + 24, py + 6 + bob);
+      ctx.moveTo(px + 24, py + 6);
+      ctx.quadraticCurveTo(px + 37, py + 11, px + 36, py + 37);
+      ctx.lineTo(px + 31, py + 32);
+      ctx.lineTo(px + 28, py + 41);
+      ctx.lineTo(px + 24, py + 34);
+      ctx.lineTo(px + 19, py + 41);
+      ctx.lineTo(px + 16, py + 32);
+      ctx.lineTo(px + 12, py + 37);
+      ctx.quadraticCurveTo(px + 11, py + 11, px + 24, py + 6);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Inner dark cowl & glowing hollow eye slits
       ctx.fillStyle = '#11202b';
       ctx.beginPath();
-      ctx.ellipse(px + 24, py + 17 + bob, 6.5, 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(px + 24, py + 17, 6.5, 7, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#d7f4ff';
-      ctx.fillRect(px + 20, py + 15 + bob, 3, 2.5);
-      ctx.fillRect(px + 26, py + 15 + bob, 3, 2.5);
+      ctx.fillRect(px + 20, py + 15, 3, 2.5);
+      ctx.fillRect(px + 26, py + 15, 3, 2.5);
 
-      // Spectral reaching wisps
       ctx.strokeStyle = '#c5e8ff';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(px + 14, py + 23 + bob);
-      ctx.lineTo(px + 7, py + 27 + bob);
-      ctx.moveTo(px + 34, py + 23 + bob);
-      ctx.lineTo(px + 41, py + 27 + bob);
+      ctx.moveTo(px + 14, py + 23);
+      ctx.lineTo(px + 7, py + 27);
+      ctx.moveTo(px + 34, py + 23);
+      ctx.lineTo(px + 41, py + 27);
       ctx.stroke();
-
-      ctx.globalAlpha = 1;
-      drawCornerBadge(px, py, TILE_SIZE, 'R', '#152530', '#d4f0ff');
-      if (isMist) {
-        drawStateTag(px + 24, py, py + TILE_SIZE, t(lang, 'canvas.mist'), '#132a38', '#bfe6ff');
-      }
       ctx.restore();
     }
 
-    function drawBoss(m, px, py, now) {
+    function drawBossFallback(m, px, py, now) {
       ctx.save();
-      var sizePx = TILE_SIZE * 2; // 96x96
       var isP2 = m.phase === 2;
       var sway = prefersReducedMotion() ? 0 : Math.sin(now * 0.0028) * 2.2;
 
-      // Massive dark root shadow under the 2x2 base
       ctx.fillStyle = isP2 ? 'rgba(90, 26, 12, 0.55)' : 'rgba(12, 10, 8, 0.65)';
       ctx.beginPath();
       ctx.ellipse(px + 48, py + 84, 38, 10, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Tangled spreading root feet
       ctx.strokeStyle = '#533b25';
       ctx.lineWidth = 4.5;
       ctx.lineCap = 'round';
@@ -865,12 +1273,10 @@
       ctx.quadraticCurveTo(px + 76, py + 80, px + 86, py + 88);
       ctx.stroke();
 
-      // Outer bark highlight on root feet
       ctx.strokeStyle = isP2 ? '#b8683a' : '#8d6c47';
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // Towering gnarled bark cloak / trunk body
       ctx.fillStyle = isP2 ? '#4d3222' : '#58422c';
       ctx.strokeStyle = isP2 ? '#ffb973' : '#e8cf9d';
       ctx.lineWidth = 2;
@@ -887,7 +1293,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // Mossy shoulder mantle
       ctx.fillStyle = isP2 ? '#613c26' : '#4a5f3b';
       ctx.beginPath();
       ctx.moveTo(px + 22 + sway * 0.7, py + 42);
@@ -897,7 +1302,6 @@
       ctx.closePath();
       ctx.fill();
 
-      // Gnarled reaching branches / arms
       ctx.strokeStyle = '#6c5135';
       ctx.lineWidth = 5;
       ctx.beginPath();
@@ -909,7 +1313,6 @@
       ctx.lineTo(px + 89 + sway, py + 68);
       ctx.stroke();
 
-      // Vertical bark ridges & blazing Phase 2 cracks
       ctx.strokeStyle = isP2 ? '#ff6a26' : '#352617';
       ctx.lineWidth = isP2 ? 2.4 : 1.6;
       ctx.beginPath();
@@ -923,7 +1326,6 @@
       ctx.stroke();
 
       if (isP2) {
-        // Inner bright white-gold crack core in Phase 2
         ctx.strokeStyle = '#ffe588';
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -932,7 +1334,6 @@
         ctx.stroke();
       }
 
-      // Hollow wooden skull/mask head
       ctx.fillStyle = '#332418';
       ctx.strokeStyle = isP2 ? '#ffbd75' : '#e6cea0';
       ctx.lineWidth = 1.8;
@@ -941,11 +1342,9 @@
       ctx.fill();
       ctx.stroke();
 
-      // Grand crown of branching antlers (right antler visibly broken in Phase 2!)
       ctx.strokeStyle = '#e5cfa0';
       ctx.lineWidth = 3.2;
       ctx.lineCap = 'round';
-      // Left antler (always intact)
       ctx.beginPath();
       ctx.moveTo(px + 40 + sway, py + 24);
       ctx.lineTo(px + 26 + sway, py + 11);
@@ -956,12 +1355,11 @@
       ctx.lineTo(px + 15 + sway, py + 18);
       ctx.stroke();
 
-      // Right antler (snapped jagged stump in Phase 2!)
       ctx.beginPath();
       ctx.moveTo(px + 56 + sway, py + 24);
       if (isP2) {
         ctx.lineTo(px + 68 + sway, py + 14);
-        ctx.lineTo(px + 72 + sway, py + 17); // jagged broken snap
+        ctx.lineTo(px + 72 + sway, py + 17);
         ctx.moveTo(px + 62 + sway, py + 19);
         ctx.lineTo(px + 75 + sway, py + 20);
       } else {
@@ -974,7 +1372,6 @@
       }
       ctx.stroke();
 
-      // Glowing eyes
       ctx.fillStyle = isP2 ? '#ff4920' : '#ffcf54';
       ctx.beginPath();
       ctx.ellipse(px + 43 + sway, py + 32, 3.5, 2.5, 0, 0, Math.PI * 2);
@@ -984,68 +1381,30 @@
       ctx.fillRect(px + 42 + sway, py + 31, 2, 2);
       ctx.fillRect(px + 52 + sway, py + 31, 2, 2);
 
-      // Rising fiery embers in Phase 2
-      if (isP2) {
-        var reduced = prefersReducedMotion();
+      if (isP2 && !prefersReducedMotion()) {
         for (var e = 0; e < 5; e++) {
-          var phase = reduced ? e * 0.2 : ((now * 0.0014 + e * 0.23) % 1);
+          var phase = (now * 0.0014 + e * 0.23) % 1;
           var ex = px + 22 + e * 13 + Math.sin(phase * 6 + e) * 4;
           var ey = py + 76 - phase * 62;
-          ctx.fillStyle = e % 2 === 0 ? 'rgba(255, 130, 45, ' + (1 - phase).toFixed(2) + ')' : 'rgba(255, 224, 110, ' + (1 - phase).toFixed(2) + ')';
+          ctx.fillStyle = e % 2 === 0
+            ? 'rgba(255, 130, 45, ' + (1 - phase).toFixed(2) + ')'
+            : 'rgba(255, 224, 110, ' + (1 - phase).toFixed(2) + ')';
           ctx.fillRect(Math.round(ex), Math.round(ey), 3, 3);
         }
       }
-
-      drawCornerBadge(px, py, sizePx, 'B', '#331c10', '#ffe08a');
       ctx.restore();
-    }
-
-    function drawMonster(m, px, py, now, lang) {
-      if (m.isBoss) {
-        drawBoss(m, px, py, now);
-        return;
-      }
-
-      if (m.kind === 'drowned') {
-        drawDrowned(m, px, py, lang);
-      } else if (m.kind === 'wolf') {
-        drawWolf(m, px, py, lang);
-      } else if (m.kind === 'wraith') {
-        drawWraith(m, px, py, now, lang);
-      }
-
-      // Health bar underneath wounded normal monsters
-      if (m.hp < m.maxHp) {
-        var ratio = Math.max(0, m.hp / m.maxHp);
-        ctx.fillStyle = '#140f0c';
-        ctx.fillRect(px + 6, py + TILE_SIZE - 6, TILE_SIZE - 12, 4);
-        ctx.fillStyle = '#d65047';
-        ctx.fillRect(px + 6, py + TILE_SIZE - 6, Math.round((TILE_SIZE - 12) * ratio), 4);
-      }
     }
 
     function hasGearItem(player, id) {
       return player.gear.indexOf(id) !== -1;
     }
 
-    function drawPlayer(state, px, py, now, lang) {
-      var p = state.player;
-      var hasVest = hasGearItem(p, 'boarhide_vest');
-      var hasCharm = hasGearItem(p, 'salt_charm');
-      var hasRing = hasGearItem(p, 'flint_ring');
-      var hasGloves = hasGearItem(p, 'whetstone_gloves');
-      var hasBoots = hasGearItem(p, 'bog_boots');
-      var hasMedallion = hasGearItem(p, 'silver_medallion');
-      var isSilver = p.blade === 'silver';
-      var isOiled = p.oilCharges[p.blade] > 0;
-
-      ctx.save();
-
-      // 1. Facing chevron on tile edge (world space, NOT flipped)
-      var fdx = p.facing.dx || 0;
-      var fdy = p.facing.dy || 0;
+    function drawFacingChevron(px, py, facing) {
+      var fdx = facing && facing.dx ? facing.dx : 0;
+      var fdy = facing && facing.dy ? facing.dy : 0;
       var chx = px + 24 + fdx * 21;
       var chy = py + 24 + fdy * 21;
+      ctx.save();
       ctx.fillStyle = '#f5c767';
       ctx.strokeStyle = '#140f0b';
       ctx.lineWidth = 1;
@@ -1056,20 +1415,145 @@
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
+    }
 
-      // Ground shadow
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+    function drawRootBands(px, py, footY) {
+      var by = footY - 4;
+      ctx.save();
+      ctx.strokeStyle = '#e3a54b';
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.ellipse(px + 24, py + 43, 13, 4, 0, 0, Math.PI * 2);
+      ctx.moveTo(px + 8, by);
+      ctx.lineTo(px + 40, by - 5);
+      ctx.moveTo(px + 8, by - 5);
+      ctx.lineTo(px + 40, by + 1);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawFlintRingSpark(x, y, now, reduced) {
+      var sparkPulse = reduced ? 1 : 0.8 + 0.25 * Math.sin(now * 0.016) + 0.12 * Math.sin(now * 0.037);
+      ctx.save();
+      var grad = ctx.createRadialGradient(x, y, 0.5, x, y, 8.5 * sparkPulse);
+      grad.addColorStop(0, 'rgba(255, 244, 175, 0.95)');
+      grad.addColorStop(0.35, 'rgba(255, 132, 36, 0.72)');
+      grad.addColorStop(1, 'rgba(255, 92, 20, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(x, y, 8.5 * sparkPulse, 0, Math.PI * 2);
       ctx.fill();
 
-      // Flip horizontally according to last horizontal facing (+1 right, -1 left)
+      ctx.fillStyle = '#fff5b8';
+      ctx.beginPath();
+      ctx.arc(x, y, 1.9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawSwordTrail(hx, hy, dirSign, blade, oiled, trailAlpha, radius) {
+      if (trailAlpha <= 0.02 || prefersReducedMotion()) return;
+      ctx.save();
+      ctx.translate(hx, hy);
+      // Blade points up (-PI/2), tilted by dirSign * (SWORD_REST_RAD + offset)
+      var startAng = -Math.PI * 0.5 + dirSign * (SWORD_REST_RAD - 0.52);
+      var endAng = -Math.PI * 0.5 + dirSign * (SWORD_REST_RAD + 1.22);
+      var ccw = dirSign < 0;
+      var outerColor = oiled
+        ? 'rgba(255, 195, 65, ' + (trailAlpha * 0.58).toFixed(2) + ')'
+        : blade === 'silver'
+          ? 'rgba(180, 232, 255, ' + (trailAlpha * 0.55).toFixed(2) + ')'
+          : 'rgba(232, 238, 245, ' + (trailAlpha * 0.48).toFixed(2) + ')';
+      var innerColor = oiled
+        ? 'rgba(255, 240, 170, ' + (trailAlpha * 0.75).toFixed(2) + ')'
+        : 'rgba(255, 255, 255, ' + (trailAlpha * 0.65).toFixed(2) + ')';
+
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = outerColor;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, startAng, endAng, ccw);
+      ctx.stroke();
+
+      ctx.strokeStyle = innerColor;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius + 1.5, startAng, endAng, ccw);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawFallbackSwordAtHand(hx, hy, dirSign, angle, isSilver, isOiled, now, reduced) {
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.rotate(angle);
+      if (isOiled) {
+        var oa = reduced ? 0.55 : 0.42 + 0.22 * Math.sin(now * 0.01);
+        ctx.strokeStyle = 'rgba(255, 185, 50, ' + oa.toFixed(2) + ')';
+        ctx.lineWidth = 7.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, -2);
+        ctx.lineTo(0, -26);
+        ctx.stroke();
+      }
+      if (isSilver) {
+        ctx.strokeStyle = '#385873';
+        ctx.lineWidth = 4.6;
+        ctx.beginPath();
+        ctx.moveTo(0, 4);
+        ctx.lineTo(0, -25);
+        ctx.stroke();
+        ctx.strokeStyle = '#e6f6ff';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(0, 2);
+        ctx.lineTo(0, -25);
+        ctx.stroke();
+        ctx.strokeStyle = '#92cdf2';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-5, -2);
+        ctx.quadraticCurveTo(0, -5, 5, -2);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = '#1f2429';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(0, 4);
+        ctx.lineTo(0, -22);
+        ctx.stroke();
+        ctx.strokeStyle = '#adb7c2';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(0, 2);
+        ctx.lineTo(0, -22);
+        ctx.stroke();
+        ctx.strokeStyle = '#7e8894';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-5, -2);
+        ctx.lineTo(5, -2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawPlayerFallback(p, px, py, now, swordAngleOffset, trailAlpha, reduced) {
+      var hasVest = hasGearItem(p, 'boarhide_vest');
+      var hasCharm = hasGearItem(p, 'salt_charm');
+      var hasRing = hasGearItem(p, 'flint_ring');
+      var hasGloves = hasGearItem(p, 'whetstone_gloves');
+      var hasBoots = hasGearItem(p, 'bog_boots');
+      var hasMedallion = hasGearItem(p, 'silver_medallion');
+      var isSilver = p.blade === 'silver';
+      var isOiled = p.oilCharges[p.blade] > 0;
+
       ctx.save();
       ctx.translate(px + 24, py);
       ctx.scale(cam.lastHoriz, 1);
       ctx.translate(-24, 0);
 
-      // 2. Boots / Legs (tall green-brown bog_boots vs plain dark boots)
       if (hasBoots) {
         ctx.fillStyle = '#5c723d';
         ctx.strokeStyle = '#dce6c8';
@@ -1078,7 +1562,6 @@
         ctx.strokeRect(15, 31, 7, 12);
         ctx.fillRect(25, 31, 7, 12);
         ctx.strokeRect(25, 31, 7, 12);
-        // Boot cuffs
         ctx.fillStyle = '#7c8f55';
         ctx.fillRect(14, 31, 9, 3);
         ctx.fillRect(24, 31, 9, 3);
@@ -1092,7 +1575,6 @@
         ctx.strokeRect(25, 35, 6, 8);
       }
 
-      // 3. Base hooded cloak & tunic
       ctx.fillStyle = '#363029';
       ctx.strokeStyle = '#e8d7bc';
       ctx.lineWidth = 1.5;
@@ -1106,12 +1588,10 @@
       ctx.fill();
       ctx.stroke();
 
-      // 4. Boarhide vest (bulky brown studded chestplate + wider shoulder pads)
       if (hasVest) {
         ctx.fillStyle = '#7c4c29';
         ctx.strokeStyle = '#f2d9b6';
         ctx.lineWidth = 1.5;
-        // Wider shoulder pads
         ctx.beginPath();
         ctx.ellipse(13, 19, 6, 4.5, -0.2, 0, Math.PI * 2);
         ctx.fill();
@@ -1120,7 +1600,6 @@
         ctx.ellipse(35, 19, 6, 4.5, 0.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        // Studded brigandine chest
         ctx.fillRect(14, 17, 20, 15);
         ctx.strokeRect(14, 17, 20, 15);
         ctx.fillStyle = '#e5be72';
@@ -1130,13 +1609,11 @@
         ctx.fillRect(28, 27, 2.5, 2.5);
       }
 
-      // Belt across waist
       ctx.fillStyle = '#241910';
       ctx.fillRect(13, 30, 22, 3);
       ctx.fillStyle = '#bfa065';
       ctx.fillRect(22, 30, 4, 3);
 
-      // 5. Salt-Woven Charm hanging prominently from the belt on left hip
       if (hasCharm) {
         ctx.strokeStyle = '#e3d9c3';
         ctx.lineWidth = 1.3;
@@ -1158,7 +1635,6 @@
         ctx.stroke();
       }
 
-      // 6. Silver-Etched Medallion on chest (drawn ON TOP of tunic/vest!)
       if (hasMedallion) {
         ctx.strokeStyle = '#cfe6f7';
         ctx.lineWidth = 1.1;
@@ -1174,7 +1650,6 @@
         ctx.arc(24, 24, 3.8, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        // Crisp white glint
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1.2;
         ctx.beginPath();
@@ -1185,7 +1660,6 @@
         ctx.stroke();
       }
 
-      // Hood & face
       ctx.fillStyle = '#473e34';
       ctx.strokeStyle = '#efe0c6';
       ctx.lineWidth = 1.4;
@@ -1198,10 +1672,8 @@
       ctx.fillStyle = '#1d1610';
       ctx.fillRect(25, 11.5, 1.8, 1.8);
 
-      // 7. Off-hand (left side) & Sword-hand (right side) — gauntlets when whetstone_gloves worn
       var handFill = hasGloves ? '#cbd4db' : '#d6b38b';
       var handStroke = hasGloves ? '#313a42' : '#5a432c';
-      // Off-hand
       ctx.fillStyle = handFill;
       ctx.strokeStyle = handStroke;
       ctx.lineWidth = 1.3;
@@ -1209,113 +1681,672 @@
       ctx.arc(11, 27, hasGloves ? 4.3 : 3.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // Sword-hand
       ctx.beginPath();
       ctx.arc(36, 28, hasGloves ? 4.3 : 3.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // 8. Flint-Spark Ring: glowing orange spark at off-hand
       if (hasRing) {
-        var sparkPulse = prefersReducedMotion() ? 1 : 0.8 + 0.25 * Math.sin(now * 0.015);
-        ctx.fillStyle = 'rgba(255, 120, 30, 0.42)';
-        ctx.beginPath();
-        ctx.arc(9, 26, 6.5 * sparkPulse, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ff8024';
-        ctx.beginPath();
-        ctx.arc(9, 26, 3.6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#fff2a8';
-        ctx.beginPath();
-        ctx.arc(9, 26, 1.8, 0, Math.PI * 2);
-        ctx.fill();
+        drawFlintRingSpark(9, 26, now, reduced);
       }
 
-      // 9. Active blade: Steel (broad dark iron + flat guard) vs Silver (bright blue-silver + ornate crescent guard)
-      if (isSilver) {
-        // Silver blade
-        ctx.strokeStyle = '#385873';
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.moveTo(36, 27);
-        ctx.lineTo(44, 7);
-        ctx.stroke();
-        ctx.strokeStyle = '#e6f6ff';
-        ctx.lineWidth = 2.8;
-        ctx.beginPath();
-        ctx.moveTo(36, 27);
-        ctx.lineTo(44, 7);
-        ctx.stroke();
-        // Ornate crescent silver crossguard
-        ctx.strokeStyle = '#92cdf2';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.arc(37, 25, 5, Math.PI * 0.15, Math.PI * 1.15);
-        ctx.stroke();
-      } else {
-        // Steel broadblade
-        ctx.strokeStyle = '#1f2429';
-        ctx.lineWidth = 5.4;
-        ctx.beginPath();
-        ctx.moveTo(36, 28);
-        ctx.lineTo(43, 11);
-        ctx.stroke();
-        ctx.strokeStyle = '#adb7c2';
-        ctx.lineWidth = 3.2;
-        ctx.beginPath();
-        ctx.moveTo(36, 28);
-        ctx.lineTo(43, 11);
-        ctx.stroke();
-        // Flat steel crossguard
-        ctx.strokeStyle = '#7e8894';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(32, 24);
-        ctx.lineTo(41, 28);
-        ctx.stroke();
+      if (trailAlpha > 0.02) {
+        drawSwordTrail(36, 27, 1, p.blade, isOiled, trailAlpha, 22);
       }
-
-      // Oil sheen along the active blade when oiled
-      if (isOiled) {
-        var oilAlpha = prefersReducedMotion() ? 0.85 : 0.6 + 0.35 * Math.sin(now * 0.01);
-        ctx.strokeStyle = 'rgba(255, 195, 65, ' + oilAlpha.toFixed(2) + ')';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.moveTo(37, 24);
-        ctx.lineTo(43.5, isSilver ? 8 : 11);
-        ctx.stroke();
-        ctx.fillStyle = '#ffe58c';
-        ctx.fillRect(40, 14, 2.5, 2.5);
-        ctx.fillRect(38, 20, 2, 2);
-      }
-
-      ctx.restore(); // end horizontal flip
-
-      // 10. Rooted briar bands across boots
-      if (p.rootedTurns > 0) {
-        ctx.strokeStyle = '#e3a54b';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(px + 8, py + 39);
-        ctx.lineTo(px + 40, py + 34);
-        ctx.moveTo(px + 8, py + 34);
-        ctx.lineTo(px + 40, py + 40);
-        ctx.stroke();
-        drawStateTag(
-          px + 24,
-          py,
-          py + TILE_SIZE,
-          t(lang, 'canvas.root_turns', { turns: p.rootedTurns }),
-          '#3b240e',
-          '#ffd26e'
-        );
-      }
+      drawFallbackSwordAtHand(36, 27, 1, SWORD_REST_RAD + swordAngleOffset, isSilver, isOiled, now, reduced);
 
       ctx.restore();
     }
 
-    function drawRootWarningTile(px, py, turnsRemaining, now, lang, showTag) {
+    function computeCombinedTransform(kind, now, opts) {
+      var S = getSpritesApi();
+      var reduced = !!opts.reducedMotion;
+      var idle = S
+        ? S.computeIdleTransform(kind, now, {
+            phaseOffset: opts.phaseOffset || 0,
+            sleeping: !!opts.sleeping,
+            enraged: !!opts.enraged,
+            reducedMotion: reduced
+          })
+        : { dx: 0, dy: 0, scaleX: 1, scaleY: 1, rotation: 0, alpha: 1, pose: 'idle' };
+
+      var dx = idle.dx;
+      var dy = idle.dy;
+      var sx = idle.scaleX;
+      var sy = idle.scaleY;
+      var rot = idle.rotation;
+      var alpha = idle.alpha;
+      var pose = idle.pose;
+      var swordAngleOffset = 0;
+      var trailAlpha = 0;
+      var flashAlpha = 0;
+      var flashColor = null;
+      var hopY = 0;
+
+      if (opts.moveTransform && !opts.moveTransform.done) {
+        hopY = opts.moveTransform.hopY || 0;
+        dy += hopY;
+        sx *= opts.moveTransform.scaleX;
+        sy *= opts.moveTransform.scaleY;
+      }
+
+      if (opts.attack && S) {
+        var atkTr = S.computeAttackTransform(kind, now - opts.attack.start, opts.attack, {
+          durationMs: opts.attack.duration,
+          reducedMotion: reduced,
+          facingSign: opts.facingSign
+        });
+        if (!atkTr.done) {
+          dx += atkTr.dx;
+          dy += atkTr.dy;
+          sx *= atkTr.scaleX;
+          sy *= atkTr.scaleY;
+          rot += atkTr.rotation;
+          swordAngleOffset = atkTr.swordAngleOffset || 0;
+          trailAlpha = atkTr.trailAlpha || 0;
+          if (atkTr.pose === 'atk') pose = 'atk';
+        }
+      }
+
+      if (opts.cast && S) {
+        var castTr = S.computeCastTransform(now - opts.cast.start, {
+          durationMs: opts.cast.duration,
+          reducedMotion: reduced
+        });
+        if (!castTr.done) {
+          dy += castTr.dy;
+          sx *= castTr.scaleX;
+          sy *= castTr.scaleY;
+        }
+      }
+
+      if (opts.hurt && S) {
+        var hurtTr = S.computeHurtTransform(kind, now - opts.hurt.start, opts.hurt, {
+          durationMs: opts.hurt.duration,
+          reducedMotion: reduced
+        });
+        if (!hurtTr.done) {
+          dx += hurtTr.dx;
+          dy += hurtTr.dy;
+          sy *= hurtTr.scaleY;
+          rot += hurtTr.rotation;
+          flashAlpha = hurtTr.flashAlpha;
+          flashColor = opts.hurt.color || '#ffffff';
+        }
+      }
+
+      if (opts.death && S) {
+        var deathTr = S.computeDeathTransform(
+          kind,
+          now - opts.death.start,
+          { dx: opts.death.knockDx || 1, dy: 0 },
+          { durationMs: opts.death.duration, reducedMotion: reduced }
+        );
+        dx = deathTr.dx;
+        dy = deathTr.dy;
+        sx = deathTr.scaleX;
+        sy = deathTr.scaleY;
+        rot = deathTr.rotation;
+        alpha = deathTr.alpha;
+        pose = 'idle';
+      }
+
+      return {
+        dx: dx,
+        dy: dy,
+        hopY: hopY,
+        scaleX: sx,
+        scaleY: sy,
+        rotation: rot,
+        alpha: alpha,
+        pose: pose,
+        swordAngleOffset: swordAngleOffset,
+        trailAlpha: trailAlpha,
+        flashAlpha: flashAlpha,
+        flashColor: flashColor
+      };
+    }
+
+    function drawPlayerEntity(state, px, py, moveElapsed, now, lang) {
+      var p = state.player;
+      var S = getSpritesApi();
+      var reduced = prefersReducedMotion();
+
+      if (playerAnim.attack && now - playerAnim.attack.start >= playerAnim.attack.duration) {
+        playerAnim.attack = null;
+      }
+      if (playerAnim.hurt && now - playerAnim.hurt.start >= playerAnim.hurt.duration) {
+        playerAnim.hurt = null;
+      }
+      if (playerAnim.cast && now - playerAnim.cast.start >= playerAnim.cast.duration) {
+        playerAnim.cast = null;
+      }
+
+      var moveTr =
+        S && moveElapsed < SLIDE_MS
+          ? S.computeMoveTransform('hunter', moveElapsed, {
+              durationMs: SLIDE_MS,
+              reducedMotion: reduced
+            })
+          : null;
+
+      var tr = computeCombinedTransform('hunter', now, {
+        reducedMotion: reduced,
+        facingSign: cam.lastHoriz,
+        moveTransform: moveTr,
+        attack: playerAnim.attack,
+        hurt: playerAnim.hurt,
+        cast: playerAnim.cast
+      });
+
+      var footX = px + TILE_SIZE * 0.5;
+      var footY = py + TILE_SIZE - FOOT_OFFSET_Y;
+
+      drawFacingChevron(px, py, p.facing);
+
+      var hopShrink = 1 - Math.min(0.28, Math.max(0, -tr.hopY) * 0.04);
+      drawSoftShadow(footX + tr.dx * 0.35, footY, 13 * hopShrink, 4.2 * hopShrink, 0.46);
+
+      var hunterName = S ? S.selectHunterSprite() : null;
+      var usedSprite = false;
+      var headTopY = py;
+
+      if (hunterName && S) {
+        var metrics = S.getSpriteMetrics(hunterName);
+        var flipped = cam.lastHoriz < 0;
+        var dirSign = flipped ? -1 : 1;
+        var bodyCanvas = metrics
+          ? S.getScaledSprite(hunterName, metrics.drawW, metrics.drawH, backingScale, flipped)
+          : null;
+
+        if (metrics && bodyCanvas) {
+          usedSprite = true;
+          var data = S.getSpriteData();
+          var pivotX = flipped ? metrics.drawW - metrics.footX : metrics.footX;
+          var pivotY = metrics.footY;
+          var overlays = S.selectHunterOverlays(p.gear);
+          var frontDef = data && data.hands && data.hands.front;
+          var backDef = data && data.hands && data.hands.back;
+          var fx = frontDef
+            ? dirSign * (frontDef.x - metrics.entry.footX) * metrics.scale
+            : dirSign * 11;
+          var fy = frontDef
+            ? (frontDef.y - metrics.entry.footY) * metrics.scale
+            : -20;
+          var bx = backDef
+            ? dirSign * (backDef.x - metrics.entry.footX) * metrics.scale
+            : -dirSign * 11;
+          var by = backDef
+            ? (backDef.y - metrics.entry.footY) * metrics.scale
+            : -20;
+          var isOiled = p.oilCharges[p.blade] > 0;
+          var swordAngle = dirSign * (SWORD_REST_RAD + tr.swordAngleOffset);
+          var swordName = S.selectSwordSprite(p.blade);
+
+          ctx.save();
+          ctx.translate(footX + tr.dx, footY + tr.dy);
+          if (tr.rotation) ctx.rotate(tr.rotation);
+          if (tr.scaleX !== 1 || tr.scaleY !== 1) ctx.scale(tr.scaleX, tr.scaleY);
+
+          // 1. Body
+          ctx.drawImage(bodyCanvas, -pivotX, -pivotY, metrics.drawW, metrics.drawH);
+
+          // 2. Overlays before sword (bog_boots, boarhide_vest, silver_medallion, salt_charm)
+          var ovCanvasesBefore = [];
+          for (var ob = 0; ob < overlays.beforeSword.length; ob++) {
+            var bc = S.getScaledSprite(
+              overlays.beforeSword[ob],
+              metrics.drawW,
+              metrics.drawH,
+              backingScale,
+              flipped
+            );
+            if (bc) {
+              ovCanvasesBefore.push(bc);
+              ctx.drawImage(bc, -pivotX, -pivotY, metrics.drawW, metrics.drawH);
+            }
+          }
+
+          // 3. Active sword at hands.front
+          if (swordName) {
+            var sMetrics = S.getSpriteMetrics(swordName);
+            var sCanvas = sMetrics
+              ? S.getScaledSprite(swordName, sMetrics.drawW, sMetrics.drawH, backingScale, flipped)
+              : null;
+            if (sMetrics && sCanvas) {
+              var gripDef = data && data.swords && data.swords[p.blade];
+              var gxPx = gripDef && typeof gripDef.gripX === 'number' ? gripDef.gripX : sMetrics.entry.w * 0.5;
+              var gyPx = gripDef && typeof gripDef.gripY === 'number' ? gripDef.gripY : sMetrics.entry.h * 0.82;
+              var gx = (flipped ? sMetrics.entry.w - gxPx : gxPx) * sMetrics.scale;
+              var gy = gyPx * sMetrics.scale;
+
+              if (tr.trailAlpha > 0.02) {
+                drawSwordTrail(fx, fy, dirSign, p.blade, isOiled, tr.trailAlpha, Math.max(18, gy * 0.85));
+              }
+
+              ctx.save();
+              ctx.translate(fx, fy);
+              ctx.rotate(swordAngle);
+              if (isOiled) {
+                var oilPulse = reduced ? 0.52 : 0.42 + 0.2 * Math.sin(now * 0.01);
+                ctx.save();
+                ctx.strokeStyle = 'rgba(255, 185, 50, ' + oilPulse.toFixed(2) + ')';
+                ctx.lineWidth = Math.max(5, sMetrics.drawW * 0.55);
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(0, -2);
+                ctx.lineTo(0, -gy + 4);
+                ctx.stroke();
+                ctx.restore();
+              }
+              ctx.drawImage(sCanvas, -gx, -gy, sMetrics.drawW, sMetrics.drawH);
+              if (isOiled) {
+                var sScratch = S.getScratchCanvas(sCanvas.width, sCanvas.height);
+                if (sScratch) {
+                  sScratch.ctx.drawImage(sCanvas, 0, 0);
+                  sScratch.ctx.globalCompositeOperation = 'source-atop';
+                  sScratch.ctx.fillStyle = '#ffbe42';
+                  sScratch.ctx.fillRect(0, 0, sCanvas.width, sCanvas.height);
+                  ctx.save();
+                  ctx.globalAlpha *= reduced ? 0.34 : 0.26 + 0.14 * Math.sin(now * 0.01);
+                  ctx.drawImage(
+                    sScratch.canvas,
+                    0,
+                    0,
+                    sCanvas.width,
+                    sCanvas.height,
+                    -gx,
+                    -gy,
+                    sMetrics.drawW,
+                    sMetrics.drawH
+                  );
+                  ctx.restore();
+                }
+              }
+              ctx.restore();
+            }
+          } else {
+            if (tr.trailAlpha > 0.02) {
+              drawSwordTrail(fx, fy, dirSign, p.blade, isOiled, tr.trailAlpha, 22);
+            }
+            drawFallbackSwordAtHand(fx, fy, dirSign, swordAngle, p.blade === 'silver', isOiled, now, reduced);
+          }
+
+          // 4. Overlays after sword (whetstone_gloves)
+          var ovCanvasesAfter = [];
+          for (var oa = 0; oa < overlays.afterSword.length; oa++) {
+            var ac = S.getScaledSprite(
+              overlays.afterSword[oa],
+              metrics.drawW,
+              metrics.drawH,
+              backingScale,
+              flipped
+            );
+            if (ac) {
+              ovCanvasesAfter.push(ac);
+              ctx.drawImage(ac, -pivotX, -pivotY, metrics.drawW, metrics.drawH);
+            }
+          }
+
+          // 5. Flint-spark ring glow at hands.back
+          if (hasGearItem(p, 'flint_ring')) {
+            drawFlintRingSpark(bx, by, now, reduced);
+          }
+
+          // 6. Sprite-shaped hit flash (source-atop on offscreen scratch canvas)
+          if (tr.flashAlpha > 0.02 && tr.flashColor) {
+            var hScratch = S.getScratchCanvas(bodyCanvas.width, bodyCanvas.height);
+            if (hScratch) {
+              hScratch.ctx.drawImage(bodyCanvas, 0, 0);
+              for (var fb = 0; fb < ovCanvasesBefore.length; fb++) {
+                hScratch.ctx.drawImage(ovCanvasesBefore[fb], 0, 0);
+              }
+              for (var fa = 0; fa < ovCanvasesAfter.length; fa++) {
+                hScratch.ctx.drawImage(ovCanvasesAfter[fa], 0, 0);
+              }
+              hScratch.ctx.globalCompositeOperation = 'source-atop';
+              hScratch.ctx.fillStyle = tr.flashColor;
+              hScratch.ctx.fillRect(0, 0, bodyCanvas.width, bodyCanvas.height);
+              ctx.save();
+              ctx.globalAlpha *= Math.min(1, tr.flashAlpha * 0.72);
+              ctx.drawImage(
+                hScratch.canvas,
+                0,
+                0,
+                bodyCanvas.width,
+                bodyCanvas.height,
+                -pivotX,
+                -pivotY,
+                metrics.drawW,
+                metrics.drawH
+              );
+              ctx.restore();
+            }
+          }
+
+          ctx.restore();
+          headTopY = footY + tr.dy - pivotY * tr.scaleY;
+        }
+      }
+
+      if (!usedSprite) {
+        ctx.save();
+        ctx.translate(footX + tr.dx, footY + tr.dy);
+        if (tr.rotation) ctx.rotate(tr.rotation);
+        if (tr.scaleX !== 1 || tr.scaleY !== 1) ctx.scale(tr.scaleX, tr.scaleY);
+        ctx.translate(-TILE_SIZE * 0.5, -(TILE_SIZE - FOOT_OFFSET_Y));
+        drawPlayerFallback(p, 0, 0, now, tr.swordAngleOffset, tr.trailAlpha, reduced);
+        ctx.restore();
+        headTopY = py + tr.dy;
+      }
+
+      if (p.rootedTurns > 0) {
+        drawRootBands(px, py, footY);
+      }
+
+      return {
+        usedSprite: usedSprite,
+        headTopY: headTopY,
+        footX: footX,
+        footY: footY,
+        bottomY: py + TILE_SIZE,
+        rootedTurns: p.rootedTurns
+      };
+    }
+
+    function drawMonsterEntity(item, camX, camY, now) {
+      var m = item.monster;
+      var mv = item.visual;
+      var corpse = item.corpse;
+      var S = getSpritesApi();
+      var reduced = prefersReducedMotion();
+      var sz = item.size;
+      var px = item.worldX - camX;
+      var py = item.worldY - camY;
+      var footX = px + (sz * TILE_SIZE) * 0.5;
+      var footY = py + sz * TILE_SIZE - FOOT_OFFSET_Y;
+      var facing = item.facing || 1;
+      var flipped = facing < 0;
+
+      if (mv && mv.attack && now - mv.attack.start >= mv.attack.duration) {
+        mv.attack = null;
+      }
+      if (mv && mv.hurt && now - mv.hurt.start >= mv.hurt.duration) {
+        mv.hurt = null;
+      }
+
+      var phaseOffset = S ? (S.hashString(item.id) % 628) / 100 : 0;
+      var enraged = !!(m.isBoss && m.phase === 2);
+
+      var tr = computeCombinedTransform(m.kind, now, {
+        phaseOffset: phaseOffset,
+        sleeping: !corpse && !m.awake,
+        enraged: enraged,
+        reducedMotion: reduced,
+        facingSign: facing,
+        moveTransform: mv ? mv.moveTransform : null,
+        attack: mv ? mv.attack : null,
+        hurt: corpse ? corpse.hurt : mv ? mv.hurt : null,
+        death: corpse
+      });
+
+      var isMist = m.kind === 'wraith' && m.intangibleTurns > 0;
+      var selected = S
+        ? S.selectMonsterSprite(m.kind, {
+            attacking: !corpse && tr.pose === 'atk',
+            enraged: enraged
+          })
+        : { name: null, fallbackGlow: false };
+
+      var usedSprite = false;
+      var headTopY = py;
+
+      if (selected.name && S) {
+        var metrics = S.getSpriteMetrics(selected.name);
+        if (metrics) {
+          usedSprite = true;
+
+          // Soft oval shadow at feet
+          var hopShrink = 1 - Math.min(0.28, Math.max(0, -tr.hopY) * 0.04);
+          var shadowRx = (m.isBoss ? 36 : 15) * hopShrink;
+          var shadowRy = (m.isBoss ? 10 : 4.5) * hopShrink;
+          var shadowAlpha = (m.kind === 'wraith' ? 0.25 : 0.48) * tr.alpha;
+          drawSoftShadow(footX + tr.dx * 0.35, footY, shadowRx, shadowRy, shadowAlpha);
+
+          // Enraged boss pulsing glow (extra bright if boss_rage/boss_rage_atk fell back)
+          if (m.isBoss && (enraged || selected.fallbackGlow)) {
+            var pulse = reduced ? 0.85 : 0.72 + 0.28 * Math.sin(now * 0.008);
+            var glowAlpha = (selected.fallbackGlow ? 0.42 : 0.28) * pulse * tr.alpha;
+            ctx.save();
+            var gx = footX + tr.dx;
+            var gy = footY + tr.dy - metrics.drawH * 0.48;
+            var gr = Math.max(metrics.drawW, metrics.drawH) * 0.58;
+            var rad = ctx.createRadialGradient(gx, gy, gr * 0.15, gx, gy, gr);
+            rad.addColorStop(0, 'rgba(255, 118, 36, ' + glowAlpha.toFixed(2) + ')');
+            rad.addColorStop(0.55, 'rgba(220, 56, 18, ' + (glowAlpha * 0.55).toFixed(2) + ')');
+            rad.addColorStop(1, 'rgba(220, 56, 18, 0)');
+            ctx.fillStyle = rad;
+            ctx.beginPath();
+            ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
+          var drawAlpha = isMist ? tr.alpha * 0.5 : tr.alpha;
+          var baseTint = isMist ? '#9ed8ff' : null;
+          var baseTintAlpha = isMist ? 0.48 : 0;
+
+          var res = S.drawSingleSprite(ctx, selected.name, footX, footY, {
+            backingScale: backingScale,
+            flipped: flipped,
+            transform: {
+              dx: tr.dx,
+              dy: tr.dy,
+              scaleX: tr.scaleX,
+              scaleY: tr.scaleY,
+              rotation: tr.rotation,
+              alpha: drawAlpha
+            },
+            tintColor: baseTint,
+            tintAlpha: baseTintAlpha
+          });
+
+          // Sprite-shaped hit flash (source-atop)
+          if (tr.flashAlpha > 0.02 && tr.flashColor) {
+            S.drawSingleSprite(ctx, selected.name, footX, footY, {
+              backingScale: backingScale,
+              flipped: flipped,
+              transform: {
+                dx: tr.dx,
+                dy: tr.dy,
+                scaleX: tr.scaleX,
+                scaleY: tr.scaleY,
+                rotation: tr.rotation,
+                alpha: Math.min(1, tr.flashAlpha * 0.72 * tr.alpha)
+              },
+              tintColor: tr.flashColor,
+              tintMode: 'replace'
+            });
+          }
+
+          if (res) {
+            headTopY = res.topY;
+          }
+        }
+      }
+
+      if (!usedSprite) {
+        ctx.save();
+        ctx.globalAlpha *= Math.max(0, Math.min(1, tr.alpha));
+        ctx.translate(footX + tr.dx, footY + tr.dy);
+        if (tr.rotation) ctx.rotate(tr.rotation);
+        if (tr.scaleX !== 1 || tr.scaleY !== 1) ctx.scale(tr.scaleX, tr.scaleY);
+        if (flipped && !m.isBoss) {
+          ctx.scale(-1, 1);
+        }
+        ctx.translate(-(sz * TILE_SIZE) * 0.5, -(sz * TILE_SIZE - FOOT_OFFSET_Y));
+        if (m.isBoss) {
+          drawBossFallback(m, 0, 0, now);
+        } else if (m.kind === 'drowned') {
+          drawDrownedFallback(m, 0, 0);
+        } else if (m.kind === 'wolf') {
+          drawWolfFallback(m, 0, 0);
+        } else if (m.kind === 'wraith') {
+          drawWraithFallback(m, 0, 0);
+        }
+        ctx.restore();
+        headTopY = py + tr.dy;
+      }
+
+      return {
+        usedSprite: usedSprite,
+        headTopY: headTopY,
+        footX: footX + tr.dx,
+        footY: footY,
+        bottomY: py + sz * TILE_SIZE,
+        px: px,
+        py: py,
+        size: sz
+      };
+    }
+
+    function updateMonsterVisuals(state, now) {
+      var MapGen = NS.MapGen;
+      var S = getSpritesApi();
+      var reduced = prefersReducedMotion();
+
+      if (trackedFloor !== state.floor) {
+        monsterVisuals = {};
+        trackedFloor = state.floor;
+      }
+
+      var aliveIds = {};
+      var list = state.map.monsters;
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i];
+        if (m.hp <= 0) continue;
+        aliveIds[m.id] = true;
+
+        var vis = NS.Engine.isMonsterVisible(state, m);
+        var sz = MapGen.getMonsterSize(m);
+        var targetWx = m.x * TILE_SIZE;
+        var targetWy = m.y * TILE_SIZE;
+        var mcx = m.x + (sz - 1) * 0.5;
+        var existing = monsterVisuals[m.id];
+
+        var facing = existing ? existing.facing : 1;
+        if (state.player.x > mcx + 0.01) {
+          facing = 1;
+        } else if (state.player.x < mcx - 0.01) {
+          facing = -1;
+        }
+
+        if (!existing) {
+          existing = ensureMonsterVisual(m.id, m.x, m.y, facing);
+          existing.seenLastFrame = vis;
+        } else {
+          var jumpDist = Math.abs(m.x - existing.tileX) + Math.abs(m.y - existing.tileY);
+          if (!existing.seenLastFrame || reduced || jumpDist > 2) {
+            existing.worldX = targetWx;
+            existing.worldY = targetWy;
+            existing.fromX = targetWx;
+            existing.fromY = targetWy;
+            existing.toX = targetWx;
+            existing.toY = targetWy;
+            existing.tileX = m.x;
+            existing.tileY = m.y;
+            existing.moveStart = 0;
+            existing.moveDuration = 0;
+            existing.moveTransform = null;
+          } else if (m.x !== existing.tileX || m.y !== existing.tileY) {
+            existing.fromX = existing.worldX;
+            existing.fromY = existing.worldY;
+            existing.toX = targetWx;
+            existing.toY = targetWy;
+            existing.tileX = m.x;
+            existing.tileY = m.y;
+            existing.moveStart = now;
+            existing.moveDuration = S && S.MOVE_MS[m.kind] ? S.MOVE_MS[m.kind] : SLIDE_MS;
+            existing.dustSpawned = false;
+          }
+
+          if (existing.moveDuration > 0 && S) {
+            var mt = S.computeMoveTransform(m.kind, now - existing.moveStart, {
+              durationMs: existing.moveDuration,
+              reducedMotion: reduced
+            });
+            existing.worldX = existing.fromX + (existing.toX - existing.fromX) * mt.progress;
+            existing.worldY = existing.fromY + (existing.toY - existing.fromY) * mt.progress;
+            existing.moveTransform = mt;
+            if (mt.done) {
+              existing.worldX = existing.toX;
+              existing.worldY = existing.toY;
+              existing.moveDuration = 0;
+              existing.moveTransform = null;
+              if (m.isBoss && !existing.dustSpawned && vis && !reduced) {
+                existing.dustSpawned = true;
+                spawnBurstParticles(
+                  existing.worldX + TILE_SIZE,
+                  existing.worldY + TILE_SIZE * 2 - FOOT_OFFSET_Y,
+                  6,
+                  now,
+                  {
+                    angleMin: -Math.PI * 0.95,
+                    angleMax: -Math.PI * 0.05,
+                    speedMin: 14,
+                    speedMax: 42,
+                    gravity: 16,
+                    sizeMin: 2.5,
+                    sizeMax: 5,
+                    durMin: 200,
+                    durMax: 360,
+                    spreadX: 36,
+                    spreadY: 4,
+                    colors: ['#8a7962', '#615444', '#b09e82'],
+                    shape: 'circle'
+                  }
+                );
+              }
+            }
+          } else {
+            existing.worldX = targetWx;
+            existing.worldY = targetWy;
+            existing.moveTransform = null;
+          }
+
+          existing.facing = facing;
+          existing.seenLastFrame = vis;
+        }
+
+        // Enraged boss drifting embers
+        if (m.isBoss && m.phase === 2 && vis && !reduced) {
+          if (now - existing.lastEmberAt >= 95) {
+            existing.lastEmberAt = now;
+            spawnParticle({
+              x: existing.worldX + 18 + Math.random() * 60,
+              y: existing.worldY + 34 + Math.random() * 48,
+              vx: (Math.random() - 0.5) * 18,
+              vy: -(24 + Math.random() * 34),
+              gravity: -6,
+              size: 2 + Math.random() * 2.2,
+              color: Math.random() < 0.5 ? '#ff842b' : '#ffe07d',
+              start: now,
+              duration: 550 + Math.random() * 450,
+              shape: 'circle'
+            });
+          }
+        }
+      }
+
+      var keys = Object.keys(monsterVisuals);
+      for (var k = 0; k < keys.length; k++) {
+        if (!aliveIds[keys[k]]) {
+          delete monsterVisuals[keys[k]];
+        }
+      }
+    }
+
+    function drawRootWarningUnder(px, py, turnsRemaining, now) {
       var pulse = prefersReducedMotion() ? 0.8 : 0.55 + 0.45 * Math.sin(now * 0.012);
       var urgent = turnsRemaining <= 1;
       ctx.save();
@@ -1323,13 +2354,7 @@
         ? 'rgba(225, 102, 34, ' + (0.26 + 0.22 * pulse).toFixed(2) + ')'
         : 'rgba(218, 160, 44, ' + (0.18 + 0.16 * pulse).toFixed(2) + ')';
       ctx.fillRect(px + 2, py + 2, TILE_SIZE - 4, TILE_SIZE - 4);
-      ctx.strokeStyle = urgent ? '#ffbe55' : '#ffe182';
-      ctx.lineWidth = 2.4;
-      ctx.setLineDash([6, 3]);
-      ctx.strokeRect(px + 3, py + 3, TILE_SIZE - 6, TILE_SIZE - 6);
-      ctx.setLineDash([]);
 
-      // Crossed thorns
       ctx.strokeStyle = urgent ? '#f5883b' : '#e6b84c';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
@@ -1338,13 +2363,25 @@
       ctx.moveTo(px + TILE_SIZE - 8, py + 8);
       ctx.lineTo(px + 8, py + TILE_SIZE - 8);
       ctx.stroke();
+      ctx.restore();
+    }
 
-      // Clear turn countdown numeral right in the tile center
+    function drawRootWarningOver(px, py, turnsRemaining, lang, showTag) {
+      var urgent = turnsRemaining <= 1;
+      ctx.save();
+      ctx.strokeStyle = urgent ? '#ffbe55' : '#ffe182';
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([6, 3]);
+      ctx.strokeRect(px + 3, py + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+      ctx.setLineDash([]);
+
+      // Crisp turn countdown numeral always readable on top of sprites
       ctx.font = 'bold 16px ' + CANVAS_FONT;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#120a05';
-      ctx.fillText(String(turnsRemaining), px + TILE_SIZE / 2 + 1, py + TILE_SIZE / 2 + 1);
+      ctx.strokeStyle = 'rgba(12, 8, 4, 0.92)';
+      ctx.lineWidth = 3.5;
+      ctx.strokeText(String(turnsRemaining), px + TILE_SIZE / 2, py + TILE_SIZE / 2);
       ctx.fillStyle = '#fff0b3';
       ctx.fillText(String(turnsRemaining), px + TILE_SIZE / 2, py + TILE_SIZE / 2);
 
@@ -1359,6 +2396,235 @@
         );
       }
       ctx.restore();
+    }
+
+    function drawFireCones(camX, camY, now) {
+      var reduced = prefersReducedMotion();
+      var activeCones = [];
+      for (var fc = 0; fc < effects.cones.length; fc++) {
+        var cone = effects.cones[fc];
+        var rawAge = (now - cone.start) / cone.duration;
+        if (rawAge >= 1 || rawAge < 0) continue;
+        activeCones.push(cone);
+
+        ctx.save();
+        for (var ct = 0; ct < cone.tiles.length; ct++) {
+          var tilePos = cone.tiles[ct];
+          var dist =
+            Math.abs(tilePos.x - cone.originX) + Math.abs(tilePos.y - cone.originY);
+          var delay = reduced ? 0 : Math.min(130, Math.max(0, dist - 1) * 26);
+          var localDur = Math.max(120, cone.duration - delay);
+          var localAge = (now - cone.start - delay) / localDur;
+          if (localAge < 0 || localAge >= 1) continue;
+
+          var fade = 1 - localAge;
+          var cx = tilePos.x * TILE_SIZE - camX;
+          var cy = tilePos.y * TILE_SIZE - camY;
+          var tileHash = (tilePos.x * 29 + tilePos.y * 53) & 31;
+
+          // Tile coverage glow so affected tiles are unmistakably clear
+          ctx.fillStyle = 'rgba(245, 106, 28, ' + (fade * 0.44).toFixed(2) + ')';
+          ctx.fillRect(cx + 2, cy + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+          ctx.strokeStyle = 'rgba(255, 198, 88, ' + (fade * 0.55).toFixed(2) + ')';
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(cx + 3, cy + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+
+          // Layered flickering flame tongues covering the tile
+          var tongues = 3;
+          for (var ti = 0; ti < tongues; ti++) {
+            var baseX = cx + 11 + ti * 13 + ((tileHash + ti * 7) % 5) - 2;
+            var baseY = cy + TILE_SIZE - 6;
+            var flickerPhase = reduced ? ti * 1.1 : now * 0.025 + tileHash + ti * 2.1;
+            var sway = reduced ? 0 : Math.sin(flickerPhase) * 3.5;
+            var height = (22 + ((ti + tileHash) % 2) * 10 + (reduced ? 0 : Math.cos(flickerPhase * 1.3) * 4)) * (0.45 + 0.55 * fade);
+            var halfW = 8.5 * (0.55 + 0.45 * fade);
+
+            // Outer orange flame
+            ctx.fillStyle = 'rgba(245, 112, 32, ' + (fade * 0.85).toFixed(2) + ')';
+            ctx.beginPath();
+            ctx.moveTo(baseX, baseY);
+            ctx.quadraticCurveTo(baseX - halfW, baseY - height * 0.45, baseX + sway, baseY - height);
+            ctx.quadraticCurveTo(baseX + halfW, baseY - height * 0.45, baseX, baseY);
+            ctx.closePath();
+            ctx.fill();
+
+            // Inner bright gold core
+            ctx.fillStyle = 'rgba(255, 224, 112, ' + (fade * 0.82).toFixed(2) + ')';
+            ctx.beginPath();
+            ctx.moveTo(baseX, baseY - 2);
+            ctx.quadraticCurveTo(baseX - halfW * 0.52, baseY - height * 0.36, baseX + sway * 0.6, baseY - height * 0.66);
+            ctx.quadraticCurveTo(baseX + halfW * 0.52, baseY - height * 0.36, baseX, baseY - 2);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+      effects.cones = activeCones;
+    }
+
+    function drawRootSnaps(camX, camY, now) {
+      var activeSnaps = [];
+      for (var rs = 0; rs < effects.snaps.length; rs++) {
+        var snap = effects.snaps[rs];
+        var sAge = (now - snap.start) / snap.duration;
+        if (sAge >= 1 || sAge < 0) continue;
+        activeSnaps.push(snap);
+
+        var sx = snap.x * TILE_SIZE - camX;
+        var sy = snap.y * TILE_SIZE - camY;
+        var rise = sAge < 0.28 ? sAge / 0.28 : 1 - (sAge - 0.28) / 0.72 * 0.35;
+        var alpha = sAge < 0.5 ? 1 : Math.max(0, 1 - (sAge - 0.5) / 0.5);
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        // Ground crack burst ring
+        ctx.strokeStyle = 'rgba(255, 178, 72, ' + (alpha * 0.85).toFixed(2) + ')';
+        ctx.lineWidth = 2.4;
+        ctx.strokeRect(sx + 3, sy + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+
+        // Thorny roots bursting up from the tile
+        var stalks = [
+          { bx: 11, tx: 7, h: 34, bend: -5 },
+          { bx: 19, tx: 16, h: 42, bend: 4 },
+          { bx: 26, tx: 29, h: 40, bend: -4 },
+          { bx: 35, tx: 40, h: 32, bend: 5 }
+        ];
+        ctx.lineCap = 'round';
+        for (var st = 0; st < stalks.length; st++) {
+          var k = stalks[st];
+          var curH = k.h * rise;
+          var baseY = sy + TILE_SIZE - 4;
+          var tipY = baseY - curH;
+          var midX = sx + (k.bx + k.tx) * 0.5 + k.bend * rise;
+          var midY = baseY - curH * 0.55;
+
+          ctx.strokeStyle = '#3b2412';
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.moveTo(sx + k.bx, baseY);
+          ctx.quadraticCurveTo(midX, midY, sx + k.tx, tipY);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#c9883a';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(sx + k.bx, baseY);
+          ctx.quadraticCurveTo(midX, midY, sx + k.tx, tipY);
+          ctx.stroke();
+
+          // Small thorns
+          if (rise > 0.35) {
+            ctx.strokeStyle = '#f2c166';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(midX, midY);
+            ctx.lineTo(midX + (st % 2 === 0 ? -5 : 5), midY - 4);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+      effects.snaps = activeSnaps;
+    }
+
+    function drawPickups(camX, camY, playerWorldX, playerWorldY, now) {
+      var active = [];
+      for (var i = 0; i < effects.pickups.length; i++) {
+        var pk = effects.pickups[i];
+        var u = (now - pk.start) / pk.duration;
+        if (u >= 1 || u < 0) continue;
+        active.push(pk);
+
+        var ease = 1 - (1 - u) * (1 - u);
+        var wx = pk.fromX + (playerWorldX - pk.fromX) * ease;
+        var wy = pk.fromY + (playerWorldY - pk.fromY) * ease - Math.sin(u * Math.PI) * 16;
+        var scale = 1 - u * 0.3;
+
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - u);
+        ctx.translate(wx - camX + 24, wy - camY + 24);
+        ctx.scale(scale, scale);
+        ctx.translate(-24, -24);
+        drawItem(pk.item, 0, 0, now, false);
+        ctx.restore();
+      }
+      effects.pickups = active;
+    }
+
+    function drawRings(camX, camY, now) {
+      var active = [];
+      for (var i = 0; i < effects.rings.length; i++) {
+        var r = effects.rings[i];
+        var u = (now - r.start) / r.duration;
+        if (u >= 1 || u < 0) continue;
+        active.push(r);
+
+        var ease = 1 - (1 - u) * (1 - u);
+        var radius = prefersReducedMotion() ? 24 : 10 + ease * 36;
+        var alpha = Math.max(0, 1 - u);
+        var rx = r.worldX - camX;
+        var ry = r.worldY - camY;
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 215, 96, ' + (alpha * 0.45).toFixed(2) + ')';
+        ctx.lineWidth = 6 * (1 - u * 0.5);
+        ctx.beginPath();
+        ctx.ellipse(rx, ry, radius, radius * 0.52, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255, 245, 185, ' + (alpha * 0.9).toFixed(2) + ')';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(rx, ry, radius, radius * 0.52, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      effects.rings = active;
+    }
+
+    function updateAndDrawParticles(camX, camY, now, dt) {
+      if (prefersReducedMotion()) {
+        effects.particles = [];
+        return;
+      }
+      var active = [];
+      for (var i = 0; i < effects.particles.length; i++) {
+        var p = effects.particles[i];
+        var age = (now - p.start) / p.duration;
+        if (age >= 1 || age < 0) continue;
+        p.vy += p.gravity * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        active.push(p);
+
+        var sx = p.x - camX;
+        var sy = p.y - camY;
+        if (sx < -12 || sx > LOGICAL_W + 12 || sy < -12 || sy > LOGICAL_H + 12) continue;
+
+        var alpha = Math.max(0, 1 - age);
+        var sz = Math.max(1, p.size * (1 - age * 0.45));
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = p.color;
+        if (p.shape === 'circle') {
+          ctx.beginPath();
+          ctx.arc(sx, sy, sz * 0.55, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (p.shape === 'sparkle') {
+          ctx.beginPath();
+          ctx.moveTo(sx, sy - sz);
+          ctx.lineTo(sx + sz * 0.45, sy);
+          ctx.lineTo(sx, sy + sz);
+          ctx.lineTo(sx - sz * 0.45, sy);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.fillRect(sx - sz * 0.5, sy - sz * 0.5, sz, sz);
+        }
+        ctx.restore();
+      }
+      effects.particles = active;
     }
 
     function drawOffscreenArrows(state, camX, camY) {
@@ -1377,21 +2643,20 @@
         var sw = sz * TILE_SIZE;
         var sh = sz * TILE_SIZE;
 
-        // If any part of monster is on-screen, no arrow needed
-        if (sx + sw > 0 && sx < canvas.width && sy + sh > 0 && sy < canvas.height) {
+        if (sx + sw > 0 && sx < LOGICAL_W && sy + sh > 0 && sy < LOGICAL_H) {
           continue;
         }
 
-        var cx = canvas.width / 2;
-        var cy = canvas.height / 2;
+        var cx = LOGICAL_W / 2;
+        var cy = LOGICAL_H / 2;
         var tx = sx + sw / 2;
         var ty = sy + sh / 2;
         var dx = tx - cx;
         var dy = ty - cy;
         if (dx === 0 && dy === 0) continue;
 
-        var halfW = canvas.width / 2 - margin;
-        var halfH = canvas.height / 2 - margin;
+        var halfW = LOGICAL_W / 2 - margin;
+        var halfH = LOGICAL_H / 2 - margin;
         var scaleX = dx !== 0 ? Math.abs(halfW / dx) : 1e9;
         var scaleY = dy !== 0 ? Math.abs(halfH / dy) : 1e9;
         var scale = Math.min(scaleX, scaleY);
@@ -1434,10 +2699,9 @@
       var boxW = mmW + pad * 2;
       var boxH = mmH + pad * 2;
 
-      var rightX = canvas.width - boxW - 10;
+      var rightX = LOGICAL_W - boxW - 10;
       var topY = 10;
 
-      // Move minimap to top-left if player sprite would be underneath it
       var underTopRight =
         playerScreenX + TILE_SIZE > rightX - 6 &&
         playerScreenX < rightX + boxW + 6 &&
@@ -1454,7 +2718,6 @@
       ctx.lineWidth = 1;
       ctx.strokeRect(boxX + 0.5, topY + 0.5, boxW - 1, boxH - 1);
 
-      // Explored terrain only (never show unexplored tiles)
       for (var y = 0; y < map.height; y++) {
         for (var x = 0; x < map.width; x++) {
           var i = y * map.width + x;
@@ -1472,7 +2735,6 @@
         }
       }
 
-      // Remembered items on explored tiles
       for (var ii = 0; ii < map.items.length; ii++) {
         var it = map.items[ii];
         if (!map.explored[it.y * map.width + it.x]) continue;
@@ -1481,7 +2743,6 @@
         ctx.fillRect(ox + it.x * MINIMAP_TILE + 1, oy + it.y * MINIMAP_TILE + 1, 2, 2);
       }
 
-      // Currently visible monsters only
       for (var mi = 0; mi < map.monsters.length; mi++) {
         var m = map.monsters[mi];
         if (m.hp <= 0) continue;
@@ -1496,7 +2757,6 @@
         );
       }
 
-      // Player (bright)
       ctx.fillStyle = '#fff9d9';
       ctx.fillRect(
         ox + state.player.x * MINIMAP_TILE,
@@ -1505,11 +2765,10 @@
         MINIMAP_TILE
       );
 
-      // Camera view rectangle
       var vx = ox + Math.round((camX / TILE_SIZE) * MINIMAP_TILE);
       var vy = oy + Math.round((camY / TILE_SIZE) * MINIMAP_TILE);
-      var vw = Math.round((canvas.width / TILE_SIZE) * MINIMAP_TILE);
-      var vh = Math.round((canvas.height / TILE_SIZE) * MINIMAP_TILE);
+      var vw = Math.round((LOGICAL_W / TILE_SIZE) * MINIMAP_TILE);
+      var vh = Math.round((LOGICAL_H / TILE_SIZE) * MINIMAP_TILE);
       ctx.strokeStyle = 'rgba(240, 205, 135, 0.78)';
       ctx.lineWidth = 1;
       ctx.strokeRect(vx + 0.5, vy + 0.5, vw - 1, vh - 1);
@@ -1530,10 +2789,9 @@
 
       var barW = 440;
       var barH = 38;
-      var x = Math.round((canvas.width - barW) / 2);
-      // Place at bottom by default; move to top-center if player is near the bottom so it never hides player
-      var placeTop = playerScreenY + TILE_SIZE > canvas.height - barH - 22;
-      var y = placeTop ? 12 : canvas.height - barH - 10;
+      var x = Math.round((LOGICAL_W - barW) / 2);
+      var placeTop = playerScreenY + TILE_SIZE > LOGICAL_H - barH - 22;
+      var y = placeTop ? 12 : LOGICAL_H - barH - 10;
 
       var bossName = NS.I18n
         ? NS.I18n.resolveMonsterName(lang, 'boss', boss.bossIndex, boss.name)
@@ -1570,7 +2828,6 @@
       ctx.fillStyle = isP2 ? '#e04f26' : '#c96f2d';
       ctx.fillRect(trackX, trackY, Math.round(trackW * ratio), trackH);
 
-      // 50% Phase 2 threshold tick
       ctx.fillStyle = '#ffe599';
       ctx.fillRect(trackX + Math.round(trackW * 0.5), trackY, 2, trackH);
       ctx.strokeStyle = '#4c3b29';
@@ -1581,10 +2838,17 @@
 
     function render(state, now, lang, options) {
       if (!state || !state.map) return;
-      now = now || performance.now();
+      now = now || (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
       lang = lang || 'en';
       options = options || {};
       var showMinimap = options.showMinimap !== false;
+
+      syncBackingStore();
+      var S = getSpritesApi();
+      if (S && S.ensureLoaded) S.ensureLoaded();
+
+      var dt = lastFrameTime > 0 ? Math.min(0.05, Math.max(0, (now - lastFrameTime) / 1000)) : 0;
+      lastFrameTime = now;
 
       var map = state.map;
       var w = map.width;
@@ -1596,11 +2860,13 @@
         : 0.96 + 0.04 * Math.sin(now * 0.008) + 0.02 * Math.sin(now * 0.021);
 
       var view = sampleCamera(state, now);
+      updateMonsterVisuals(state, now);
+
       var shakeX = 0;
       var shakeY = 0;
       if (effects.shake) {
         var sAge = (now - effects.shake.start) / effects.shake.duration;
-        if (sAge >= 1) {
+        if (sAge >= 1 || sAge < 0 || prefersReducedMotion()) {
           effects.shake = null;
         } else {
           var decay = (1 - sAge) * effects.shake.mag;
@@ -1613,13 +2879,12 @@
       var camY = view.camY + shakeY;
 
       ctx.fillStyle = '#0d0c0a';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
-      // Visible tile range only
       var startCol = Math.max(0, Math.floor(camX / TILE_SIZE));
-      var endCol = Math.min(w - 1, Math.floor((camX + canvas.width - 1) / TILE_SIZE));
+      var endCol = Math.min(w - 1, Math.floor((camX + LOGICAL_W - 1) / TILE_SIZE));
       var startRow = Math.max(0, Math.floor(camY / TILE_SIZE));
-      var endRow = Math.min(h - 1, Math.floor((camY + canvas.height - 1) / TILE_SIZE));
+      var endRow = Math.min(h - 1, Math.floor((camY + LOGICAL_H - 1) / TILE_SIZE));
 
       // 1. Tiles in view
       for (var y = startRow; y <= endRow; y++) {
@@ -1658,104 +2923,158 @@
         var ix = it.x * TILE_SIZE - camX;
         var iy = it.y * TILE_SIZE - camY;
         if (state.visible[itIdx]) {
-          drawItem(it, ix, iy);
+          drawItem(it, ix, iy, now, true);
         } else if (map.explored[itIdx]) {
           ctx.save();
           ctx.globalAlpha = 0.38;
-          drawItem(it, ix, iy);
+          drawItem(it, ix, iy, now, false);
           ctx.restore();
         }
       }
 
-      // 3. Pending boss root warnings (all warned tiles, with turns remaining)
+      // 3. Pending boss root warning floor fills (under entities)
       for (var rt = 0; rt < state.pendingRoots.length; rt++) {
         var trap = state.pendingRoots[rt];
         var trapTiles = trap.tiles && trap.tiles.length > 0 ? trap.tiles : [{ x: trap.x, y: trap.y }];
         for (var tt = 0; tt < trapTiles.length; tt++) {
           var trt = trapTiles[tt];
           if (trt.x < startCol - 1 || trt.x > endCol + 1 || trt.y < startRow - 1 || trt.y > endRow + 1) continue;
-          var isCenter = trt.x === trap.x && trt.y === trap.y;
-          drawRootWarningTile(
+          drawRootWarningUnder(
             trt.x * TILE_SIZE - camX,
             trt.y * TILE_SIZE - camY,
             trap.turnsRemaining,
-            now,
-            lang,
-            isCenter
+            now
           );
         }
       }
 
-      // 4. Fire cone animations (in camera coordinates)
-      var activeCones = [];
-      for (var fc = 0; fc < effects.cones.length; fc++) {
-        var cone = effects.cones[fc];
-        var age = (now - cone.start) / cone.duration;
-        if (age >= 1) continue;
-        activeCones.push(cone);
-        ctx.save();
-        for (var ct = 0; ct < cone.tiles.length; ct++) {
-          var tilePos = cone.tiles[ct];
-          var cx = tilePos.x * TILE_SIZE - camX;
-          var cy = tilePos.y * TILE_SIZE - camY;
-          ctx.fillStyle = 'rgba(245, 118, 38, ' + ((1 - age) * 0.72).toFixed(2) + ')';
-          ctx.fillRect(cx + 4, cy + 4, TILE_SIZE - 8, TILE_SIZE - 8);
-          ctx.fillStyle = 'rgba(255, 226, 120, ' + ((1 - age) * 0.68).toFixed(2) + ')';
-          ctx.fillRect(cx + 12, cy + 12, TILE_SIZE - 24, TILE_SIZE - 24);
-        }
-        ctx.restore();
-      }
-      effects.cones = activeCones;
+      // 4. Fire cone flame animations
+      drawFireCones(camX, camY, now);
 
-      // 5. Root snap bursts
-      var activeSnaps = [];
-      for (var rs = 0; rs < effects.snaps.length; rs++) {
-        var snap = effects.snaps[rs];
-        var sAge = (now - snap.start) / snap.duration;
-        if (sAge >= 1) continue;
-        activeSnaps.push(snap);
-        ctx.save();
-        ctx.strokeStyle = 'rgba(255, 178, 72, ' + (1 - sAge).toFixed(2) + ')';
-        ctx.lineWidth = 4;
-        ctx.strokeRect(
-          snap.x * TILE_SIZE - camX + 2,
-          snap.y * TILE_SIZE - camY + 2,
-          TILE_SIZE - 4,
-          TILE_SIZE - 4
-        );
-        ctx.restore();
-      }
-      effects.snaps = activeSnaps;
+      // 5. Level-up golden rings (under hunter feet)
+      drawRings(camX, camY, now);
 
-      // 6. Monsters (seen if ANY body tile is visible)
+      // 6. Y-sorted entities: corpses, living visible monsters, and hunter
+      var renderables = [];
+      var activeCorpses = [];
+      for (var ci = 0; ci < effects.corpses.length; ci++) {
+        var cp = effects.corpses[ci];
+        var cAge = (now - cp.start) / cp.duration;
+        if (cAge >= 1 || cAge < 0) continue;
+        activeCorpses.push(cp);
+        renderables.push({
+          type: 'corpse',
+          id: cp.id,
+          sortKey: 'c_' + cp.id,
+          layerBias: -1,
+          monster: cp,
+          corpse: cp,
+          visual: null,
+          size: cp.size,
+          worldX: cp.worldX,
+          worldY: cp.worldY,
+          facing: cp.facing,
+          footX: cp.worldX + cp.size * TILE_SIZE * 0.5,
+          footY: cp.worldY + cp.size * TILE_SIZE - FOOT_OFFSET_Y
+        });
+      }
+      effects.corpses = activeCorpses;
+
       for (var mi = 0; mi < map.monsters.length; mi++) {
         var m = map.monsters[mi];
         if (m.hp <= 0) continue;
         if (!NS.Engine.isMonsterVisible(state, m)) continue;
         var sz = MapGen.getMonsterSize(m);
+        var mv = monsterVisuals[m.id];
+        var mwx = mv ? mv.worldX : m.x * TILE_SIZE;
+        var mwy = mv ? mv.worldY : m.y * TILE_SIZE;
         if (
-          m.x + sz - 1 < startCol ||
-          m.x > endCol ||
-          m.y + sz - 1 < startRow ||
-          m.y > endRow
+          mwx + sz * TILE_SIZE < camX - TILE_SIZE ||
+          mwx > camX + LOGICAL_W + TILE_SIZE ||
+          mwy + sz * TILE_SIZE < camY - TILE_SIZE ||
+          mwy > camY + LOGICAL_H + TILE_SIZE
         ) {
           continue;
         }
-        drawMonster(m, m.x * TILE_SIZE - camX, m.y * TILE_SIZE - camY, now, lang);
+        renderables.push({
+          type: 'monster',
+          id: m.id,
+          sortKey: 'm_' + m.id,
+          layerBias: 0,
+          monster: m,
+          corpse: null,
+          visual: mv,
+          size: sz,
+          worldX: mwx,
+          worldY: mwy,
+          facing: mv ? mv.facing : 1,
+          footX: mwx + sz * TILE_SIZE * 0.5,
+          footY: mwy + sz * TILE_SIZE - FOOT_OFFSET_Y
+        });
       }
 
-      // 7. Player (moves synchronized with camera)
-      var playerScreenX = view.playerWorldX - camX;
-      var playerScreenY = view.playerWorldY - camY;
-      drawPlayer(state, playerScreenX, playerScreenY, now, lang);
+      var playerScreenX = Math.round(view.playerWorldX - camX);
+      var playerScreenY = Math.round(view.playerWorldY - camY);
+      renderables.push({
+        type: 'player',
+        id: 'player',
+        sortKey: 'p_player',
+        layerBias: 1,
+        footX: view.playerWorldX + TILE_SIZE * 0.5,
+        footY: view.playerWorldY + TILE_SIZE - FOOT_OFFSET_Y
+      });
 
-      // 8. Hit flashes
+      var sorted = S && S.sortRenderables ? S.sortRenderables(renderables) : renderables;
+      var spriteRenderedIds = {};
+      var playerUsedSprite = false;
+      var monsterOverlays = [];
+      var playerOverlay = null;
+
+      for (var ri = 0; ri < sorted.length; ri++) {
+        var ent = sorted[ri];
+        if (ent.type === 'player') {
+          playerOverlay = drawPlayerEntity(
+            state,
+            view.playerWorldX - camX,
+            view.playerWorldY - camY,
+            view.moveElapsed,
+            now,
+            lang
+          );
+          playerUsedSprite = playerOverlay.usedSprite;
+        } else {
+          var mInfo = drawMonsterEntity(ent, camX, camY, now);
+          if (mInfo.usedSprite) {
+            spriteRenderedIds[ent.id] = true;
+          }
+          if (ent.type === 'monster') {
+            monsterOverlays.push({ monster: ent.monster, info: mInfo });
+          }
+        }
+      }
+
+      // 7. Root snap bursts (thorny roots bursting up over tile)
+      drawRootSnaps(camX, camY, now);
+
+      // 8. Flying picked-up items
+      drawPickups(camX, camY, view.playerWorldX, view.playerWorldY, now);
+
+      // 9. Particles (ash, embers, dust, sparks, sparkles)
+      updateAndDrawParticles(camX, camY, now, dt);
+
+      // 10. Fallback square hit flashes (ONLY for entities drawn without sprites!)
       var activeFlashes = [];
       for (var fl = 0; fl < effects.flashes.length; fl++) {
         var flash = effects.flashes[fl];
         var fAge = (now - flash.start) / flash.duration;
-        if (fAge >= 1) continue;
+        if (fAge >= 1 || fAge < 0) continue;
         activeFlashes.push(flash);
+
+        var handledBySprite =
+          (flash.isPlayer && playerUsedSprite) ||
+          (flash.entityId && spriteRenderedIds[flash.entityId]);
+        if (handledBySprite) continue;
+
         var fSz = (flash.size || 1) * TILE_SIZE;
         ctx.save();
         ctx.globalAlpha = (1 - fAge) * 0.58;
@@ -1765,7 +3084,69 @@
       }
       effects.flashes = activeFlashes;
 
-      // 9. Warm torchlight vignette centered on player screen position
+      // 11. Unobstructed entity HUD pass: HP bars at feet, small badges above head, state tags
+      for (var mo = 0; mo < monsterOverlays.length; mo++) {
+        var mObj = monsterOverlays[mo].monster;
+        var inf = monsterOverlays[mo].info;
+
+        // Health bar at feet for wounded non-boss monsters (always on top of sprites)
+        if (!mObj.isBoss && mObj.hp < mObj.maxHp) {
+          var hpRatio = Math.max(0, mObj.hp / mObj.maxHp);
+          var barW = TILE_SIZE - 12;
+          var bx = Math.round(inf.footX - barW / 2);
+          var by = Math.round(inf.footY + 1);
+          ctx.fillStyle = '#140f0c';
+          ctx.fillRect(bx, by, barW, 4);
+          ctx.fillStyle = '#d65047';
+          ctx.fillRect(bx, by, Math.round(barW * hpRatio), 4);
+        }
+
+        // Small letter badge above the head so it doesn't cover the art
+        var badgeChar = mObj.isBoss ? 'B' : mObj.kind === 'drowned' ? 'D' : mObj.kind === 'wolf' ? 'W' : 'R';
+        var badgeBg = mObj.isBoss ? '#331c10' : mObj.kind === 'drowned' ? '#1a2822' : mObj.kind === 'wolf' ? '#261e16' : '#152530';
+        var badgeFg = mObj.isBoss ? '#ffe08a' : mObj.kind === 'drowned' ? '#cde6d8' : mObj.kind === 'wolf' ? '#f2dec0' : '#d4f0ff';
+        var badgeTop = drawHeadBadge(inf.footX, inf.headTopY, badgeChar, badgeBg, badgeFg);
+
+        // State tags above the badge
+        if (mObj.kind === 'drowned' && mObj.energy >= 50) {
+          drawStateTag(inf.footX, badgeTop, inf.bottomY, t(lang, 'canvas.ready'), '#2a1d14', '#f2bf66');
+        } else if (mObj.kind === 'wolf' && mObj.fleeing) {
+          drawStateTag(inf.footX, badgeTop, inf.bottomY, t(lang, 'canvas.flee'), '#3d2a12', '#ffd166');
+        } else if (mObj.kind === 'wraith' && mObj.intangibleTurns > 0) {
+          drawStateTag(inf.footX, badgeTop, inf.bottomY, t(lang, 'canvas.mist'), '#132a38', '#bfe6ff');
+        }
+      }
+
+      if (playerOverlay && playerOverlay.rootedTurns > 0) {
+        drawStateTag(
+          playerOverlay.footX,
+          playerOverlay.headTopY,
+          playerOverlay.bottomY,
+          t(lang, 'canvas.root_turns', { turns: playerOverlay.rootedTurns }),
+          '#3b240e',
+          '#ffd26e'
+        );
+      }
+
+      // 12. Root warning borders, countdown numerals, and tags ON TOP so nothing can hide them
+      for (var rto = 0; rto < state.pendingRoots.length; rto++) {
+        var trapO = state.pendingRoots[rto];
+        var trapTilesO = trapO.tiles && trapO.tiles.length > 0 ? trapO.tiles : [{ x: trapO.x, y: trapO.y }];
+        for (var tto = 0; tto < trapTilesO.length; tto++) {
+          var trtO = trapTilesO[tto];
+          if (trtO.x < startCol - 1 || trtO.x > endCol + 1 || trtO.y < startRow - 1 || trtO.y > endRow + 1) continue;
+          var isCenter = trtO.x === trapO.x && trtO.y === trapO.y;
+          drawRootWarningOver(
+            trtO.x * TILE_SIZE - camX,
+            trtO.y * TILE_SIZE - camY,
+            trapO.turnsRemaining,
+            lang,
+            isCenter
+          );
+        }
+      }
+
+      // 13. Warm torchlight vignette centered on player screen position
       var plx = playerScreenX + TILE_SIZE / 2;
       var ply = playerScreenY + TILE_SIZE / 2;
       var glowRadius = (stats.visionRadius + 1.5) * TILE_SIZE;
@@ -1774,14 +3155,14 @@
       grad.addColorStop(0.65, 'rgba(220, 145, 55, 0.035)');
       grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
-      // 10. Floating damage numbers & status popups (larger scale, clamped inside view)
+      // 14. Floating damage numbers & status popups
       var activeFloats = [];
       for (var ft = 0; ft < effects.floats.length; ft++) {
         var flt = effects.floats[ft];
         var tAge = (now - flt.start) / flt.duration;
-        if (tAge >= 1) continue;
+        if (tAge >= 1 || tAge < 0) continue;
         activeFloats.push(flt);
         var label = resolveFloatText(flt, lang);
         ctx.save();
@@ -1792,8 +3173,8 @@
         var halfTextW = Math.ceil(ctx.measureText(label).width / 2);
         var fx = Math.round(flt.x * TILE_SIZE - camX + TILE_SIZE / 2);
         var fy = Math.round(flt.y * TILE_SIZE - camY - tAge * 26 + 10);
-        fx = Math.max(halfTextW + 8, Math.min(canvas.width - halfTextW - 8, fx));
-        fy = Math.max(16, Math.min(canvas.height - 12, fy));
+        fx = Math.max(halfTextW + 8, Math.min(LOGICAL_W - halfTextW - 8, fx));
+        fy = Math.max(16, Math.min(LOGICAL_H - 12, fy));
         ctx.fillStyle = '#0c0907';
         ctx.fillText(label, fx + 1.5, fy + 1.5);
         ctx.fillStyle = flt.color;
@@ -1802,13 +3183,13 @@
       }
       effects.floats = activeFloats;
 
-      // 11. Off-screen danger arrows for visible monsters outside camera view
+      // 15. Off-screen danger arrows
       drawOffscreenArrows(state, camX, camY);
 
-      // 12. Boss health bar when boss is visible
+      // 16. Boss health bar
       drawBossBar(state, playerScreenY, lang);
 
-      // 13. Minimap overlay
+      // 17. Minimap overlay
       if (showMinimap) {
         drawMinimap(state, view.camX, view.camY, playerScreenX, playerScreenY);
       }
@@ -1823,6 +3204,8 @@
   }
 
   NS.Renderer = {
+    LOGICAL_W: LOGICAL_W,
+    LOGICAL_H: LOGICAL_H,
     TILE_SIZE: TILE_SIZE,
     MINIMAP_TILE: MINIMAP_TILE,
     computeCamera: computeCamera,

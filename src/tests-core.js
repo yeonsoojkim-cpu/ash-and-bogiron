@@ -9,6 +9,7 @@
   var MapGen = NS.MapGen || (typeof require === 'function' ? require('./mapgen.js') : null);
   var Engine = NS.Engine || (typeof require === 'function' ? require('./engine.js') : null);
   var Storage = NS.Storage || (typeof require === 'function' ? require('./storage.js') : null);
+  var Sprites = NS.Sprites || (typeof require === 'function' ? require('./sprites.js') : null);
   var Renderer = NS.Renderer || (typeof require === 'function' ? require('./renderer.js') : null);
 
   function assert(condition, message) {
@@ -1444,6 +1445,445 @@
         // 6. Wall straight ahead -> fire still fails (0 tiles)
         wallSt.map.tiles[MapGen.idx(4, 6, ww)] = MapGen.TILE.WALL;
         assertEqual(Engine.getFireConeTiles(wallSt).length, 0, 'Wall straight ahead must block wide fire');
+      }
+    },
+    {
+      name: 'Rules unaffected: scripted seeded run hash matches pre-edit baseline',
+      run: function () {
+        var g = Engine.createGame('SPRITE-BASELINE-2026');
+        var dirs = [
+          { type: 'move', dx: 1, dy: 0 },
+          { type: 'move', dx: 0, dy: 1 },
+          { type: 'move', dx: -1, dy: 0 },
+          { type: 'move', dx: 0, dy: -1 },
+          { type: 'wait' },
+          { type: 'swap_blade', blade: 'silver' },
+          { type: 'oil' },
+          { type: 'fire' },
+          { type: 'potion' },
+          { type: 'swap_blade', blade: 'steel' }
+        ];
+        for (var step = 0; step < 60; step++) {
+          if (g.status === 'levelup') {
+            Engine.choosePerk(g, 0);
+          }
+          if (g.status !== 'playing') break;
+          Engine.stepTurn(g, dirs[(step * 3 + 1) % dirs.length]);
+        }
+
+        // Also run a scripted Floor 5 boss fight sequence
+        var bState = setupArena('SPRITE-BOSS-BASELINE', 15, 11);
+        bState.floor = 5;
+        bState.player.x = 3;
+        bState.player.y = 5;
+        bState.player.blade = 'silver';
+        bState.player.hp = 120;
+        bState.player.maxHp = 120;
+        var boss = MapGen.makeMonster('boss', 'b_base', 6, 5, 5, bState.contract.bossName, bState.contract.bossIndex);
+        boss.awake = true;
+        boss.rootCooldown = 0;
+        boss.summonCooldown = 1;
+        bState.map.monsters.push(boss);
+        Engine.recomputeFov(bState);
+        var bossActions = [
+          { type: 'wait' },
+          { type: 'move', dx: 0, dy: -1 },
+          { type: 'move', dx: 1, dy: 0 },
+          { type: 'oil' },
+          { type: 'fire' },
+          { type: 'move', dx: 1, dy: 0 },
+          { type: 'move', dx: 0, dy: 1 },
+          { type: 'move', dx: 1, dy: 0 },
+          { type: 'potion' },
+          { type: 'move', dx: 1, dy: 0 }
+        ];
+        for (var bi = 0; bi < bossActions.length; bi++) {
+          if (bState.status === 'levelup') Engine.choosePerk(bState, 0);
+          if (bState.status !== 'playing') break;
+          Engine.stepTurn(bState, bossActions[bi]);
+        }
+
+        var combined = JSON.stringify({
+          run: snapshotState(g),
+          runLog: g.log,
+          boss: snapshotState(bState),
+          bossLog: bState.log,
+          bossRoots: bState.pendingRoots
+        });
+        var hash = RNG.hashSeed(combined);
+        assertEqual(hash, 2618686099, 'Pre-edit scripted run hash');
+      }
+    },
+    {
+      name: 'Sprite animations: start/end at rest, stay within limits, and respect reduced motion',
+      run: function () {
+        assert(Sprites, 'Sprites module must be loaded');
+
+        var kinds = ['hunter', 'drowned', 'wolf', 'wraith', 'boss'];
+        for (var k = 0; k < kinds.length; k++) {
+          var kind = kinds[k];
+
+          // Move animation: starts & ends at rest, bounded hop/scale
+          var moveDur = Sprites.MOVE_MS[kind] || 120;
+          var mStart = Sprites.computeMoveTransform(kind, 0);
+          assertEqual(mStart.progress, 0, kind + ' move start progress');
+          assertEqual(mStart.hopY, 0, kind + ' move start hopY');
+          assertEqual(mStart.scaleX, 1, kind + ' move start scaleX');
+          assertEqual(mStart.scaleY, 1, kind + ' move start scaleY');
+
+          var mEnd = Sprites.computeMoveTransform(kind, moveDur);
+          assertEqual(mEnd.progress, 1, kind + ' move end progress');
+          assertEqual(mEnd.hopY, 0, kind + ' move end hopY');
+          assertEqual(mEnd.scaleX, 1, kind + ' move end scaleX');
+          assertEqual(mEnd.scaleY, 1, kind + ' move end scaleY');
+          assertEqual(mEnd.done, true, kind + ' move end done');
+
+          for (var ms = 0; ms <= moveDur; ms += 10) {
+            var mMid = Sprites.computeMoveTransform(kind, ms);
+            assert(mMid.progress >= 0 && mMid.progress <= 1, kind + ' move progress out of bounds');
+            assert(mMid.hopY <= 0 && mMid.hopY >= -8, kind + ' move hopY out of bounds: ' + mMid.hopY);
+            assert(mMid.scaleX >= 0.9 && mMid.scaleX <= 1.1, kind + ' move scaleX out of bounds');
+            assert(mMid.scaleY >= 0.9 && mMid.scaleY <= 1.1, kind + ' move scaleY out of bounds');
+            if (kind === 'wraith') {
+              assertEqual(mMid.hopY, 0, 'Wraith must glide with 0 hop');
+            }
+          }
+
+          var mRed = Sprites.computeMoveTransform(kind, moveDur * 0.5, { reducedMotion: true });
+          assertEqual(mRed.progress, 1, kind + ' reduced motion move snaps');
+          assertEqual(mRed.hopY, 0, kind + ' reduced motion move has 0 hop');
+
+          // Attack animation: starts & ends at rest, lunge bounded, pose = 'atk' mid-swing
+          var atkDur = Sprites.ATTACK_MS;
+          var aStart = Sprites.computeAttackTransform(kind, 0, { dx: 1, dy: 0 });
+          assertEqual(aStart.dx, 0, kind + ' atk start dx');
+          assertEqual(aStart.dy, 0, kind + ' atk start dy');
+          assertEqual(aStart.scaleX, 1, kind + ' atk start scaleX');
+          assertEqual(aStart.scaleY, 1, kind + ' atk start scaleY');
+          assertEqual(aStart.rotation, 0, kind + ' atk start rotation');
+          assertEqual(aStart.swordAngleOffset, 0, kind + ' atk start sword angle');
+          assertEqual(aStart.pose, 'idle', kind + ' atk start pose');
+
+          var aEnd = Sprites.computeAttackTransform(kind, atkDur, { dx: 1, dy: 0 });
+          assertEqual(aEnd.dx, 0, kind + ' atk end dx');
+          assertEqual(aEnd.dy, 0, kind + ' atk end dy');
+          assertEqual(aEnd.scaleX, 1, kind + ' atk end scaleX');
+          assertEqual(aEnd.scaleY, 1, kind + ' atk end scaleY');
+          assertEqual(aEnd.rotation, 0, kind + ' atk end rotation');
+          assertEqual(aEnd.swordAngleOffset, 0, kind + ' atk end sword angle');
+          assertEqual(aEnd.pose, 'idle', kind + ' atk end pose');
+          assertEqual(aEnd.done, true, kind + ' atk end done');
+
+          var minSw = 0;
+          var maxSw = 0;
+          for (var at = 5; at < atkDur; at += 10) {
+            var aMid = Sprites.computeAttackTransform(kind, at, { dx: 1, dy: 0 });
+            assertEqual(aMid.pose, 'atk', kind + ' mid-attack pose');
+            assert(aMid.dx >= 0 && aMid.dx <= 18, kind + ' lunge dx within bounds');
+            assert(aMid.scaleX >= 0.9 && aMid.scaleX <= 1.15, kind + ' atk scaleX within bounds');
+            assert(aMid.scaleY >= 0.9 && aMid.scaleY <= 1.15, kind + ' atk scaleY within bounds');
+            if (aMid.swordAngleOffset < minSw) minSw = aMid.swordAngleOffset;
+            if (aMid.swordAngleOffset > maxSw) maxSw = aMid.swordAngleOffset;
+          }
+          if (kind === 'hunter') {
+            var arcDeg = ((maxSw - minSw) * 180) / Math.PI;
+            assert(arcDeg >= 90 && arcDeg <= 115, 'Hunter sword arc should be ~100 deg, got ' + arcDeg);
+          }
+
+          var aRed = Sprites.computeAttackTransform(kind, atkDur * 0.4, { dx: 1, dy: 0 }, { reducedMotion: true });
+          assertEqual(aRed.dx, 0, kind + ' reduced motion atk has 0 lunge');
+          assertEqual(aRed.pose, 'atk', kind + ' reduced motion atk keeps atk pose');
+
+          // Hurt animation: starts & ends at rest
+          var hDur = Sprites.HURT_MS;
+          var hStart = Sprites.computeHurtTransform(kind, 0, { dx: 1, dy: 0 });
+          assertEqual(hStart.dx, 0, kind + ' hurt start dx');
+          assertEqual(hStart.flashAlpha, 0, kind + ' hurt start flash');
+          var hEnd = Sprites.computeHurtTransform(kind, hDur, { dx: 1, dy: 0 });
+          assertEqual(hEnd.dx, 0, kind + ' hurt end dx');
+          assertEqual(hEnd.flashAlpha, 0, kind + ' hurt end flash');
+          assertEqual(hEnd.done, true, kind + ' hurt end done');
+          var hMid = Sprites.computeHurtTransform(kind, hDur * 0.3, { dx: 1, dy: 0 });
+          assert(hMid.flashAlpha > 0 && hMid.flashAlpha <= 1, kind + ' hurt mid flash');
+          assert(Math.abs(hMid.dx) <= 8, kind + ' hurt shake bounded');
+          var hRed = Sprites.computeHurtTransform(kind, hDur * 0.3, { dx: 1, dy: 0 }, { reducedMotion: true });
+          assertEqual(hRed.dx, 0, kind + ' reduced motion hurt has 0 shake');
+          assert(hRed.flashAlpha > 0, kind + ' reduced motion hurt keeps flash');
+
+          // Death animation: starts at rest (alpha 1), ends faded out (alpha 0)
+          var dDur = kind === 'boss' ? Sprites.DEATH_MS.boss : Sprites.DEATH_MS.normal;
+          var dStart = Sprites.computeDeathTransform(kind, 0, { dx: 1, dy: 0 });
+          assertEqual(dStart.alpha, 1, kind + ' death start alpha');
+          assertEqual(dStart.dy, 0, kind + ' death start dy');
+          assertEqual(dStart.rotation, 0, kind + ' death start rot');
+          var dEnd = Sprites.computeDeathTransform(kind, dDur, { dx: 1, dy: 0 });
+          assertEqual(dEnd.alpha, 0, kind + ' death end alpha');
+          assertEqual(dEnd.done, true, kind + ' death end done');
+          var dRed = Sprites.computeDeathTransform(kind, dDur * 0.5, { dx: 1, dy: 0 }, { reducedMotion: true });
+          assertEqual(dRed.rotation, 0, kind + ' reduced motion death has 0 tilt');
+          assertEqual(dRed.dy, 0, kind + ' reduced motion death has 0 sink');
+          assert(dRed.alpha > 0 && dRed.alpha < 1, kind + ' reduced motion death fades');
+
+          // Idle animation: stays within gentle limits; reduced motion stays at rest
+          for (var it = 0; it < 3000; it += 250) {
+            var idl = Sprites.computeIdleTransform(kind, it, { phaseOffset: 0.5 });
+            assert(idl.scaleY >= 0.96 && idl.scaleY <= 1.04, kind + ' idle scaleY bounded');
+            assert(idl.scaleX >= 0.96 && idl.scaleX <= 1.04, kind + ' idle scaleX bounded');
+            assert(Math.abs(idl.rotation) <= 0.06, kind + ' idle rotation bounded');
+            assert(Math.abs(idl.dx) <= 4 && Math.abs(idl.dy) <= 8, kind + ' idle offset bounded');
+          }
+          var idlRed = Sprites.computeIdleTransform(kind, 1234, { reducedMotion: true });
+          assertEqual(idlRed.dx, 0, kind + ' reduced motion idle dx');
+          assertEqual(idlRed.dy, 0, kind + ' reduced motion idle dy');
+          assertEqual(idlRed.scaleY, 1, kind + ' reduced motion idle scaleY');
+          assertEqual(idlRed.rotation, 0, kind + ' reduced motion idle rotation');
+        }
+
+        // Wolf moves faster than drowned
+        assert(Sprites.MOVE_MS.wolf < Sprites.MOVE_MS.drowned, 'Wolf slide should be faster than drowned');
+
+        // Cast animation: starts & ends at rest, raises slightly mid-cast
+        var cStart = Sprites.computeCastTransform(0);
+        var cMid = Sprites.computeCastTransform(Sprites.CAST_MS * 0.5);
+        var cEnd = Sprites.computeCastTransform(Sprites.CAST_MS);
+        assertEqual(cStart.dy, 0, 'Cast start dy');
+        assert(cMid.dy < 0 && cMid.dy >= -8, 'Cast mid raises hunter slightly');
+        assertEqual(cEnd.dy, 0, 'Cast end dy');
+        assertEqual(cEnd.done, true, 'Cast end done');
+
+        // Unified dispatcher works across all animation kinds
+        var disp = Sprites.computeAnimation('attack', 'hunter', 60, { dx: 0, dy: -1 });
+        assertEqual(disp.pose, 'atk', 'Unified dispatcher attack pose');
+        assert(disp.dy < 0, 'Unified dispatcher attack direction');
+      }
+    },
+    {
+      name: 'Sprite pose selection: covers every monster, boss rage, hunter overlay, sword, and item fallback',
+      run: function () {
+        function makeAvail(names) {
+          var map = {};
+          for (var i = 0; i < names.length; i++) map[names[i]] = true;
+          return function (n) { return !!map[n]; };
+        }
+
+        // Regular monsters: drowned, wolf, wraith
+        var normals = ['drowned', 'wolf', 'wraith'];
+        for (var i = 0; i < normals.length; i++) {
+          var k = normals[i];
+          var all = makeAvail([k, k + '_atk']);
+          var idleOnly = makeAvail([k]);
+          var none = makeAvail([]);
+
+          assertEqual(Sprites.selectMonsterSprite(k, { attacking: false }, all).name, k, k + ' idle');
+          assertEqual(Sprites.selectMonsterSprite(k, { attacking: true }, all).name, k + '_atk', k + ' atk');
+          assertEqual(Sprites.selectMonsterSprite(k, { attacking: true }, idleOnly).name, k, k + ' atk fallback to idle');
+          assertEqual(Sprites.selectMonsterSprite(k, { attacking: false }, none).name, null, k + ' missing idle -> null');
+          assertEqual(Sprites.selectMonsterSprite(k, { attacking: true }, none).name, null, k + ' missing all -> null');
+        }
+
+        // Boss full fallback matrix
+        var bossAll = makeAvail(['boss', 'boss_atk', 'boss_rage', 'boss_rage_atk']);
+        var b1 = Sprites.selectMonsterSprite('boss', { enraged: true, attacking: true }, bossAll);
+        assertEqual(b1.name, 'boss_rage_atk', 'Boss rage atk');
+        assertEqual(b1.fallbackGlow, false, 'Boss rage atk no fallback glow');
+
+        // boss_rage_atk missing -> boss_atk with glow
+        var bossNoRageAtk = makeAvail(['boss', 'boss_atk', 'boss_rage']);
+        var b2 = Sprites.selectMonsterSprite('boss', { enraged: true, attacking: true }, bossNoRageAtk);
+        assertEqual(b2.name, 'boss_atk', 'Boss rage atk falls back to boss_atk');
+        assertEqual(b2.fallbackGlow, true, 'Boss rage atk fallback sets glow');
+
+        // boss_rage_atk & boss_atk missing -> boss_rage
+        var bossRageOnly = makeAvail(['boss', 'boss_rage']);
+        var b3 = Sprites.selectMonsterSprite('boss', { enraged: true, attacking: true }, bossRageOnly);
+        assertEqual(b3.name, 'boss_rage', 'Boss rage atk falls back to boss_rage');
+        assertEqual(b3.fallbackGlow, false, 'Boss rage sprite needs no fallback glow');
+
+        // only boss idle present -> enraged & attacking falls back to boss with glow
+        var bossIdleOnly = makeAvail(['boss']);
+        var b4 = Sprites.selectMonsterSprite('boss', { enraged: true, attacking: true }, bossIdleOnly);
+        assertEqual(b4.name, 'boss', 'Boss rage atk falls back to boss');
+        assertEqual(b4.fallbackGlow, true, 'Boss idle fallback for rage sets glow');
+
+        var b5 = Sprites.selectMonsterSprite('boss', { enraged: true, attacking: false }, bossIdleOnly);
+        assertEqual(b5.name, 'boss', 'Boss rage idle falls back to boss');
+        assertEqual(b5.fallbackGlow, true, 'Boss rage idle fallback sets glow');
+
+        var b6 = Sprites.selectMonsterSprite('boss', { enraged: false, attacking: true }, bossIdleOnly);
+        assertEqual(b6.name, 'boss', 'Boss normal atk falls back to boss');
+        assertEqual(b6.fallbackGlow, false, 'Boss normal atk fallback has no rage glow');
+
+        // nothing present -> null
+        var bossNone = makeAvail([]);
+        assertEqual(Sprites.selectMonsterSprite('boss', { enraged: true, attacking: true }, bossNone).name, null, 'Boss missing -> null');
+
+        // Hunter & overlays layer order & missing overlay skip
+        assertEqual(Sprites.selectHunterSprite(makeAvail(['hunter'])), 'hunter');
+        assertEqual(Sprites.selectHunterSprite(makeAvail([])), null);
+
+        var allGear = ['boarhide_vest', 'salt_charm', 'flint_ring', 'whetstone_gloves', 'bog_boots', 'silver_medallion'];
+        var allOv = Sprites.selectHunterOverlays(
+          allGear,
+          makeAvail([
+            'hunter_boarhide_vest',
+            'hunter_salt_charm',
+            'hunter_whetstone_gloves',
+            'hunter_bog_boots',
+            'hunter_silver_medallion'
+          ])
+        );
+        assertEqual(
+          JSON.stringify(allOv.beforeSword),
+          JSON.stringify(['hunter_bog_boots', 'hunter_boarhide_vest', 'hunter_silver_medallion', 'hunter_salt_charm']),
+          'Hunter overlay layer order before sword'
+        );
+        assertEqual(
+          JSON.stringify(allOv.afterSword),
+          JSON.stringify(['hunter_whetstone_gloves']),
+          'Hunter overlay after sword'
+        );
+
+        var partialOv = Sprites.selectHunterOverlays(allGear, makeAvail(['hunter_boarhide_vest']));
+        assertEqual(JSON.stringify(partialOv.beforeSword), JSON.stringify(['hunter_boarhide_vest']), 'Missing overlays skipped');
+        assertEqual(JSON.stringify(partialOv.afterSword), JSON.stringify([]), 'Missing gloves skipped');
+
+        // Swords & items
+        assertEqual(Sprites.selectSwordSprite('steel', makeAvail(['sword_steel'])), 'sword_steel');
+        assertEqual(Sprites.selectSwordSprite('silver', makeAvail(['sword_steel'])), null);
+        assertEqual(Sprites.selectSwordSprite('silver', makeAvail(['sword_silver'])), 'sword_silver');
+        assertEqual(Sprites.selectItemSprite({ type: 'potion' }, makeAvail(['item_potion'])), 'item_potion');
+        assertEqual(Sprites.selectItemSprite({ type: 'oil' }, makeAvail(['item_oil'])), 'item_oil');
+        assertEqual(Sprites.selectItemSprite({ type: 'gear', gearId: 'flint_ring' }, makeAvail(['item_flint_ring'])), 'item_flint_ring');
+        assertEqual(Sprites.selectItemSprite({ type: 'gear', gearId: 'flint_ring' }, makeAvail([])), null);
+      }
+    },
+    {
+      name: 'Missing SpriteData: sprite helpers and headless renderer run without throwing',
+      run: function () {
+        var prevData = NS.SpriteData;
+        try {
+          NS.SpriteData = undefined;
+          assertEqual(Sprites.getSpriteData(), null, 'Missing SpriteData returns null');
+          assertEqual(Sprites.getSpriteEntry('hunter'), null, 'getSpriteEntry returns null');
+          assertEqual(Sprites.getSpriteUrl('hunter'), null, 'getSpriteUrl returns null');
+          assertEqual(Sprites.getSpriteMetrics('hunter'), null, 'getSpriteMetrics returns null');
+          assertEqual(Sprites.isReady('hunter'), false, 'isReady returns false');
+          assertEqual(Sprites.initLoader(), false, 'initLoader returns false safely');
+          assertEqual(Sprites.selectHunterSprite(), null, 'selectHunterSprite returns null');
+          assertEqual(Sprites.selectMonsterSprite('boss', { enraged: true, attacking: true }).name, null);
+          assertEqual(Sprites.selectItemSprite({ type: 'potion' }), null);
+
+          // Backing store scale clamping
+          assertEqual(Sprites.computeBackingScale(1), 2, 'dpr 1 -> scale 2');
+          assertEqual(Sprites.computeBackingScale(1.25), 2, 'dpr 1.25 -> scale 2');
+          assertEqual(Sprites.computeBackingScale(1.5), 3, 'dpr 1.5 -> scale 3');
+          assertEqual(Sprites.computeBackingScale(2), 3, 'dpr 2 -> scale 3');
+          assertEqual(Sprites.computeBackingScale(4), 3, 'dpr 4 -> scale 3');
+
+          // Smoke test createRenderer + spawnEvents + render + clearEffects with mock canvas
+          var noop = function () {};
+          var mockGrad = { addColorStop: noop };
+          var mockCtx = {
+            save: noop,
+            restore: noop,
+            translate: noop,
+            rotate: noop,
+            scale: noop,
+            setTransform: noop,
+            fillRect: noop,
+            strokeRect: noop,
+            clearRect: noop,
+            beginPath: noop,
+            closePath: noop,
+            moveTo: noop,
+            lineTo: noop,
+            quadraticCurveTo: noop,
+            arc: noop,
+            ellipse: noop,
+            fill: noop,
+            stroke: noop,
+            setLineDash: noop,
+            fillText: noop,
+            strokeText: noop,
+            drawImage: noop,
+            measureText: function (s) { return { width: String(s || '').length * 8 }; },
+            createRadialGradient: function () { return mockGrad; }
+          };
+          var mockCanvas = {
+            width: 864,
+            height: 528,
+            getContext: function () { return mockCtx; }
+          };
+          var r = Renderer.createRenderer(mockCanvas);
+          assert(mockCanvas.width === 864 * 2 || mockCanvas.width === 864 * 3, 'Backing store scaled 2x or 3x');
+          assert(mockCanvas.height === 528 * 2 || mockCanvas.height === 528 * 3, 'Backing store height scaled 2x or 3x');
+
+          var st = setupArena('RENDER-SMOKE', 13, 11);
+          st.floor = 5;
+          var boss = MapGen.makeMonster('boss', 'b_smoke', 6, 5, 5, 'Old Snag-Crown', 0);
+          boss.phase = 2;
+          st.map.monsters.push(boss);
+          st.map.items.push({ id: 'it1', type: 'potion', x: 3, y: 5 });
+          Engine.recomputeFov(st);
+
+          r.snapCamera(st);
+          r.spawnEvents(
+            [
+              { type: 'player_attack', x: 2, y: 5, dx: 1, dy: 0, blade: 'steel', oiled: false },
+              { type: 'monster_attack', monsterId: 'b_smoke', kind: 'boss', x: 6, y: 5, size: 2, dx: -1, dy: 0 },
+              { type: 'monster_hit', monsterId: 'b_smoke', kind: 'boss', x: 6, y: 5, size: 2, amount: 7, effective: true },
+              { type: 'player_hit', x: 2, y: 5, amount: 5, kind: 'melee' },
+              { type: 'heal', x: 2, y: 5, amount: 18 },
+              { type: 'pickup', x: 3, y: 5, textKey: 'canvas.pickup_potion', itemType: 'potion' },
+              { type: 'fire_cone', originX: 2, originY: 5, dx: 1, dy: 0, tiles: [{ x: 3, y: 5 }, { x: 4, y: 5 }] },
+              { type: 'root_snap', x: 2, y: 5 },
+              { type: 'levelup', level: 2, perks: [], x: 2, y: 5 },
+              { type: 'boss_phase2', monsterId: 'b_smoke', x: 6, y: 5, size: 2 },
+              { type: 'monster_die', monsterId: 'b_smoke', kind: 'boss', isBoss: true, size: 2, x: 6, y: 5, phase: 2 }
+            ],
+            st
+          );
+          r.render(st, 1000, 'en', { showMinimap: true });
+          r.render(st, 1120, 'ko', { showMinimap: true });
+          r.render(st, 5000, 'en', { showMinimap: false }); // background-tab jump drops expired effects
+          r.clearEffects();
+          r.render(st, 5100, 'en', { showMinimap: true });
+        } finally {
+          NS.SpriteData = prevData;
+        }
+      }
+    },
+    {
+      name: 'Render sorting: sorts back-to-front by foot row, 2x2 boss bottom row, and deterministic tie-breakers',
+      run: function () {
+        var T = Renderer.TILE_SIZE;
+        var items = [
+          { id: 'front_wolf', footX: 100, footY: 7 * T - 5, layerBias: 0, sortKey: 'm_w' },
+          { id: 'player_behind_boss', footX: 100, footY: 5 * T - 5, layerBias: 1, sortKey: 'p_1' },
+          { id: 'boss_row4_5', footX: 120, footY: 6 * T - 5, layerBias: 0, sortKey: 'm_b' },
+          { id: 'corpse_same_row', footX: 100, footY: 5 * T - 5, layerBias: -1, sortKey: 'c_1' },
+          { id: 'drowned_same_row', footX: 100, footY: 5 * T - 5, layerBias: 0, sortKey: 'm_d' },
+          { id: 'back_wraith', footX: 80, footY: 3 * T - 5, layerBias: 0, sortKey: 'm_r' }
+        ];
+        var origFirst = items[0].id;
+        var sorted = Sprites.sortRenderables(items);
+
+        // Input array not mutated
+        assertEqual(items[0].id, origFirst, 'sortRenderables must not mutate input array');
+
+        var ids = sorted.map(function (x) { return x.id; });
+        assertEqual(
+          JSON.stringify(ids),
+          JSON.stringify([
+            'back_wraith',
+            'corpse_same_row',
+            'drowned_same_row',
+            'player_behind_boss',
+            'boss_row4_5',
+            'front_wolf'
+          ]),
+          'Back-to-front foot row sorting order'
+        );
       }
     }
   ];

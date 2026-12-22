@@ -316,7 +316,10 @@
       x: player.x,
       y: player.y,
       amount: amount,
-      kind: options.kind || 'melee'
+      kind: options.kind || 'melee',
+      attackerId: options.attackerId || null,
+      fromX: typeof options.fromX === 'number' ? options.fromX : null,
+      fromY: typeof options.fromY === 'number' ? options.fromY : null
     });
     if (player.hp <= 0 && state.status !== 'dead') {
       state.status = 'dead';
@@ -342,10 +345,17 @@
     state.kills += 1;
     state.player.xp += monster.xp;
     pushEvent(events, 'monster_die', {
+      monsterId: monster.id,
       x: monster.x,
       y: monster.y,
+      size: MapGen.getMonsterSize(monster),
       kind: monster.kind,
-      bossIndex: monster.bossIndex
+      bossIndex: monster.bossIndex,
+      isBoss: !!monster.isBoss,
+      phase: monster.phase || 1,
+      intangibleTurns: monster.intangibleTurns || 0,
+      fromX: state.player.x,
+      fromY: state.player.y
     });
 
     if (monster.isBoss) {
@@ -381,13 +391,14 @@
     }
     if (pool.length === 0) {
       addLog(state, 'log.level_maxed', { level: player.level }, 'level');
+      pushEvent(events, 'levelup', { level: player.level, perks: [], x: player.x, y: player.y });
       return;
     }
     var picks = state.rng.shuffle(pool).slice(0, Math.min(3, pool.length));
     state.pendingPerks = picks;
     state.status = 'levelup';
     addLog(state, 'log.level_up', { level: player.level }, 'level');
-    pushEvent(events, 'levelup', { level: player.level, perks: picks });
+    pushEvent(events, 'levelup', { level: player.level, perks: picks, x: player.x, y: player.y });
   }
 
   function choosePerk(state, index) {
@@ -421,6 +432,7 @@
       monster.nextRootWide = true;
       addLog(state, 'log.boss_phase2', monsterParams(monster), 'danger');
       pushEvent(events, 'boss_phase2', {
+        monsterId: monster.id,
         x: monster.x,
         y: monster.y,
         size: MapGen.getMonsterSize(monster)
@@ -430,6 +442,19 @@
 
   function attackMonster(state, monster, events) {
     var player = state.player;
+    var targetSize = MapGen.getMonsterSize(monster);
+    pushEvent(events, 'player_attack', {
+      x: player.x,
+      y: player.y,
+      targetX: monster.x,
+      targetY: monster.y,
+      targetSize: targetSize,
+      dx: player.facing.dx,
+      dy: player.facing.dy,
+      blade: player.blade,
+      oiled: player.oilCharges[player.blade] > 0,
+      monsterId: monster.id
+    });
     if (monster.intangibleTurns > 0) {
       addLog(state, 'log.wraith_mist_miss', monsterParams(monster), 'warn');
       pushEvent(events, 'float_text', {
@@ -468,12 +493,16 @@
     }
 
     pushEvent(events, 'monster_hit', {
+      monsterId: monster.id,
+      kind: monster.kind,
       x: monster.x,
       y: monster.y,
       size: MapGen.getMonsterSize(monster),
       amount: calc.damage,
       effective: calc.effective,
-      oiled: calc.oilActive
+      oiled: calc.oilActive,
+      fromX: player.x,
+      fromY: player.y
     });
 
     if (monster.hp <= 0) {
@@ -525,11 +554,23 @@
         { itemKey: 'potion', count: state.player.potions },
         'good'
       );
-      pushEvent(events, 'pickup', { x: item.x, y: item.y, textKey: 'canvas.pickup_potion' });
+      pushEvent(events, 'pickup', {
+        x: item.x,
+        y: item.y,
+        textKey: 'canvas.pickup_potion',
+        itemType: item.type,
+        gearId: null
+      });
     } else if (item.type === 'oil') {
       state.player.oils += 1;
       addLog(state, 'log.pickup_oil', { itemKey: 'oil', count: state.player.oils }, 'good');
-      pushEvent(events, 'pickup', { x: item.x, y: item.y, textKey: 'canvas.pickup_oil' });
+      pushEvent(events, 'pickup', {
+        x: item.x,
+        y: item.y,
+        textKey: 'canvas.pickup_oil',
+        itemType: item.type,
+        gearId: null
+      });
     } else if (item.type === 'gear') {
       var def = Content.getGearById(item.gearId);
       if (def && !hasGear(state.player, def.id)) {
@@ -543,7 +584,9 @@
           x: item.x,
           y: item.y,
           textKey: 'canvas.pickup_gear',
-          slotKey: def.slotKey || def.slot.toLowerCase()
+          slotKey: def.slotKey || def.slot.toLowerCase(),
+          itemType: item.type,
+          gearId: def.id
         });
       }
     }
@@ -664,7 +707,13 @@
 
     var cone = getFireConeTiles(state);
     player.stamina -= stats.fireCost;
-    pushEvent(events, 'fire_cone', { tiles: cone });
+    pushEvent(events, 'fire_cone', {
+      tiles: cone,
+      originX: player.x,
+      originY: player.y,
+      dx: player.facing.dx,
+      dy: player.facing.dy
+    });
 
     if (cone.length === 0) {
       addLog(state, 'log.fire_wall', {}, 'warn');
@@ -695,12 +744,16 @@
       fp.amount = stats.fireDamage;
       addLog(state, 'log.fire_hit', fp, 'fire');
       pushEvent(events, 'monster_hit', {
+        monsterId: m.id,
+        kind: m.kind,
         x: m.x,
         y: m.y,
         size: MapGen.getMonsterSize(m),
         amount: stats.fireDamage,
         effective: true,
-        fire: true
+        fire: true,
+        fromX: player.x,
+        fromY: player.y
       });
       if (m.hp <= 0) {
         handleMonsterDeath(state, m, events);
@@ -817,6 +870,20 @@
   function monsterMeleePlayer(state, monster, events) {
     var player = state.player;
     var stats = getStats(player);
+    var mSize = MapGen.getMonsterSize(monster);
+    var mcx = monster.x + (mSize - 1) * 0.5;
+    var mcy = monster.y + (mSize - 1) * 0.5;
+    pushEvent(events, 'monster_attack', {
+      monsterId: monster.id,
+      kind: monster.kind,
+      x: monster.x,
+      y: monster.y,
+      size: mSize,
+      targetX: player.x,
+      targetY: player.y,
+      dx: player.x - mcx,
+      dy: player.y - mcy
+    });
 
     if (stats.dodgeChance > 0 && state.rng.chance(stats.dodgeChance)) {
       addLog(state, 'log.dodge', monsterParams(monster), 'good');
@@ -836,7 +903,7 @@
       monster.atk,
       { key: 'death.monster', params: deathParams },
       events,
-      { kind: 'melee' }
+      { kind: 'melee', attackerId: monster.id, fromX: mcx, fromY: mcy }
     );
     var strikeParams = monsterParams(monster);
     strikeParams.amount = dmg;

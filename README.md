@@ -71,3 +71,7 @@ Accept a village contract from the notice board (or enter a custom seed to repla
 - **검 상성과 전투**: 강철검(`1`)은 짐승(늪지 늑대)에게, 은검(`2`)은 저주받은 존재(익사체, 촛농 망령, 우두머리)에게 강합니다. 검 교체는 1턴을 소모합니다.
 - **한글 입력기 지원**: 물리 키(`ev.code`) 기준으로 조작을 인식하므로 한글 입력 상태에서도 `WASD`, `Q`(물약), `O`(기름), `F`(화덕불꽃), `E`(계단), `M`(미니맵 켜기/끄기), `R`(새 청부), `?`(도움말)가 정상 작동합니다.
 - **테스트 실행**: 브라우저에서 `tests.html`을 열거나, `monster-hunter-roguelike` 폴더에서 `bun tests.js`를 실행하세요.
+
+## Art
+
+Character and monster sprites were generated with AI (Google Nano Banana) and cut out, layered and animated for the game.
