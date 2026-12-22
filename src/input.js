@@ -132,6 +132,8 @@
         return { type: 'action', action: { type: 'oil' }, preventDefault: true };
       case 'KeyF':
         return { type: 'action', action: { type: 'fire' }, preventDefault: true };
+      case 'KeyM':
+        return { type: 'toggle_minimap', preventDefault: true };
       case 'KeyE':
       case 'Enter':
       case 'NumpadEnter':
@@ -170,6 +172,9 @@
     }
     if (key === 'f' || key === 'F') {
       return { type: 'action', action: { type: 'fire' }, preventDefault: true };
+    }
+    if (key === 'm' || key === 'M') {
+      return { type: 'toggle_minimap', preventDefault: true };
     }
     if (key === 'e' || key === 'E' || key === 'Enter') {
       return { type: 'action', action: { type: 'stairs' }, preventDefault: true };

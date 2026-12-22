@@ -83,6 +83,7 @@
     };
 
     var currentLang = I18n.detectInitialLanguage();
+    var showMinimap = NS.Storage.loadMinimapVisible();
     var previewSeed = generateRandomSeedLabel();
     var state = null;
     var helpOpen = false;
@@ -299,6 +300,7 @@
       lastSavedBest = null;
       helpOpen = false;
       renderer.clearEffects();
+      renderer.snapCamera(state);
 
       els.titleOverlay.classList.add('hidden');
       els.endOverlay.classList.add('hidden');
@@ -402,7 +404,11 @@
         pills.push('<span class="pill pill-danger">' + escapeHtml(t('hud.pill_toxic')) + '</span>');
       }
       if (state.pendingRoots.length > 0) {
-        pills.push('<span class="pill pill-warn">' + escapeHtml(t('hud.pill_root_warn')) + '</span>');
+        pills.push(
+          '<span class="pill pill-warn">' +
+            escapeHtml(t('hud.pill_root_warn', { turns: state.pendingRoots[0].turnsRemaining })) +
+            '</span>'
+        );
       }
       els.statusPills.innerHTML = pills.join('');
 
@@ -473,6 +479,34 @@
         for (var pi = 0; pi < state.pendingPerks.length; pi++) {
           var perk = state.pendingPerks[pi];
           var pInfo = I18n.resolvePerk(currentLang, perk.id);
+          var diagramHtml = '';
+          if (perk.id === 'scorching_gale' || perk.id === 'wildfire_sweep') {
+            var preview = NS.Engine.getFirePreviewForPerk(state.player, perk.id);
+            var flameSet = {};
+            for (var fi = 0; fi < preview.tiles.length; fi++) {
+              flameSet[preview.tiles[fi].x + ',' + preview.tiles[fi].y] = true;
+            }
+            var cells = '';
+            for (var py = 0; py < preview.height; py++) {
+              for (var px = 0; px < preview.width; px++) {
+                var isHunter = px === preview.hunterX && py === preview.hunterY;
+                var isFlame = !!flameSet[px + ',' + py];
+                var cls = isHunter
+                  ? 'fire-cell fire-cell-hunter'
+                  : isFlame
+                    ? 'fire-cell fire-cell-flame'
+                    : 'fire-cell';
+                cells += '<span class="' + cls + '">' + (isHunter ? '▸' : '') + '</span>';
+              }
+            }
+            diagramHtml =
+              '<div class="perk-fire-preview" aria-label="' +
+              escapeHtml(t('perk.fire_preview_label')) +
+              '">' +
+              '<div class="fire-mini-grid">' +
+              cells +
+              '</div></div>';
+          }
           cardsHtml +=
             '<button class="perk-card" data-perk-index="' +
             pi +
@@ -488,6 +522,7 @@
             '<div class="perk-card-desc">' +
             escapeHtml(pInfo.summary) +
             '</div>' +
+            diagramHtml +
             '</button>';
         }
         els.perkCards.innerHTML = cardsHtml;
@@ -517,7 +552,7 @@
       if (!state || state.status !== 'playing' || helpOpen) return;
       var res = NS.Engine.stepTurn(state, action);
       if (res.events && res.events.length > 0) {
-        renderer.spawnEvents(res.events);
+        renderer.spawnEvents(res.events, state);
       }
       updateHud();
     }
@@ -625,6 +660,9 @@
         toggleHelp();
       } else if (mapped.type === 'close_help') {
         toggleHelp(false);
+      } else if (mapped.type === 'toggle_minimap') {
+        showMinimap = !showMinimap;
+        NS.Storage.saveMinimapVisible(showMinimap);
       } else if (mapped.type === 'start_game') {
         startNewRun();
       } else if (mapped.type === 'restart') {
@@ -639,7 +677,7 @@
     // Animation loop (non-blocking)
     function tick(now) {
       if (state) {
-        renderer.render(state, now, currentLang);
+        renderer.render(state, now, currentLang, { showMinimap: showMinimap });
       }
       requestAnimationFrame(tick);
     }

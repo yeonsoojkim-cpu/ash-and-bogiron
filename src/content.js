@@ -170,7 +170,13 @@
       id: 'scorching_gale',
       name: 'Bellows Breath',
       tag: 'FIR',
-      summary: 'Fire spell deals +4 damage and reaches 1 tile farther.'
+      summary: 'Fire spell reaches 2 tiles farther and deals +3 damage.'
+    },
+    {
+      id: 'wildfire_sweep',
+      name: 'Wildfire Sweep',
+      tag: 'FIR',
+      summary: 'Fire widens to 3 tiles at range 1 and 5 tiles beyond.'
     },
     {
       id: 'bogstrider',

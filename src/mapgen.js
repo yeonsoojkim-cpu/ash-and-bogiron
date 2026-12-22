@@ -25,6 +25,46 @@
     return tile === TILE.FLOOR || tile === TILE.STAIRS;
   }
 
+  function getMonsterSize(m) {
+    return m && m.size ? m.size : 1;
+  }
+
+  function monsterOccupies(m, tx, ty) {
+    if (!m) return false;
+    var sz = getMonsterSize(m);
+    return tx >= m.x && tx < m.x + sz && ty >= m.y && ty < m.y + sz;
+  }
+
+  function monsterBodyTiles(m) {
+    var sz = getMonsterSize(m);
+    var out = [];
+    for (var dy = 0; dy < sz; dy++) {
+      for (var dx = 0; dx < sz; dx++) {
+        out.push({ x: m.x + dx, y: m.y + dy });
+      }
+    }
+    return out;
+  }
+
+  function distanceToMonster(m, tx, ty) {
+    var sz = getMonsterSize(m);
+    var cx = tx < m.x ? m.x : tx >= m.x + sz ? m.x + sz - 1 : tx;
+    var cy = ty < m.y ? m.y : ty >= m.y + sz ? m.y + sz - 1 : ty;
+    return Math.abs(tx - cx) + Math.abs(ty - cy);
+  }
+
+  function monsterOutlineTiles(m) {
+    var sz = getMonsterSize(m);
+    var out = [];
+    for (var dy = -1; dy <= sz; dy++) {
+      for (var dx = -1; dx <= sz; dx++) {
+        if (dx >= 0 && dx < sz && dy >= 0 && dy < sz) continue;
+        out.push({ x: m.x + dx, y: m.y + dy });
+      }
+    }
+    return out;
+  }
+
   function bfsDistances(tiles, w, h, startX, startY) {
     var dist = new Int16Array(w * h);
     for (var i = 0; i < dist.length; i++) dist[i] = -1;
@@ -121,7 +161,7 @@
     var base = Content.MONSTERS[kind];
     var hpBonus = kind === 'boss' ? 0 : Math.floor((floor - 1) * 1.5);
     var atkBonus = kind === 'boss' ? 0 : floor >= 4 ? 1 : 0;
-    return {
+    var m = {
       id: id,
       kind: kind,
       name: kind === 'boss' && bossName ? bossName : base.name,
@@ -145,6 +185,27 @@
       summonCooldown: kind === 'boss' ? 3 : 0,
       lastAction: null
     };
+    if (kind === 'boss') {
+      m.size = 2;
+      m.phase = 1;
+      m.nextRootWide = false;
+    }
+    return m;
+  }
+
+  function isFootprintFloor(tiles, dist, w, h, x, y, sz, avoidX, avoidY) {
+    for (var dy = 0; dy < sz; dy++) {
+      for (var dx = 0; dx < sz; dx++) {
+        var tx = x + dx;
+        var ty = y + dy;
+        if (!inBounds(tx, ty, w, h)) return false;
+        if (tx === avoidX && ty === avoidY) return false;
+        var ti = idx(tx, ty, w);
+        if (tiles[ti] !== TILE.FLOOR) return false;
+        if (dist && dist[ti] < 0) return false;
+      }
+    }
+    return true;
   }
 
   function generateFloor(rng, floor, options) {
@@ -158,10 +219,10 @@
     var targetRooms = floor === 5 ? 7 : rng.int(7, 9);
     var maxAttempts = 80;
 
-    // On floor 5, place a generous boss hall first or ensure one room is spacious
+    // On floor 5, place a generous boss hall (10-11 wide x 8 high) as room 0
     for (var attempt = 0; attempt < maxAttempts && rooms.length < targetRooms; attempt++) {
-      var rw = floor === 5 && rooms.length === 0 ? rng.int(7, 9) : rng.int(4, 7);
-      var rh = floor === 5 && rooms.length === 0 ? rng.int(6, 7) : rng.int(4, 6);
+      var rw = floor === 5 && rooms.length === 0 ? rng.int(10, 11) : rng.int(4, 7);
+      var rh = floor === 5 && rooms.length === 0 ? 8 : rng.int(4, 6);
       var rx = rng.int(1, w - rw - 2);
       var ry = rng.int(1, h - rh - 2);
       var candidate = { x: rx, y: ry, w: rw, h: rh };
@@ -180,10 +241,17 @@
 
     // Fallback guarantee: at least 2 rooms
     if (rooms.length < 2) {
-      rooms = [
-        { x: 2, y: 2, w: 6, h: 5 },
-        { x: w - 9, y: h - 8, w: 7, h: 6 }
-      ];
+      if (floor === 5) {
+        rooms = [
+          { x: 2, y: 2, w: 10, h: 8 },
+          { x: w - 9, y: h - 8, w: 7, h: 6 }
+        ];
+      } else {
+        rooms = [
+          { x: 2, y: 2, w: 6, h: 5 },
+          { x: w - 9, y: h - 8, w: 7, h: 6 }
+        ];
+      }
       carveRect(tiles, w, rooms[0].x, rooms[0].y, rooms[0].w, rooms[0].h);
       carveRect(tiles, w, rooms[1].x, rooms[1].y, rooms[1].w, rooms[1].h);
     }
@@ -285,7 +353,25 @@
       stairsPos = { x: goalPos.x, y: goalPos.y };
       tiles[idx(stairsPos.x, stairsPos.y, w)] = TILE.STAIRS;
     } else {
-      bossPos = { x: goalPos.x, y: goalPos.y };
+      var arenaRoom = rooms[goalRoomIndex];
+      var preferredX = Math.floor(arenaRoom.x + (arenaRoom.w - 2) / 2);
+      var preferredY = Math.floor(arenaRoom.y + (arenaRoom.h - 2) / 2);
+      if (isFootprintFloor(tiles, dist, w, h, preferredX, preferredY, 2, startPos.x, startPos.y)) {
+        bossPos = { x: preferredX, y: preferredY };
+      } else {
+        for (var by = arenaRoom.y; by <= arenaRoom.y + arenaRoom.h - 2 && !bossPos; by++) {
+          for (var bx = arenaRoom.x; bx <= arenaRoom.x + arenaRoom.w - 2 && !bossPos; bx++) {
+            if (isFootprintFloor(tiles, dist, w, h, bx, by, 2, startPos.x, startPos.y)) {
+              bossPos = { x: bx, y: by };
+            }
+          }
+        }
+        if (!bossPos) {
+          bossPos = { x: preferredX, y: preferredY };
+          carveRect(tiles, w, bossPos.x, bossPos.y, 2, 2);
+          dist = bfsDistances(tiles, w, h, startPos.x, startPos.y);
+        }
+      }
     }
 
     // Helper to track occupied tiles for items and monsters
@@ -295,6 +381,15 @@
     monsterOccupied[startPos.x + ',' + startPos.y] = true;
     if (stairsPos) {
       itemOccupied[stairsPos.x + ',' + stairsPos.y] = true;
+    }
+    if (bossPos) {
+      for (var bdy = 0; bdy < 2; bdy++) {
+        for (var bdx = 0; bdx < 2; bdx++) {
+          var bkey = bossPos.x + bdx + ',' + (bossPos.y + bdy);
+          itemOccupied[bkey] = true;
+          monsterOccupied[bkey] = true;
+        }
+      }
     }
 
     function roomFloorTiles(room) {
@@ -475,6 +570,11 @@
     idx: idx,
     inBounds: inBounds,
     isWalkableTile: isWalkableTile,
+    getMonsterSize: getMonsterSize,
+    monsterOccupies: monsterOccupies,
+    monsterBodyTiles: monsterBodyTiles,
+    distanceToMonster: distanceToMonster,
+    monsterOutlineTiles: monsterOutlineTiles,
     bfsDistances: bfsDistances,
     makeMonster: makeMonster,
     generateFloor: generateFloor

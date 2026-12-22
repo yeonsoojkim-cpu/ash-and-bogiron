@@ -26,6 +26,7 @@
     var fireDamageBonus = 0;
     var fireCostReduction = 0;
     var fireRange = 3;
+    var fireWide = false;
     var potionHeal = 18;
     var potionTox = 35;
     var toxDecay = 3;
@@ -77,8 +78,11 @@
       oilDamage += 2;
     }
     if (hasPerk(player, 'scorching_gale')) {
-      fireDamageBonus += 4;
-      fireRange += 1;
+      fireDamageBonus += 3;
+      fireRange += 2;
+    }
+    if (hasPerk(player, 'wildfire_sweep')) {
+      fireWide = true;
     }
     if (hasPerk(player, 'bogstrider')) {
       rootReduction += 1;
@@ -91,6 +95,7 @@
       fireDamage: 8 + fireDamageBonus,
       fireCost: Math.max(2, 6 - fireCostReduction),
       fireRange: fireRange,
+      fireWide: fireWide,
       potionHeal: potionHeal,
       potionTox: Math.max(10, potionTox),
       toxDecay: toxDecay,
@@ -156,10 +161,23 @@
     return state.visible[MapGen.idx(x, y, state.map.width)] === 1;
   }
 
+  function isMonsterVisible(state, monster) {
+    if (!monster || monster.hp <= 0) return false;
+    var sz = MapGen.getMonsterSize(monster);
+    for (var dy = 0; dy < sz; dy++) {
+      for (var dx = 0; dx < sz; dx++) {
+        if (isVisible(state, monster.x + dx, monster.y + dy)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   function monsterAt(state, x, y) {
     var list = state.map.monsters;
     for (var i = 0; i < list.length; i++) {
-      if (list[i].hp > 0 && list[i].x === x && list[i].y === y) {
+      if (list[i].hp > 0 && MapGen.monsterOccupies(list[i], x, y)) {
         return list[i];
       }
     }
@@ -395,6 +413,21 @@
     return { ok: true, perk: perk };
   }
 
+  function checkBossPhase2(state, monster, events) {
+    if (!monster || !monster.isBoss || monster.hp <= 0) return;
+    if (monster.phase === 2) return;
+    if (monster.hp <= Math.floor(monster.maxHp / 2)) {
+      monster.phase = 2;
+      monster.nextRootWide = true;
+      addLog(state, 'log.boss_phase2', monsterParams(monster), 'danger');
+      pushEvent(events, 'boss_phase2', {
+        x: monster.x,
+        y: monster.y,
+        size: MapGen.getMonsterSize(monster)
+      });
+    }
+  }
+
   function attackMonster(state, monster, events) {
     var player = state.player;
     if (monster.intangibleTurns > 0) {
@@ -402,6 +435,7 @@
       pushEvent(events, 'float_text', {
         x: monster.x,
         y: monster.y,
+        size: MapGen.getMonsterSize(monster),
         textKey: 'canvas.mist_bang',
         tone: 'mist'
       });
@@ -436,6 +470,7 @@
     pushEvent(events, 'monster_hit', {
       x: monster.x,
       y: monster.y,
+      size: MapGen.getMonsterSize(monster),
       amount: calc.damage,
       effective: calc.effective,
       oiled: calc.oilActive
@@ -445,6 +480,8 @@
       handleMonsterDeath(state, monster, events);
       return;
     }
+
+    checkBossPhase2(state, monster, events);
 
     // Wraith becomes briefly intangible after taking a hit
     if (monster.kind === 'wraith') {
@@ -512,12 +549,7 @@
     }
   }
 
-  function getFireConeTiles(state) {
-    var map = state.map;
-    var player = state.player;
-    var stats = getStats(player);
-    var dx = player.facing.dx;
-    var dy = player.facing.dy;
+  function computeFireTiles(originX, originY, dx, dy, range, isWide, isBlockedFn) {
     if (dx === 0 && dy === 0) dx = 1;
     var perpX = -dy;
     var perpY = dx;
@@ -525,8 +557,7 @@
     var tiles = [];
 
     function addTile(tx, ty) {
-      if (!MapGen.inBounds(tx, ty, map.width, map.height)) return false;
-      if (map.tiles[MapGen.idx(tx, ty, map.width)] === MapGen.TILE.WALL) return false;
+      if (isBlockedFn(tx, ty)) return false;
       var key = tx + ',' + ty;
       if (!seen[key]) {
         seen[key] = true;
@@ -535,16 +566,37 @@
       return true;
     }
 
-    // Distance 1 must be open for the flame cone to pass through
-    var d1x = player.x + dx;
-    var d1y = player.y + dy;
+    // Distance 1 straight ahead must be open for fire to cast
+    var d1x = originX + dx;
+    var d1y = originY + dy;
     if (!addTile(d1x, d1y)) {
       return tiles;
     }
 
-    for (var d = 2; d <= stats.fireRange; d++) {
-      var cx = player.x + dx * d;
-      var cy = player.y + dy * d;
+    if (isWide) {
+      // Wide flame: 3 wide at distance 1, 5 wide at every further distance up to range.
+      // Spread outward from the centre line at each distance and stop at walls.
+      addTile(d1x + perpX, d1y + perpY);
+      addTile(d1x - perpX, d1y - perpY);
+
+      for (var wd = 2; wd <= range; wd++) {
+        var wcx = originX + dx * wd;
+        var wcy = originY + dy * wd;
+        if (!addTile(wcx, wcy)) break;
+        for (var sp = 1; sp <= 2; sp++) {
+          if (!addTile(wcx + perpX * sp, wcy + perpY * sp)) break;
+        }
+        for (var sm = 1; sm <= 2; sm++) {
+          if (!addTile(wcx - perpX * sm, wcy - perpY * sm)) break;
+        }
+      }
+      return tiles;
+    }
+
+    // Base & long-only flame (unchanged base shape, extended straight reach with scorching_gale)
+    for (var d = 2; d <= range; d++) {
+      var cx = originX + dx * d;
+      var cy = originY + dy * d;
       var centerOpen = addTile(cx, cy);
       if (d === 2) {
         addTile(cx + perpX, cy + perpY);
@@ -554,6 +606,52 @@
     }
 
     return tiles;
+  }
+
+  function getFireConeTiles(state) {
+    var map = state.map;
+    var player = state.player;
+    var stats = getStats(player);
+    return computeFireTiles(
+      player.x,
+      player.y,
+      player.facing.dx,
+      player.facing.dy,
+      stats.fireRange,
+      stats.fireWide,
+      function (tx, ty) {
+        if (!MapGen.inBounds(tx, ty, map.width, map.height)) return true;
+        return map.tiles[MapGen.idx(tx, ty, map.width)] === MapGen.TILE.WALL;
+      }
+    );
+  }
+
+  function getFirePreviewForPerk(player, perkId) {
+    var simPerks = player.perks.slice();
+    if (perkId && simPerks.indexOf(perkId) === -1) {
+      simPerks.push(perkId);
+    }
+    var simPlayer = {
+      baseArmor: player.baseArmor,
+      baseDamage: player.baseDamage,
+      gear: player.gear,
+      perks: simPerks
+    };
+    var stats = getStats(simPlayer);
+    var gridW = 6;
+    var gridH = 5;
+    var originX = 0;
+    var originY = 2;
+    var tiles = computeFireTiles(originX, originY, 1, 0, stats.fireRange, stats.fireWide, function (tx, ty) {
+      return tx < 0 || ty < 0 || tx >= gridW || ty >= gridH;
+    });
+    return {
+      width: gridW,
+      height: gridH,
+      hunterX: originX,
+      hunterY: originY,
+      tiles: tiles
+    };
   }
 
   function castFire(state, events) {
@@ -574,15 +672,18 @@
     }
 
     var hitCount = 0;
+    var hitIds = {};
     for (var i = 0; i < cone.length; i++) {
       var m = monsterAt(state, cone[i].x, cone[i].y);
-      if (!m) continue;
+      if (!m || hitIds[m.id]) continue;
+      hitIds[m.id] = true;
       hitCount++;
       if (m.intangibleTurns > 0) {
         addLog(state, 'log.fire_mist', monsterParams(m), 'warn');
         pushEvent(events, 'float_text', {
           x: m.x,
           y: m.y,
+          size: MapGen.getMonsterSize(m),
           textKey: 'canvas.mist_bang',
           tone: 'mist'
         });
@@ -596,20 +697,24 @@
       pushEvent(events, 'monster_hit', {
         x: m.x,
         y: m.y,
+        size: MapGen.getMonsterSize(m),
         amount: stats.fireDamage,
         effective: true,
         fire: true
       });
       if (m.hp <= 0) {
         handleMonsterDeath(state, m, events);
-      } else if (m.kind === 'wraith') {
-        m.intangibleTurns = Content.MONSTERS.wraith.intangibleTurns;
-        addLog(state, 'log.wraith_fire_mist', monsterParams(m), 'warn');
-      } else if (m.kind === 'wolf') {
-        var fleeHp = Math.ceil(m.maxHp * Content.MONSTERS.wolf.fleeThreshold);
-        if (m.hp <= fleeHp && !m.fleeing) {
-          m.fleeing = true;
-          addLog(state, 'log.wolf_fire_flees', monsterParams(m), 'info');
+      } else {
+        checkBossPhase2(state, m, events);
+        if (m.kind === 'wraith') {
+          m.intangibleTurns = Content.MONSTERS.wraith.intangibleTurns;
+          addLog(state, 'log.wraith_fire_mist', monsterParams(m), 'warn');
+        } else if (m.kind === 'wolf') {
+          var fleeHp = Math.ceil(m.maxHp * Content.MONSTERS.wolf.fleeThreshold);
+          if (m.hp <= fleeHp && !m.fleeing) {
+            m.fleeing = true;
+            addLog(state, 'log.wolf_fire_flees', monsterParams(m), 'info');
+          }
         }
       }
     }
@@ -634,8 +739,18 @@
         continue;
       }
 
-      pushEvent(events, 'root_snap', { x: rootTrap.x, y: rootTrap.y });
-      if (player.x === rootTrap.x && player.y === rootTrap.y) {
+      var trapTiles = rootTrap.tiles && rootTrap.tiles.length > 0
+        ? rootTrap.tiles
+        : [{ x: rootTrap.x, y: rootTrap.y }];
+      var hitPlayer = false;
+      for (var ti = 0; ti < trapTiles.length; ti++) {
+        pushEvent(events, 'root_snap', { x: trapTiles[ti].x, y: trapTiles[ti].y });
+        if (player.x === trapTiles[ti].x && player.y === trapTiles[ti].y) {
+          hitPlayer = true;
+        }
+      }
+
+      if (hitPlayer) {
         var rootDur = Math.max(1, rootTrap.duration - stats.rootReduction);
         player.rootedTurns = Math.max(player.rootedTurns, rootDur);
         var dmg = damagePlayer(
@@ -728,15 +843,25 @@
     addLog(state, 'log.monster_strike', strikeParams, 'danger');
   }
 
-  function canMonsterEnter(state, monster, x, y) {
+  function canMonsterEnter(state, monster, x, y, ignoreOtherMonsters) {
     var map = state.map;
-    if (x <= 0 || y <= 0 || x >= map.width - 1 || y >= map.height - 1) return false;
-    if (x === state.player.x && y === state.player.y) return false;
-    if (monsterAt(state, x, y)) return false;
-    if (monster.phaseWalls) {
-      return true;
+    var sz = MapGen.getMonsterSize(monster);
+    for (var dy = 0; dy < sz; dy++) {
+      for (var dx = 0; dx < sz; dx++) {
+        var tx = x + dx;
+        var ty = y + dy;
+        if (tx <= 0 || ty <= 0 || tx >= map.width - 1 || ty >= map.height - 1) return false;
+        if (tx === state.player.x && ty === state.player.y) return false;
+        if (!monster.phaseWalls && !MapGen.isWalkableTile(map.tiles[MapGen.idx(tx, ty, map.width)])) {
+          return false;
+        }
+        if (!ignoreOtherMonsters) {
+          var occ = monsterAt(state, tx, ty);
+          if (occ && occ.id !== monster.id) return false;
+        }
+      }
     }
-    return MapGen.isWalkableTile(map.tiles[MapGen.idx(x, y, map.width)]);
+    return true;
   }
 
   function findShortestFirstSteps(state, monster, targetX, targetY, blockOtherMonsters) {
@@ -756,7 +881,16 @@
       for (var i = 0; i < map.monsters.length; i++) {
         var other = map.monsters[i];
         if (other.hp > 0 && other.id !== monster.id) {
-          blocked[MapGen.idx(other.x, other.y, w)] = 1;
+          var osz = MapGen.getMonsterSize(other);
+          for (var ody = 0; ody < osz; ody++) {
+            for (var odx = 0; odx < osz; odx++) {
+              var ox = other.x + odx;
+              var oy = other.y + ody;
+              if (MapGen.inBounds(ox, oy, w, h)) {
+                blocked[MapGen.idx(ox, oy, w)] = 1;
+              }
+            }
+          }
         }
       }
     }
@@ -970,10 +1104,144 @@
     return count;
   }
 
+  function searchLargeMonsterPath(state, monster, targetX, targetY, ignoreOtherMonsters) {
+    var map = state.map;
+    var w = map.width;
+    var h = map.height;
+    var sz = MapGen.getMonsterSize(monster);
+    var dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1]
+    ];
+
+    var dist = new Int16Array(w * h);
+    var firstDir = new Int8Array(w * h);
+    for (var i = 0; i < dist.length; i++) {
+      dist[i] = -1;
+      firstDir[i] = -1;
+    }
+
+    var startIdx = MapGen.idx(monster.x, monster.y, w);
+    dist[startIdx] = 0;
+
+    var qx = new Int16Array(w * h);
+    var qy = new Int16Array(w * h);
+    var head = 0;
+    var tail = 0;
+    qx[tail] = monster.x;
+    qy[tail] = monster.y;
+    tail++;
+
+    var curTargetDist = MapGen.distanceToMonster(monster, targetX, targetY);
+    if (curTargetDist === 1) {
+      return { canReachAdjacent: true, step: null };
+    }
+
+    var adjFound = false;
+    var adjStepDir = -1;
+    var bestNearDist = curTargetDist;
+    var bestNearEuclid =
+      (monster.x + (sz - 1) * 0.5 - targetX) * (monster.x + (sz - 1) * 0.5 - targetX) +
+      (monster.y + (sz - 1) * 0.5 - targetY) * (monster.y + (sz - 1) * 0.5 - targetY);
+    var bestNearStepDir = -1;
+
+    while (head < tail) {
+      var cx = qx[head];
+      var cy = qy[head];
+      head++;
+      var ci = MapGen.idx(cx, cy, w);
+      var cd = dist[ci];
+      var cFirst = firstDir[ci];
+
+      for (var d = 0; d < dirs.length; d++) {
+        var nx = cx + dirs[d][0];
+        var ny = cy + dirs[d][1];
+        if (!MapGen.inBounds(nx, ny, w, h)) continue;
+        var ni = MapGen.idx(nx, ny, w);
+        if (dist[ni] !== -1) continue;
+        if (!canMonsterEnter(state, monster, nx, ny, ignoreOtherMonsters)) continue;
+
+        var stepDir = cd === 0 ? d : cFirst;
+        dist[ni] = cd + 1;
+        firstDir[ni] = stepDir;
+        qx[tail] = nx;
+        qy[tail] = ny;
+        tail++;
+
+        var td = MapGen.distanceToMonster({ x: nx, y: ny, size: sz }, targetX, targetY);
+        if (td === 1 && !adjFound) {
+          adjFound = true;
+          adjStepDir = stepDir;
+        }
+        var mx = nx + (sz - 1) * 0.5 - targetX;
+        var my = ny + (sz - 1) * 0.5 - targetY;
+        var euclid = mx * mx + my * my;
+        if (td < bestNearDist || (td === bestNearDist && euclid < bestNearEuclid - 0.0001)) {
+          bestNearDist = td;
+          bestNearEuclid = euclid;
+          bestNearStepDir = stepDir;
+        }
+      }
+    }
+
+    var chosenDir = adjFound ? adjStepDir : bestNearStepDir;
+    var step = chosenDir >= 0
+      ? { x: monster.x + dirs[chosenDir][0], y: monster.y + dirs[chosenDir][1] }
+      : null;
+
+    return {
+      canReachAdjacent: adjFound,
+      step: step
+    };
+  }
+
+  function stepBossToward(state, boss, targetX, targetY) {
+    var strict = searchLargeMonsterPath(state, boss, targetX, targetY, false);
+    if (strict.canReachAdjacent && strict.step) {
+      boss.x = strict.step.x;
+      boss.y = strict.step.y;
+      return true;
+    }
+    var relaxed = searchLargeMonsterPath(state, boss, targetX, targetY, true);
+    if (relaxed.canReachAdjacent && relaxed.step && canMonsterEnter(state, boss, relaxed.step.x, relaxed.step.y, false)) {
+      boss.x = relaxed.step.x;
+      boss.y = relaxed.step.y;
+      return true;
+    }
+    if (strict.step && canMonsterEnter(state, boss, strict.step.x, strict.step.y, false)) {
+      boss.x = strict.step.x;
+      boss.y = strict.step.y;
+      return true;
+    }
+    return false;
+  }
+
+  function buildWideRootTiles(state, centerX, centerY) {
+    var map = state.map;
+    var offsets = [
+      [0, 0],
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1]
+    ];
+    var tiles = [];
+    for (var i = 0; i < offsets.length; i++) {
+      var tx = centerX + offsets[i][0];
+      var ty = centerY + offsets[i][1];
+      if (!MapGen.inBounds(tx, ty, map.width, map.height)) continue;
+      if (!MapGen.isWalkableTile(map.tiles[MapGen.idx(tx, ty, map.width)])) continue;
+      tiles.push({ x: tx, y: ty });
+    }
+    return tiles;
+  }
+
   function bossAct(state, boss, events) {
     var player = state.player;
-    var dist = Math.abs(boss.x - player.x) + Math.abs(boss.y - player.y);
-    var canSeePlayer = isVisible(state, boss.x, boss.y) || dist <= 7;
+    var dist = MapGen.distanceToMonster(boss, player.x, player.y);
+    var canSeePlayer = isMonsterVisible(state, boss) || dist <= 7;
 
     if (boss.rootCooldown > 0) boss.rootCooldown -= 1;
     if (boss.summonCooldown > 0) boss.summonCooldown -= 1;
@@ -981,39 +1249,56 @@
     if (!canSeePlayer && !boss.awake) return;
     boss.awake = true;
 
-    // Priority 1: Telegraph root at range (always 1-turn visible warning before damage)
+    // Priority 1: Telegraph root at range (single 1-turn warning, or wide 2-turn warning)
     var hasPendingRoot = state.pendingRoots.length > 0;
-    if (dist >= 2 && dist <= 7 && boss.rootCooldown <= 0 && !hasPendingRoot) {
+    var reachCheck = searchLargeMonsterPath(state, boss, player.x, player.y, true);
+    var playerUnreachable = !reachCheck.canReachAdjacent;
+
+    // A player the boss can't reach is only rooted while in sight, never through walls from another room
+    var canTargetRoot = !playerUnreachable || isMonsterVisible(state, boss);
+    if (canTargetRoot && dist >= 2 && dist <= 7 && boss.rootCooldown <= 0 && !hasPendingRoot) {
+      var useWide = playerUnreachable || (boss.phase === 2 && !!boss.nextRootWide);
+      var rootTiles = useWide
+        ? buildWideRootTiles(state, player.x, player.y)
+        : [{ x: player.x, y: player.y }];
       state.pendingRoots.push({
         x: player.x,
         y: player.y,
-        turnsRemaining: 1,
+        tiles: rootTiles,
+        wide: useWide,
+        turnsRemaining: useWide ? 2 : 1,
         damage: Content.MONSTERS.boss.rootDamage,
         duration: Content.MONSTERS.boss.rootDuration,
         sourceName: boss.name,
         sourceBossIndex: boss.bossIndex
       });
+      if (boss.phase === 2) {
+        boss.nextRootWide = !useWide;
+      }
       boss.rootCooldown = Content.MONSTERS.boss.rootCooldown;
-      addLog(state, 'log.boss_root_warn', monsterParams(boss), 'warn');
-      pushEvent(events, 'root_warn', { x: player.x, y: player.y, bossX: boss.x, bossY: boss.y });
+      addLog(
+        state,
+        useWide ? 'log.boss_root_warn_wide' : 'log.boss_root_warn',
+        monsterParams(boss),
+        'warn'
+      );
+      pushEvent(events, 'root_warn', {
+        x: player.x,
+        y: player.y,
+        tiles: rootTiles,
+        wide: useWide,
+        bossX: boss.x,
+        bossY: boss.y
+      });
       return;
     }
 
-    // Priority 2: Summon a wolf if below cap and cooldown ready
+    // Priority 2: Summon a wolf on any free tile around the boss's whole outline
     if (boss.summonCooldown <= 0 && countAliveWolves(state) < Content.MONSTERS.boss.maxMinions) {
-      var dirs = state.rng.shuffle([
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-        [1, 1],
-        [-1, 1],
-        [1, -1],
-        [-1, -1]
-      ]);
-      for (var i = 0; i < dirs.length; i++) {
-        var sx = boss.x + dirs[i][0];
-        var sy = boss.y + dirs[i][1];
+      var outline = state.rng.shuffle(MapGen.monsterOutlineTiles(boss));
+      for (var i = 0; i < outline.length; i++) {
+        var sx = outline[i].x;
+        var sy = outline[i].y;
         if (!MapGen.inBounds(sx, sy, state.map.width, state.map.height)) continue;
         if (!MapGen.isWalkableTile(state.map.tiles[MapGen.idx(sx, sy, state.map.width)])) continue;
         if (sx === player.x && sy === player.y) continue;
@@ -1035,11 +1320,18 @@
       }
     }
 
-    // Priority 3: Melee if adjacent, otherwise advance
+    // Priority 3: Melee if orthogonally adjacent to ANY body tile, otherwise advance
     if (dist === 1) {
       monsterMeleePlayer(state, boss, events);
+    } else if (playerUnreachable && state.map.bossPos) {
+      // Player is hiding where the boss can't fit: fall back to the arena centre so it
+      // neither blocks the doorway nor stands still to be burned from the corridor.
+      var home = state.map.bossPos;
+      if (MapGen.distanceToMonster(boss, home.x, home.y) > 1) {
+        stepBossToward(state, boss, home.x, home.y);
+      }
     } else {
-      stepMonsterToward(state, boss, player.x, player.y, false);
+      stepBossToward(state, boss, player.x, player.y);
     }
   }
 
@@ -1264,9 +1556,12 @@
     getStats: getStats,
     isBladeEffective: isBladeEffective,
     computePlayerMeleeDamage: computePlayerMeleeDamage,
+    computeFireTiles: computeFireTiles,
     getFireConeTiles: getFireConeTiles,
+    getFirePreviewForPerk: getFirePreviewForPerk,
     recomputeFov: recomputeFov,
     isVisible: isVisible,
+    isMonsterVisible: isMonsterVisible,
     monsterAt: monsterAt
   };
 
