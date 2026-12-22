@@ -1,0 +1,287 @@
+(function (root) {
+  'use strict';
+
+  var NS = (root.AshBogiron = root.AshBogiron || {});
+
+  var GAME_TITLE = 'ASH & BOGIRON';
+  var GAME_SUBTITLE = 'A Contract Hunter\'s Ledger';
+
+  var VILLAGES = [
+    'Siltford',
+    'Krukovo',
+    'Vranja Hollow',
+    'Cinderbrook',
+    'Toadhollow',
+    'Borshchiv Fen',
+    'Mirewatch',
+    'Rye-End',
+    'Sootmill',
+    'Brambleford'
+  ];
+
+  var EMPLOYERS = [
+    'Alderman Branko',
+    'Widow Marfa',
+    'Miller Olek',
+    'Swineherd Dobro',
+    'Sexton Vasek',
+    'Tanner Zora',
+    'Gravedigger Toma',
+    'Beekeeper Lida'
+  ];
+
+  var RUINS = [
+    'the Sunken Granary',
+    'the Drowned Abbey',
+    'the Salt-Mine Ossuary',
+    'the Weeping Barrow',
+    'the Half-Swallowed Watchtower',
+    'the Peat-Cellars of Old Kruk',
+    'the Collapsed Tollhouse'
+  ];
+
+  var BOSS_NAMES = [
+    'Old Snag-Crown',
+    'Grandfather Bramble',
+    'The Moss-Horned Bailiff',
+    'The Briar-Husk',
+    'The Root-Taxman',
+    'The Hollow-Antler'
+  ];
+
+  var HOOKS = [
+    'Three tax-collectors went into {ruin} and returned as mulch. The village is split on whether this is a tragedy, but the turnips now taste of bogiron.',
+    'The millwheel jammed on a drowned choir and the fog knocks politely at dusk. Someone with antlers beneath {ruin} needs an eviction notice in silver.',
+    'Cattle refuse the pasture, the sexton refuses to bless the well, and {employer} refuses to pay upfront. Five floors down, {boss} is collecting rent.',
+    'Every candle in {village} burns green whenever the wind blows from {ruin}. Kill {boss} before the parish runs out of tallow and patience.',
+    '{employer} offered silver, dry socks, and a loaf that does not move on its own. You saw the bread. You are mostly here for the silver.'
+  ];
+
+  var REWARDS = [
+    '42 chipped groats & a jar of pickled garlic',
+    '55 silver-washed coins & one uncursed turnip',
+    '38 groats, half a smoked goose & dry wool socks',
+    '60 groats (minus the wooden bridge toll)',
+    '48 groats & a tallow candle that stays lit in rain'
+  ];
+
+  var FLOOR_NOTES = [
+    'Floor 1: Mud-slick flagstones and the smell of wet birch bark.',
+    'Floor 2: Candle-wax crusts the alcoves. Something drags its heels nearby.',
+    'Floor 3: Cold drafts carry bog-water and the scrape of talons on slate.',
+    'Floor 4: Thick pale roots split the masonry. The air tastes of copper.',
+    'Floor 5: The Heart-Cellar. Twisted boughs crown the gloom—the contract ends here.'
+  ];
+
+  var MONSTERS = {
+    drowned: {
+      kind: 'drowned',
+      name: 'Drowned One',
+      category: 'cursed',
+      glyph: 'D',
+      hp: 18,
+      atk: 9,
+      speed: 50,
+      xp: 18,
+      desc: 'Slow mire-corpse. Acts every second turn, hits hard, hunts in groups.'
+    },
+    wolf: {
+      kind: 'wolf',
+      name: 'Mire Wolf',
+      category: 'beast',
+      glyph: 'W',
+      hp: 11,
+      atk: 5,
+      speed: 150,
+      xp: 14,
+      fleeThreshold: 0.4,
+      desc: 'Fast bog-hound. Flanks in packs and bolts when badly hurt.'
+    },
+    wraith: {
+      kind: 'wraith',
+      name: 'Tallow Wraith',
+      category: 'cursed',
+      glyph: 'R',
+      hp: 13,
+      atk: 7,
+      speed: 100,
+      xp: 22,
+      phaseWalls: true,
+      intangibleTurns: 2,
+      desc: 'Drifts straight through stone walls. Turns briefly intangible after taking a hit.'
+    },
+    boss: {
+      kind: 'boss',
+      name: 'Old Snag-Crown',
+      category: 'cursed',
+      glyph: 'B',
+      hp: 90,
+      atk: 11,
+      speed: 100,
+      xp: 120,
+      isBoss: true,
+      rootDamage: 9,
+      rootDuration: 2,
+      rootCooldown: 4,
+      summonCooldown: 6,
+      maxMinions: 2,
+      desc: 'Ancient forest spirit. Summons wolves and snares prey with a one-turn root tremor.'
+    }
+  };
+
+  var PERKS = [
+    {
+      id: 'iron_stomach',
+      name: 'Iron Stomach',
+      tag: 'TOX',
+      summary: '+25 max toxicity; toxicity fades 2 faster per turn.'
+    },
+    {
+      id: 'keen_edge',
+      name: 'Bogiron Edge',
+      tag: 'ATK',
+      summary: '+2 melee damage with both steel and silver blades.'
+    },
+    {
+      id: 'hearthblood',
+      name: 'Hearthblood',
+      tag: 'STA',
+      summary: '+4 max stamina; waiting restores +1 extra stamina.'
+    },
+    {
+      id: 'thick_cloak',
+      name: 'Tarred Wool Cloak',
+      tag: 'ARM',
+      summary: '+2 armor, reducing all incoming damage (min 1).'
+    },
+    {
+      id: 'deep_draughts',
+      name: 'Clean Alembic',
+      tag: 'POT',
+      summary: 'Potions heal +8 extra HP and add 8 less toxicity.'
+    },
+    {
+      id: 'alchemist_rag',
+      name: 'Tallow-Soaked Rag',
+      tag: 'OIL',
+      summary: 'Oils last +4 extra hits and add +2 extra oil damage.'
+    },
+    {
+      id: 'scorching_gale',
+      name: 'Bellows Breath',
+      tag: 'FIR',
+      summary: 'Fire spell deals +4 damage and reaches 1 tile farther.'
+    },
+    {
+      id: 'bogstrider',
+      name: 'Bogstrider',
+      tag: 'VIT',
+      summary: '+12 max HP (heal 12 now); roots end 1 turn sooner.'
+    }
+  ];
+
+  var GEAR = [
+    {
+      id: 'boarhide_vest',
+      name: 'Boarhide Brigandine',
+      slot: 'Chest',
+      glyph: 'A',
+      summary: '+1 Armor, +6 Max HP.',
+      effects: { armor: 1, maxHp: 6 }
+    },
+    {
+      id: 'salt_charm',
+      name: 'Salt-Woven Charm',
+      slot: 'Charm',
+      glyph: 'C',
+      summary: '-10 toxicity per potion, +1 toxicity fade/turn.',
+      effects: { potionToxReduction: 10, toxDecay: 1 }
+    },
+    {
+      id: 'flint_ring',
+      name: 'Flint-Spark Ring',
+      slot: 'Ring',
+      glyph: 'G',
+      summary: 'Fire costs 2 less stamina and deals +2 damage.',
+      effects: { fireCostReduction: 2, fireDamageBonus: 2 }
+    },
+    {
+      id: 'whetstone_gloves',
+      name: 'Whetstone Gloves',
+      slot: 'Hands',
+      glyph: 'H',
+      summary: '+2 melee damage with steel and silver blades.',
+      effects: { meleeDamage: 2 }
+    },
+    {
+      id: 'bog_boots',
+      name: 'Bog-Treader Boots',
+      slot: 'Feet',
+      glyph: 'T',
+      summary: '15% chance to dodge melee blows; -1 root duration.',
+      effects: { dodgeChance: 0.15, rootReduction: 1 }
+    },
+    {
+      id: 'silver_medallion',
+      name: 'Silver-Etched Locket',
+      slot: 'Neck',
+      glyph: 'L',
+      summary: '+1 torchlight vision radius; +3 damage vs cursed.',
+      effects: { visionBonus: 1, cursedDamageBonus: 3 }
+    }
+  ];
+
+  function generateContract(rng) {
+    var village = rng.pick(VILLAGES);
+    var employer = rng.pick(EMPLOYERS);
+    var ruin = rng.pick(RUINS);
+    var bossName = rng.pick(BOSS_NAMES);
+    var reward = rng.pick(REWARDS);
+    var hookTemplate = rng.pick(HOOKS);
+    var hook = hookTemplate
+      .replace(/\{village\}/g, village)
+      .replace(/\{employer\}/g, employer)
+      .replace(/\{ruin\}/g, ruin)
+      .replace(/\{boss\}/g, bossName);
+
+    return {
+      village: village,
+      employer: employer,
+      ruin: ruin,
+      bossName: bossName,
+      reward: reward,
+      summary: hook,
+      title: 'Notice from ' + village
+    };
+  }
+
+  function getGearById(id) {
+    for (var i = 0; i < GEAR.length; i++) {
+      if (GEAR[i].id === id) return GEAR[i];
+    }
+    return null;
+  }
+
+  function getPerkById(id) {
+    for (var i = 0; i < PERKS.length; i++) {
+      if (PERKS[i].id === id) return PERKS[i];
+    }
+    return null;
+  }
+
+  NS.Content = {
+    GAME_TITLE: GAME_TITLE,
+    GAME_SUBTITLE: GAME_SUBTITLE,
+    FLOOR_NOTES: FLOOR_NOTES,
+    MONSTERS: MONSTERS,
+    PERKS: PERKS,
+    GEAR: GEAR,
+    generateContract: generateContract,
+    getGearById: getGearById,
+    getPerkById: getPerkById
+  };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = NS.Content;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : window);

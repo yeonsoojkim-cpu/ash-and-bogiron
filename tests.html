@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ash &amp; Bogiron — Rule Tests</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 24px;
+      background: #13110e;
+      color: #e6dbc7;
+      font-family: Consolas, 'Courier New', monospace;
+      line-height: 1.5;
+    }
+    h1 {
+      margin: 0 0 8px;
+      color: #e6b355;
+      font-size: 20px;
+    }
+    .summary {
+      padding: 10px 14px;
+      margin: 12px 0 18px;
+      border-radius: 4px;
+      font-weight: bold;
+    }
+    .summary.pass {
+      background: #1a2e1d;
+      border: 1px solid #59a864;
+      color: #a9e6b2;
+    }
+    .summary.fail {
+      background: #361715;
+      border: 1px solid #d65047;
+      color: #ffb1ab;
+    }
+    .test-item {
+      padding: 8px 12px;
+      margin-bottom: 6px;
+      border-radius: 3px;
+      background: #1c1814;
+      border-left: 4px solid #555;
+    }
+    .test-item.ok {
+      border-left-color: #68b873;
+    }
+    .test-item.err {
+      border-left-color: #d65047;
+    }
+    .status-tag {
+      font-weight: bold;
+      margin-right: 8px;
+    }
+    .ok .status-tag { color: #8ae096; }
+    .err .status-tag { color: #ff7c73; }
+    .err-msg {
+      margin-top: 4px;
+      color: #ffb1ab;
+      padding-left: 16px;
+    }
+  </style>
+</head>
+<body>
+  <h1>ASH &amp; BOGIRON — Headless Rule Test Suite</h1>
+  <div id="summary" class="summary">Running tests...</div>
+  <div id="results"></div>
+
+  <script src="src/rng.js"></script>
+  <script src="src/content.js"></script>
+  <script src="src/fov.js"></script>
+  <script src="src/mapgen.js"></script>
+  <script src="src/engine.js"></script>
+  <script src="src/storage.js"></script>
+  <script src="src/tests-core.js"></script>
+  <script>
+    (function () {
+      var summary = window.AshBogiron.TestsCore.runAllTests();
+      var summaryEl = document.getElementById('summary');
+      var resultsEl = document.getElementById('results');
+
+      summaryEl.textContent =
+        (summary.failed === 0 ? 'ALL TESTS PASSED: ' : 'TESTS FAILED: ') +
+        summary.passed +
+        ' / ' +
+        summary.total +
+        ' passed (' +
+        summary.failed +
+        ' failed)';
+      summaryEl.className = 'summary ' + (summary.failed === 0 ? 'pass' : 'fail');
+
+      for (var i = 0; i < summary.results.length; i++) {
+        var r = summary.results[i];
+        var row = document.createElement('div');
+        row.className = 'test-item ' + (r.ok ? 'ok' : 'err');
+
+        var tag = document.createElement('span');
+        tag.className = 'status-tag';
+        tag.textContent = r.ok ? 'PASS' : 'FAIL';
+        row.appendChild(tag);
+
+        var title = document.createElement('span');
+        title.textContent = '[' + r.ms + 'ms] ' + r.name;
+        row.appendChild(title);
+
+        if (!r.ok && r.error) {
+          var errDiv = document.createElement('div');
+          errDiv.className = 'err-msg';
+          errDiv.textContent = '-> ' + r.error;
+          row.appendChild(errDiv);
+        }
+        resultsEl.appendChild(row);
+      }
+    })();
+  </script>
+</body>
+</html>

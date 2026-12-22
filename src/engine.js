@@ -1,0 +1,1236 @@
+(function (root) {
+  'use strict';
+
+  var NS = (root.AshBogiron = root.AshBogiron || {});
+  var RNG = NS.RNG || (typeof require === 'function' ? require('./rng.js') : null);
+  var Content = NS.Content || (typeof require === 'function' ? require('./content.js') : null);
+  var FOV = NS.FOV || (typeof require === 'function' ? require('./fov.js') : null);
+  var MapGen = NS.MapGen || (typeof require === 'function' ? require('./mapgen.js') : null);
+
+  var MAX_FLOOR = 5;
+  var MAX_LOG = 60;
+
+  function hasPerk(player, perkId) {
+    return player.perks.indexOf(perkId) !== -1;
+  }
+
+  function hasGear(player, gearId) {
+    return player.gear.indexOf(gearId) !== -1;
+  }
+
+  function getStats(player) {
+    var armor = player.baseArmor;
+    var meleeBonus = 0;
+    var cursedBonus = 0;
+    var fireDamageBonus = 0;
+    var fireCostReduction = 0;
+    var fireRange = 3;
+    var potionHeal = 18;
+    var potionTox = 35;
+    var toxDecay = 3;
+    var maxTox = 100;
+    var toxThreshold = 60;
+    var oilHits = 8;
+    var oilDamage = 4;
+    var dodgeChance = 0;
+    var rootReduction = 0;
+    var visionRadius = 6;
+    var waitStaminaBonus = 2;
+
+    for (var g = 0; g < player.gear.length; g++) {
+      var def = Content.getGearById(player.gear[g]);
+      if (!def || !def.effects) continue;
+      var e = def.effects;
+      if (e.armor) armor += e.armor;
+      if (e.meleeDamage) meleeBonus += e.meleeDamage;
+      if (e.cursedDamageBonus) cursedBonus += e.cursedDamageBonus;
+      if (e.fireDamageBonus) fireDamageBonus += e.fireDamageBonus;
+      if (e.fireCostReduction) fireCostReduction += e.fireCostReduction;
+      if (e.potionToxReduction) potionTox -= e.potionToxReduction;
+      if (e.toxDecay) toxDecay += e.toxDecay;
+      if (e.dodgeChance) dodgeChance += e.dodgeChance;
+      if (e.rootReduction) rootReduction += e.rootReduction;
+      if (e.visionBonus) visionRadius += e.visionBonus;
+    }
+
+    if (hasPerk(player, 'iron_stomach')) {
+      maxTox += 25;
+      toxThreshold += 20;
+      toxDecay += 2;
+    }
+    if (hasPerk(player, 'keen_edge')) {
+      meleeBonus += 2;
+    }
+    if (hasPerk(player, 'hearthblood')) {
+      waitStaminaBonus += 1;
+    }
+    if (hasPerk(player, 'thick_cloak')) {
+      armor += 2;
+    }
+    if (hasPerk(player, 'deep_draughts')) {
+      potionHeal += 8;
+      potionTox -= 8;
+    }
+    if (hasPerk(player, 'alchemist_rag')) {
+      oilHits += 4;
+      oilDamage += 2;
+    }
+    if (hasPerk(player, 'scorching_gale')) {
+      fireDamageBonus += 4;
+      fireRange += 1;
+    }
+    if (hasPerk(player, 'bogstrider')) {
+      rootReduction += 1;
+    }
+
+    return {
+      armor: armor,
+      meleeDamage: player.baseDamage + meleeBonus,
+      cursedBonus: cursedBonus,
+      fireDamage: 8 + fireDamageBonus,
+      fireCost: Math.max(2, 6 - fireCostReduction),
+      fireRange: fireRange,
+      potionHeal: potionHeal,
+      potionTox: Math.max(10, potionTox),
+      toxDecay: toxDecay,
+      maxTox: maxTox,
+      toxThreshold: toxThreshold,
+      oilHits: oilHits,
+      oilDamage: oilDamage,
+      dodgeChance: Math.min(0.4, dodgeChance),
+      rootReduction: rootReduction,
+      visionRadius: visionRadius,
+      waitStaminaBonus: waitStaminaBonus
+    };
+  }
+
+  function addLog(state, text, tone) {
+    state.log.push({
+      turn: state.turns,
+      text: text,
+      tone: tone || 'info'
+    });
+    if (state.log.length > MAX_LOG) {
+      state.log.shift();
+    }
+  }
+
+  function pushEvent(events, type, payload) {
+    var ev = { type: type };
+    if (payload) {
+      for (var k in payload) {
+        if (Object.prototype.hasOwnProperty.call(payload, k)) {
+          ev[k] = payload[k];
+        }
+      }
+    }
+    events.push(ev);
+  }
+
+  function recomputeFov(state) {
+    var map = state.map;
+    var stats = getStats(state.player);
+    var res = FOV.computeFov(
+      map.width,
+      map.height,
+      state.player.x,
+      state.player.y,
+      stats.visionRadius,
+      function (x, y) {
+        return map.tiles[MapGen.idx(x, y, map.width)] === MapGen.TILE.WALL;
+      }
+    );
+    state.visible = res.visible;
+    state.distMap = res.distMap;
+    for (var i = 0; i < res.visible.length; i++) {
+      if (res.visible[i]) {
+        map.explored[i] = 1;
+      }
+    }
+  }
+
+  function isVisible(state, x, y) {
+    if (!MapGen.inBounds(x, y, state.map.width, state.map.height)) return false;
+    return state.visible[MapGen.idx(x, y, state.map.width)] === 1;
+  }
+
+  function monsterAt(state, x, y) {
+    var list = state.map.monsters;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].hp > 0 && list[i].x === x && list[i].y === y) {
+        return list[i];
+      }
+    }
+    return null;
+  }
+
+  function itemAt(state, x, y) {
+    var list = state.map.items;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].x === x && list[i].y === y) {
+        return { item: list[i], index: i };
+      }
+    }
+    return null;
+  }
+
+  function isBladeEffective(blade, category) {
+    if (blade === 'steel') {
+      return category === 'beast' || category === 'human';
+    }
+    if (blade === 'silver') {
+      return category === 'cursed';
+    }
+    return false;
+  }
+
+  function computePlayerMeleeDamage(state, monster) {
+    var player = state.player;
+    var stats = getStats(player);
+    var effective = isBladeEffective(player.blade, monster.category);
+    var raw = stats.meleeDamage;
+    if (monster.category === 'cursed' && player.blade === 'silver') {
+      raw += stats.cursedBonus;
+    }
+    var oilActive = player.oilCharges[player.blade] > 0;
+    var damage;
+    if (effective) {
+      damage = raw + (oilActive ? stats.oilDamage : 0);
+    } else {
+      damage = Math.max(1, Math.floor(raw * 0.35)) + (oilActive ? Math.floor(stats.oilDamage * 0.5) : 0);
+    }
+    return {
+      damage: damage,
+      effective: effective,
+      oilActive: oilActive
+    };
+  }
+
+  function buildFloorForState(state, floor) {
+    var floorRng = RNG.createRng(state.floorSeeds[floor - 1]);
+    var ownedGear = {};
+    for (var i = 0; i < state.player.gear.length; i++) {
+      ownedGear[state.player.gear[i]] = true;
+    }
+    return MapGen.generateFloor(floorRng, floor, {
+      bossName: state.contract.bossName,
+      ownedGear: ownedGear,
+      spawnedGearIds: state.spawnedGearIds
+    });
+  }
+
+  function createGame(seed) {
+    var seedStr = String(seed === undefined || seed === null || seed === '' ? 'BOG-101' : seed);
+    var rng = RNG.createRng(seedStr);
+    var contract = Content.generateContract(rng);
+    var floorSeeds = [];
+    for (var f = 0; f < MAX_FLOOR; f++) {
+      floorSeeds.push(seedStr + ':floor:' + (f + 1) + ':' + rng.nextUint32());
+    }
+
+    var state = {
+      seed: seedStr,
+      rng: rng,
+      floorSeeds: floorSeeds,
+      contract: contract,
+      floor: 1,
+      turns: 0,
+      kills: 0,
+      status: 'playing', // 'playing' | 'levelup' | 'dead' | 'victory'
+      causeOfDeath: null,
+      spawnedGearIds: {},
+      pendingPerks: null,
+      pendingRoots: [],
+      log: [],
+      player: {
+        x: 0,
+        y: 0,
+        hp: 42,
+        maxHp: 42,
+        stamina: 10,
+        maxStamina: 10,
+        toxicity: 0,
+        level: 1,
+        xp: 0,
+        nextXp: 35,
+        blade: 'steel',
+        oilCharges: { steel: 0, silver: 0 },
+        potions: 2,
+        oils: 2,
+        baseDamage: 7,
+        baseArmor: 0,
+        facing: { dx: 1, dy: 0 },
+        rootedTurns: 0,
+        gear: [],
+        perks: []
+      },
+      map: null,
+      visible: null,
+      distMap: null
+    };
+
+    state.map = buildFloorForState(state, 1);
+    state.player.x = state.map.startPos.x;
+    state.player.y = state.map.startPos.y;
+    recomputeFov(state);
+
+    addLog(state, 'Contract accepted from ' + contract.employer + ' of ' + contract.village + '.', 'story');
+    addLog(state, Content.FLOOR_NOTES[0], 'story');
+    return state;
+  }
+
+  function damagePlayer(state, rawAmount, cause, events, options) {
+    options = options || {};
+    var player = state.player;
+    var stats = getStats(player);
+    var amount = options.ignoreArmor ? rawAmount : Math.max(1, rawAmount - stats.armor);
+    player.hp = Math.max(0, player.hp - amount);
+    pushEvent(events, 'player_hit', {
+      x: player.x,
+      y: player.y,
+      amount: amount,
+      kind: options.kind || 'melee'
+    });
+    if (player.hp <= 0 && state.status !== 'dead') {
+      state.status = 'dead';
+      state.causeOfDeath = cause;
+      addLog(state, 'You fall in the dark. ' + cause + '.', 'danger');
+      pushEvent(events, 'death', { cause: cause });
+    }
+    return amount;
+  }
+
+  function handleMonsterDeath(state, monster, events) {
+    state.kills += 1;
+    state.player.xp += monster.xp;
+    pushEvent(events, 'monster_die', {
+      x: monster.x,
+      y: monster.y,
+      kind: monster.kind,
+      name: monster.name
+    });
+
+    if (monster.isBoss) {
+      state.pendingRoots = [];
+      state.status = 'victory';
+      addLog(
+        state,
+        monster.name + ' collapses into wet bark and ash! The contract is fulfilled.',
+        'victory'
+      );
+      pushEvent(events, 'victory', { bossName: monster.name });
+      return;
+    }
+
+    addLog(state, monster.name + ' falls (+' + monster.xp + ' XP).', 'good');
+    checkLevelUp(state, events);
+  }
+
+  function checkLevelUp(state, events) {
+    if (state.status !== 'playing') return;
+    var player = state.player;
+    if (player.xp < player.nextXp) return;
+
+    player.xp -= player.nextXp;
+    player.level += 1;
+    player.nextXp = Math.floor(player.nextXp * 1.45) + 15;
+    player.maxHp += 5;
+    player.hp = Math.min(player.maxHp, player.hp + 8);
+
+    var pool = [];
+    for (var i = 0; i < Content.PERKS.length; i++) {
+      if (!hasPerk(player, Content.PERKS[i].id)) {
+        pool.push(Content.PERKS[i]);
+      }
+    }
+    if (pool.length === 0) {
+      addLog(state, 'Level ' + player.level + '! (+5 Max HP, healed 8).', 'level');
+      return;
+    }
+    var picks = state.rng.shuffle(pool).slice(0, Math.min(3, pool.length));
+    state.pendingPerks = picks;
+    state.status = 'levelup';
+    addLog(state, 'Level ' + player.level + ' reached! Choose a hunter\'s perk.', 'level');
+    pushEvent(events, 'levelup', { level: player.level, perks: picks });
+  }
+
+  function choosePerk(state, index) {
+    if (state.status !== 'levelup' || !state.pendingPerks) {
+      return { ok: false };
+    }
+    var perk = state.pendingPerks[index];
+    if (!perk) return { ok: false };
+
+    state.player.perks.push(perk.id);
+    if (perk.id === 'hearthblood') {
+      state.player.maxStamina += 4;
+      state.player.stamina = Math.min(state.player.maxStamina, state.player.stamina + 4);
+    } else if (perk.id === 'bogstrider') {
+      state.player.maxHp += 12;
+      state.player.hp = Math.min(state.player.maxHp, state.player.hp + 12);
+    }
+
+    state.pendingPerks = null;
+    state.status = 'playing';
+    addLog(state, 'Perk learned: ' + perk.name + ' (' + perk.summary + ')', 'level');
+    recomputeFov(state);
+    return { ok: true, perk: perk };
+  }
+
+  function attackMonster(state, monster, events) {
+    var player = state.player;
+    if (monster.intangibleTurns > 0) {
+      addLog(state, 'Your blade slices cold mist—' + monster.name + ' is intangible!', 'warn');
+      pushEvent(events, 'float_text', {
+        x: monster.x,
+        y: monster.y,
+        text: 'MIST!',
+        tone: 'mist'
+      });
+      return;
+    }
+
+    var calc = computePlayerMeleeDamage(state, monster);
+    monster.hp = Math.max(0, monster.hp - calc.damage);
+    monster.awake = true;
+
+    if (calc.oilActive) {
+      player.oilCharges[player.blade] = Math.max(0, player.oilCharges[player.blade] - 1);
+      if (player.oilCharges[player.blade] === 0) {
+        addLog(state, 'The oil wipes clean from your ' + player.blade + ' blade.', 'info');
+      }
+    }
+
+    var bladeLabel = player.blade === 'steel' ? 'Steel' : 'Silver';
+    if (calc.effective) {
+      addLog(
+        state,
+        bladeLabel + ' bites ' + monster.name + ' for ' + calc.damage + ' damage' + (calc.oilActive ? ' (oiled).' : '.'),
+        'combat'
+      );
+    } else {
+      addLog(
+        state,
+        bladeLabel + ' scrapes ' + monster.name + ' for only ' + calc.damage + '—wrong blade!',
+        'warn'
+      );
+    }
+
+    pushEvent(events, 'monster_hit', {
+      x: monster.x,
+      y: monster.y,
+      amount: calc.damage,
+      effective: calc.effective,
+      oiled: calc.oilActive
+    });
+
+    if (monster.hp <= 0) {
+      handleMonsterDeath(state, monster, events);
+      return;
+    }
+
+    // Wraith becomes briefly intangible after taking a hit
+    if (monster.kind === 'wraith') {
+      monster.intangibleTurns = Content.MONSTERS.wraith.intangibleTurns;
+      addLog(state, monster.name + ' dissolves into lantern-mist!', 'warn');
+      pushEvent(events, 'float_text', {
+        x: monster.x,
+        y: monster.y,
+        text: 'MIST',
+        tone: 'mist'
+      });
+    }
+
+    // Wolf switches to fleeing when badly hurt
+    if (monster.kind === 'wolf') {
+      var threshold = Math.ceil(monster.maxHp * Content.MONSTERS.wolf.fleeThreshold);
+      if (monster.hp <= threshold && !monster.fleeing) {
+        monster.fleeing = true;
+        addLog(state, monster.name + ' yelps and turns to flee!', 'info');
+        pushEvent(events, 'float_text', {
+          x: monster.x,
+          y: monster.y,
+          text: 'FLEE!',
+          tone: 'warn'
+        });
+      }
+    }
+  }
+
+  function pickupItemIfPresent(state, events) {
+    var found = itemAt(state, state.player.x, state.player.y);
+    if (!found) return;
+    var item = found.item;
+    state.map.items.splice(found.index, 1);
+
+    if (item.type === 'potion') {
+      state.player.potions += 1;
+      addLog(state, 'Picked up ' + item.name + ' (' + state.player.potions + ' carried).', 'good');
+      pushEvent(events, 'pickup', { x: item.x, y: item.y, text: '+POT' });
+    } else if (item.type === 'oil') {
+      state.player.oils += 1;
+      addLog(state, 'Picked up ' + item.name + ' (' + state.player.oils + ' carried).', 'good');
+      pushEvent(events, 'pickup', { x: item.x, y: item.y, text: '+OIL' });
+    } else if (item.type === 'gear') {
+      var def = Content.getGearById(item.gearId);
+      if (def && !hasGear(state.player, def.id)) {
+        state.player.gear.push(def.id);
+        if (def.effects && def.effects.maxHp) {
+          state.player.maxHp += def.effects.maxHp;
+          state.player.hp = Math.min(state.player.maxHp, state.player.hp + def.effects.maxHp);
+        }
+        addLog(state, 'Equipped ' + def.name + ': ' + def.summary, 'level');
+        pushEvent(events, 'pickup', { x: item.x, y: item.y, text: def.slot.toUpperCase() });
+      }
+    }
+  }
+
+  function getFireConeTiles(state) {
+    var map = state.map;
+    var player = state.player;
+    var stats = getStats(player);
+    var dx = player.facing.dx;
+    var dy = player.facing.dy;
+    if (dx === 0 && dy === 0) dx = 1;
+    var perpX = -dy;
+    var perpY = dx;
+    var seen = {};
+    var tiles = [];
+
+    function addTile(tx, ty) {
+      if (!MapGen.inBounds(tx, ty, map.width, map.height)) return false;
+      if (map.tiles[MapGen.idx(tx, ty, map.width)] === MapGen.TILE.WALL) return false;
+      var key = tx + ',' + ty;
+      if (!seen[key]) {
+        seen[key] = true;
+        tiles.push({ x: tx, y: ty });
+      }
+      return true;
+    }
+
+    // Distance 1 must be open for the flame cone to pass through
+    var d1x = player.x + dx;
+    var d1y = player.y + dy;
+    if (!addTile(d1x, d1y)) {
+      return tiles;
+    }
+
+    for (var d = 2; d <= stats.fireRange; d++) {
+      var cx = player.x + dx * d;
+      var cy = player.y + dy * d;
+      var centerOpen = addTile(cx, cy);
+      if (d === 2) {
+        addTile(cx + perpX, cy + perpY);
+        addTile(cx - perpX, cy - perpY);
+      }
+      if (!centerOpen) break;
+    }
+
+    return tiles;
+  }
+
+  function castFire(state, events) {
+    var player = state.player;
+    var stats = getStats(player);
+    if (player.stamina < stats.fireCost) {
+      addLog(state, 'Too winded for Hearthspark (need ' + stats.fireCost + ' stamina).', 'warn');
+      return false;
+    }
+
+    var cone = getFireConeTiles(state);
+    player.stamina -= stats.fireCost;
+    pushEvent(events, 'fire_cone', { tiles: cone });
+
+    if (cone.length === 0) {
+      addLog(state, 'Your Hearthspark sputters uselessly against stone.', 'warn');
+      return true;
+    }
+
+    var hitCount = 0;
+    for (var i = 0; i < cone.length; i++) {
+      var m = monsterAt(state, cone[i].x, cone[i].y);
+      if (!m) continue;
+      hitCount++;
+      if (m.intangibleTurns > 0) {
+        addLog(state, 'Flame washes straight through ' + m.name + '\'s mist!', 'warn');
+        pushEvent(events, 'float_text', { x: m.x, y: m.y, text: 'MIST!', tone: 'mist' });
+        continue;
+      }
+      m.hp = Math.max(0, m.hp - stats.fireDamage);
+      m.awake = true;
+      addLog(state, 'Hearthspark sears ' + m.name + ' for ' + stats.fireDamage + ' fire damage!', 'fire');
+      pushEvent(events, 'monster_hit', {
+        x: m.x,
+        y: m.y,
+        amount: stats.fireDamage,
+        effective: true,
+        fire: true
+      });
+      if (m.hp <= 0) {
+        handleMonsterDeath(state, m, events);
+      } else if (m.kind === 'wraith') {
+        m.intangibleTurns = Content.MONSTERS.wraith.intangibleTurns;
+        addLog(state, m.name + ' scatters into scorched mist!', 'warn');
+      } else if (m.kind === 'wolf') {
+        var fleeHp = Math.ceil(m.maxHp * Content.MONSTERS.wolf.fleeThreshold);
+        if (m.hp <= fleeHp && !m.fleeing) {
+          m.fleeing = true;
+          addLog(state, m.name + ' yelps from the flames and bolts!', 'info');
+        }
+      }
+    }
+
+    if (hitCount === 0) {
+      addLog(state, 'You loose a cone of Hearthspark into the damp dark.', 'fire');
+    }
+    return true;
+  }
+
+  function resolvePendingRoots(state, events) {
+    if (state.pendingRoots.length === 0) return;
+    var player = state.player;
+    var stats = getStats(player);
+    var remaining = [];
+
+    for (var i = 0; i < state.pendingRoots.length; i++) {
+      var rootTrap = state.pendingRoots[i];
+      rootTrap.turnsRemaining -= 1;
+      if (rootTrap.turnsRemaining > 0) {
+        remaining.push(rootTrap);
+        continue;
+      }
+
+      pushEvent(events, 'root_snap', { x: rootTrap.x, y: rootTrap.y });
+      if (player.x === rootTrap.x && player.y === rootTrap.y) {
+        var rootDur = Math.max(1, rootTrap.duration - stats.rootReduction);
+        player.rootedTurns = Math.max(player.rootedTurns, rootDur);
+        var dmg = damagePlayer(
+          state,
+          rootTrap.damage,
+          'Snared by ' + rootTrap.sourceName + '\'s roots on Floor ' + state.floor,
+          events,
+          { kind: 'root' }
+        );
+        addLog(
+          state,
+          'Thorny roots erupt and snare you for ' + dmg + ' damage (' + player.rootedTurns + 't rooted)!',
+          'danger'
+        );
+      } else {
+        addLog(state, 'Briar roots snap shut over empty stone behind you.', 'info');
+      }
+    }
+
+    state.pendingRoots = remaining;
+  }
+
+  function applyEndOfTurnPlayerEffects(state, events, actionType) {
+    var player = state.player;
+    var stats = getStats(player);
+
+    // Stamina regeneration (skip regen on the turn fire was cast)
+    if (actionType !== 'fire') {
+      var gain = actionType === 'wait' ? stats.waitStaminaBonus : 1;
+      player.stamina = Math.min(player.maxStamina, player.stamina + gain);
+    }
+
+    // Root countdown (player waited/attacked while rooted)
+    if (player.rootedTurns > 0) {
+      player.rootedTurns = Math.max(0, player.rootedTurns - 1);
+      if (player.rootedTurns === 0) {
+        addLog(state, 'You wrench your boots free of the briars.', 'info');
+      }
+    }
+
+    // Toxicity damage if over threshold, then toxicity fades
+    if (player.toxicity > stats.toxThreshold && state.status === 'playing') {
+      var excess = player.toxicity - stats.toxThreshold;
+      var toxDmg = Math.max(2, Math.floor(excess / 10) + 1);
+      damagePlayer(
+        state,
+        toxDmg,
+        'Alchemical toxicity (overdosed on bitterroot draughts)',
+        events,
+        { ignoreArmor: true, kind: 'toxic' }
+      );
+      addLog(state, 'Toxic bile burns through your gut! (-' + toxDmg + ' HP)', 'danger');
+    }
+
+    if (player.toxicity > 0) {
+      player.toxicity = Math.max(0, player.toxicity - stats.toxDecay);
+    }
+  }
+
+  function monsterMeleePlayer(state, monster, events) {
+    var player = state.player;
+    var stats = getStats(player);
+
+    if (stats.dodgeChance > 0 && state.rng.chance(stats.dodgeChance)) {
+      addLog(state, 'You sidestep ' + monster.name + '\'s blow!', 'good');
+      pushEvent(events, 'float_text', { x: player.x, y: player.y, text: 'DODGE', tone: 'good' });
+      return;
+    }
+
+    var dmg = damagePlayer(
+      state,
+      monster.atk,
+      'Slain by ' + monster.name + ' on Floor ' + state.floor,
+      events,
+      { kind: 'melee' }
+    );
+    addLog(state, monster.name + ' strikes you for ' + dmg + ' damage!', 'danger');
+  }
+
+  function canMonsterEnter(state, monster, x, y) {
+    var map = state.map;
+    if (x <= 0 || y <= 0 || x >= map.width - 1 || y >= map.height - 1) return false;
+    if (x === state.player.x && y === state.player.y) return false;
+    if (monsterAt(state, x, y)) return false;
+    if (monster.phaseWalls) {
+      return true;
+    }
+    return MapGen.isWalkableTile(map.tiles[MapGen.idx(x, y, map.width)]);
+  }
+
+  function findShortestFirstSteps(state, monster, targetX, targetY, blockOtherMonsters) {
+    var map = state.map;
+    var w = map.width;
+    var h = map.height;
+    var dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1]
+    ];
+
+    var blocked = new Uint8Array(w * h);
+    blocked[MapGen.idx(targetX, targetY, w)] = 1;
+    if (blockOtherMonsters) {
+      for (var i = 0; i < map.monsters.length; i++) {
+        var other = map.monsters[i];
+        if (other.hp > 0 && other.id !== monster.id) {
+          blocked[MapGen.idx(other.x, other.y, w)] = 1;
+        }
+      }
+    }
+
+    var dist = new Int16Array(w * h);
+    for (var k = 0; k < dist.length; k++) dist[k] = -1;
+
+    var qx = new Int16Array(w * h);
+    var qy = new Int16Array(w * h);
+    var head = 0;
+    var tail = 0;
+
+    // Seed reverse BFS from every valid walkable tile adjacent to target
+    for (var d = 0; d < dirs.length; d++) {
+      var gx = targetX + dirs[d][0];
+      var gy = targetY + dirs[d][1];
+      if (gx <= 0 || gy <= 0 || gx >= w - 1 || gy >= h - 1) continue;
+      var gi = MapGen.idx(gx, gy, w);
+      if (blocked[gi]) continue;
+      if (!MapGen.isWalkableTile(map.tiles[gi])) continue;
+      if (dist[gi] !== -1) continue;
+      dist[gi] = 0;
+      qx[tail] = gx;
+      qy[tail] = gy;
+      tail++;
+    }
+
+    var startIdx = MapGen.idx(monster.x, monster.y, w);
+    while (head < tail) {
+      var cx = qx[head];
+      var cy = qy[head];
+      head++;
+      var cd = dist[MapGen.idx(cx, cy, w)];
+      if (dist[startIdx] !== -1 && cd >= dist[startIdx]) continue;
+      for (var n = 0; n < dirs.length; n++) {
+        var nx = cx + dirs[n][0];
+        var ny = cy + dirs[n][1];
+        if (nx <= 0 || ny <= 0 || nx >= w - 1 || ny >= h - 1) continue;
+        var ni = MapGen.idx(nx, ny, w);
+        if (dist[ni] !== -1) continue;
+        if (blocked[ni]) continue;
+        if (!MapGen.isWalkableTile(map.tiles[ni])) continue;
+        dist[ni] = cd + 1;
+        qx[tail] = nx;
+        qy[tail] = ny;
+        tail++;
+      }
+    }
+
+    var monsterDist = dist[startIdx];
+    if (monsterDist <= 0) {
+      return { found: false, steps: [] };
+    }
+
+    var steps = [];
+    for (var s = 0; s < dirs.length; s++) {
+      var sx = monster.x + dirs[s][0];
+      var sy = monster.y + dirs[s][1];
+      if (sx <= 0 || sy <= 0 || sx >= w - 1 || sy >= h - 1) continue;
+      if (dist[MapGen.idx(sx, sy, w)] !== monsterDist - 1) continue;
+      if (canMonsterEnter(state, monster, sx, sy)) {
+        steps.push({ x: sx, y: sy });
+      }
+    }
+    return { found: true, steps: steps };
+  }
+
+  function stepMonsterToward(state, monster, targetX, targetY, preferFlank) {
+    var dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1]
+    ];
+
+    // Keep wraiths greedy through walls
+    if (monster.phaseWalls) {
+      var bestGreedy = null;
+      var bestGreedyScore = 1e9;
+      var curDist = Math.abs(monster.x - targetX) + Math.abs(monster.y - targetY);
+      for (var d = 0; d < dirs.length; d++) {
+        var nx = monster.x + dirs[d][0];
+        var ny = monster.y + dirs[d][1];
+        if (!canMonsterEnter(state, monster, nx, ny)) continue;
+        var dist = Math.abs(nx - targetX) + Math.abs(ny - targetY);
+        var euclid = Math.sqrt((nx - targetX) * (nx - targetX) + (ny - targetY) * (ny - targetY));
+        var score = dist * 10 + euclid;
+        if (score < bestGreedyScore) {
+          bestGreedyScore = score;
+          bestGreedy = { x: nx, y: ny, dist: dist };
+        }
+      }
+      if (bestGreedy && bestGreedy.dist <= curDist) {
+        monster.x = bestGreedy.x;
+        monster.y = bestGreedy.y;
+        return true;
+      }
+      return false;
+    }
+
+    // BFS over walkable tiles treating other living monsters as blocked;
+    // fall back to ignoring other monsters if no path exists, taking a free first step only.
+    var pathRes = findShortestFirstSteps(state, monster, targetX, targetY, true);
+    if (!pathRes.found) {
+      pathRes = findShortestFirstSteps(state, monster, targetX, targetY, false);
+    }
+    if (!pathRes.found || pathRes.steps.length === 0) {
+      return false;
+    }
+
+    if (!preferFlank || pathRes.steps.length === 1) {
+      var chosen = pathRes.steps[0];
+      if (!preferFlank && pathRes.steps.length > 1) {
+        var bestEuclid = 1e9;
+        for (var e = 0; e < pathRes.steps.length; e++) {
+          var st = pathRes.steps[e];
+          var ed = (st.x - targetX) * (st.x - targetX) + (st.y - targetY) * (st.y - targetY);
+          if (ed < bestEuclid) {
+            bestEuclid = ed;
+            chosen = st;
+          }
+        }
+      }
+      monster.x = chosen.x;
+      monster.y = chosen.y;
+      return true;
+    }
+
+    // Wolf flanking: among shortest-path first steps, prefer the flanking one
+    var allyX = null;
+    var allyY = null;
+    for (var i = 0; i < state.map.monsters.length; i++) {
+      var other = state.map.monsters[i];
+      if (other.id !== monster.id && other.hp > 0) {
+        var od = Math.abs(other.x - targetX) + Math.abs(other.y - targetY);
+        if (od <= 3) {
+          allyX = other.x;
+          allyY = other.y;
+          break;
+        }
+      }
+    }
+
+    var bestStep = pathRes.steps[0];
+    var bestScore = 1e9;
+    var behindX = targetX - state.player.facing.dx;
+    var behindY = targetY - state.player.facing.dy;
+
+    for (var k = 0; k < pathRes.steps.length; k++) {
+      var cand = pathRes.steps[k];
+      var cEuclid = Math.sqrt(
+        (cand.x - targetX) * (cand.x - targetX) + (cand.y - targetY) * (cand.y - targetY)
+      );
+      var cScore = cEuclid;
+      if (cand.x === behindX && cand.y === behindY) {
+        cScore -= 4;
+      }
+      if (allyX !== null) {
+        var flankX = targetX + (targetX - allyX);
+        var flankY = targetY + (targetY - allyY);
+        var fDist = Math.abs(cand.x - flankX) + Math.abs(cand.y - flankY);
+        cScore += fDist * 1.2;
+      }
+      if (cScore < bestScore) {
+        bestScore = cScore;
+        bestStep = cand;
+      }
+    }
+
+    monster.x = bestStep.x;
+    monster.y = bestStep.y;
+    return true;
+  }
+
+  function stepMonsterAway(state, monster, fromX, fromY) {
+    var dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1]
+    ];
+    var curDist = Math.abs(monster.x - fromX) + Math.abs(monster.y - fromY);
+    var best = null;
+    var bestDist = curDist;
+
+    for (var d = 0; d < dirs.length; d++) {
+      var nx = monster.x + dirs[d][0];
+      var ny = monster.y + dirs[d][1];
+      if (!canMonsterEnter(state, monster, nx, ny)) continue;
+      var dist = Math.abs(nx - fromX) + Math.abs(ny - fromY);
+      if (dist > bestDist) {
+        bestDist = dist;
+        best = { x: nx, y: ny };
+      }
+    }
+
+    if (best) {
+      monster.x = best.x;
+      monster.y = best.y;
+      return true;
+    }
+    return false;
+  }
+
+  function countAliveWolves(state) {
+    var count = 0;
+    for (var i = 0; i < state.map.monsters.length; i++) {
+      var m = state.map.monsters[i];
+      if (m.hp > 0 && m.kind === 'wolf') count++;
+    }
+    return count;
+  }
+
+  function bossAct(state, boss, events) {
+    var player = state.player;
+    var dist = Math.abs(boss.x - player.x) + Math.abs(boss.y - player.y);
+    var canSeePlayer = isVisible(state, boss.x, boss.y) || dist <= 7;
+
+    if (boss.rootCooldown > 0) boss.rootCooldown -= 1;
+    if (boss.summonCooldown > 0) boss.summonCooldown -= 1;
+
+    if (!canSeePlayer && !boss.awake) return;
+    boss.awake = true;
+
+    // Priority 1: Telegraph root at range (always 1-turn visible warning before damage)
+    var hasPendingRoot = state.pendingRoots.length > 0;
+    if (dist >= 2 && dist <= 7 && boss.rootCooldown <= 0 && !hasPendingRoot) {
+      state.pendingRoots.push({
+        x: player.x,
+        y: player.y,
+        turnsRemaining: 1,
+        damage: Content.MONSTERS.boss.rootDamage,
+        duration: Content.MONSTERS.boss.rootDuration,
+        sourceName: boss.name
+      });
+      boss.rootCooldown = Content.MONSTERS.boss.rootCooldown;
+      addLog(
+        state,
+        boss.name + ' strikes the flagstones! Pale roots tremble beneath your feet—step clear!',
+        'warn'
+      );
+      pushEvent(events, 'root_warn', { x: player.x, y: player.y, bossX: boss.x, bossY: boss.y });
+      return;
+    }
+
+    // Priority 2: Summon a wolf if below cap and cooldown ready
+    if (boss.summonCooldown <= 0 && countAliveWolves(state) < Content.MONSTERS.boss.maxMinions) {
+      var dirs = state.rng.shuffle([
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+        [1, 1],
+        [-1, 1],
+        [1, -1],
+        [-1, -1]
+      ]);
+      for (var i = 0; i < dirs.length; i++) {
+        var sx = boss.x + dirs[i][0];
+        var sy = boss.y + dirs[i][1];
+        if (!MapGen.inBounds(sx, sy, state.map.width, state.map.height)) continue;
+        if (!MapGen.isWalkableTile(state.map.tiles[MapGen.idx(sx, sy, state.map.width)])) continue;
+        if (sx === player.x && sy === player.y) continue;
+        if (monsterAt(state, sx, sy)) continue;
+
+        var wolf = MapGen.makeMonster(
+          'wolf',
+          'm_summon_' + state.turns + '_' + state.map.monsters.length,
+          sx,
+          sy,
+          state.floor
+        );
+        wolf.awake = true;
+        state.map.monsters.push(wolf);
+        boss.summonCooldown = Content.MONSTERS.boss.summonCooldown;
+        addLog(state, boss.name + ' howls through hollow bark—a Mire Wolf bounds from the roots!', 'warn');
+        pushEvent(events, 'summon', { x: sx, y: sy, kind: 'wolf' });
+        return;
+      }
+    }
+
+    // Priority 3: Melee if adjacent, otherwise advance
+    if (dist === 1) {
+      monsterMeleePlayer(state, boss, events);
+    } else {
+      stepMonsterToward(state, boss, player.x, player.y, false);
+    }
+  }
+
+  function singleMonsterAction(state, monster, events) {
+    if (state.status !== 'playing' || monster.hp <= 0) return;
+
+    if (monster.isBoss) {
+      bossAct(state, monster, events);
+      return;
+    }
+
+    var player = state.player;
+    var dist = Math.abs(monster.x - player.x) + Math.abs(monster.y - player.y);
+
+    // Wake up if visible or nearby
+    if (!monster.awake) {
+      if (isVisible(state, monster.x, monster.y) || dist <= 5) {
+        monster.awake = true;
+      } else {
+        return;
+      }
+    }
+
+    // Wolf fleeing behaviour when badly hurt
+    if (monster.kind === 'wolf') {
+      var fleeHp = Math.ceil(monster.maxHp * Content.MONSTERS.wolf.fleeThreshold);
+      if (monster.hp <= fleeHp) {
+        monster.fleeing = true;
+      }
+      if (monster.fleeing) {
+        stepMonsterAway(state, monster, player.x, player.y);
+        return;
+      }
+    }
+
+    if (dist === 1) {
+      monsterMeleePlayer(state, monster, events);
+    } else {
+      stepMonsterToward(state, monster, player.x, player.y, monster.kind === 'wolf');
+    }
+  }
+
+  function runMonsterPhase(state, events) {
+    // First resolve any pending roots that were warned on a prior turn
+    resolvePendingRoots(state, events);
+    if (state.status !== 'playing') return;
+
+    var list = state.map.monsters.slice();
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      if (m.hp <= 0) continue;
+      if (state.status !== 'playing') break;
+
+      if (m.intangibleTurns > 0) {
+        m.intangibleTurns = Math.max(0, m.intangibleTurns - 1);
+      }
+
+      m.energy += m.speed;
+      var actions = 0;
+      while (m.energy >= 100 && actions < 2 && state.status === 'playing' && m.hp > 0) {
+        m.energy -= 100;
+        actions++;
+        singleMonsterAction(state, m, events);
+      }
+    }
+
+    // Prune dead monsters
+    var alive = [];
+    for (var j = 0; j < state.map.monsters.length; j++) {
+      if (state.map.monsters[j].hp > 0) alive.push(state.map.monsters[j]);
+    }
+    state.map.monsters = alive;
+  }
+
+  function stepTurn(state, action) {
+    var events = [];
+    if (state.status !== 'playing') {
+      return { acted: false, events: events };
+    }
+
+    var player = state.player;
+    var map = state.map;
+    var acted = false;
+    var descended = false;
+
+    if (action.type === 'move') {
+      var dx = action.dx || 0;
+      var dy = action.dy || 0;
+      if (dx !== 0 || dy !== 0) {
+        player.facing = { dx: dx, dy: dy };
+      }
+      var nx = player.x + dx;
+      var ny = player.y + dy;
+      var targetMonster = monsterAt(state, nx, ny);
+
+      if (targetMonster) {
+        attackMonster(state, targetMonster, events);
+        acted = true;
+      } else if (player.rootedTurns > 0) {
+        addLog(
+          state,
+          'Briar roots pin your boots (' + player.rootedTurns + 't left)! Attack, cast fire, or wait.',
+          'warn'
+        );
+        return { acted: false, events: events };
+      } else if (
+        MapGen.inBounds(nx, ny, map.width, map.height) &&
+        MapGen.isWalkableTile(map.tiles[MapGen.idx(nx, ny, map.width)])
+      ) {
+        player.x = nx;
+        player.y = ny;
+        acted = true;
+        pickupItemIfPresent(state, events);
+        if (map.tiles[MapGen.idx(nx, ny, map.width)] === MapGen.TILE.STAIRS) {
+          addLog(state, 'Stone steps descend into deeper mire. Press E or Enter to go down.', 'story');
+        }
+      } else {
+        return { acted: false, events: events };
+      }
+    } else if (action.type === 'wait') {
+      acted = true;
+      addLog(state, 'You steady your breath and listen to the dark.', 'info');
+    } else if (action.type === 'swap_blade') {
+      var targetBlade = action.blade;
+      if (targetBlade !== 'steel' && targetBlade !== 'silver') {
+        return { acted: false, events: events };
+      }
+      if (player.blade === targetBlade) {
+        addLog(state, 'You already hold the ' + targetBlade + ' blade.', 'info');
+        return { acted: false, events: events };
+      }
+      player.blade = targetBlade;
+      acted = true;
+      addLog(
+        state,
+        'You draw your ' + (targetBlade === 'steel' ? 'steel blade (beasts)' : 'silver blade (cursed)') + '.',
+        'info'
+      );
+      pushEvent(events, 'blade_swap', { blade: targetBlade });
+    } else if (action.type === 'potion') {
+      if (player.potions <= 0) {
+        addLog(state, 'Your belt is out of bitterroot draughts.', 'warn');
+        return { acted: false, events: events };
+      }
+      var stats = getStats(player);
+      player.potions -= 1;
+      var beforeHp = player.hp;
+      player.hp = Math.min(player.maxHp, player.hp + stats.potionHeal);
+      var healed = player.hp - beforeHp;
+      player.toxicity = Math.min(stats.maxTox, player.toxicity + stats.potionTox);
+      acted = true;
+      addLog(
+        state,
+        'You swallow a bitterroot draught (+' + healed + ' HP, +' + stats.potionTox + ' toxicity).',
+        player.toxicity > stats.toxThreshold ? 'warn' : 'good'
+      );
+      pushEvent(events, 'heal', { x: player.x, y: player.y, amount: healed });
+    } else if (action.type === 'oil') {
+      if (player.oils <= 0) {
+        addLog(state, 'No blade-oil left in your satchel.', 'warn');
+        return { acted: false, events: events };
+      }
+      var oilStats = getStats(player);
+      player.oils -= 1;
+      player.oilCharges[player.blade] = oilStats.oilHits;
+      acted = true;
+      addLog(
+        state,
+        'You smear tallow oil onto your ' +
+          player.blade +
+          ' blade (+' +
+          oilStats.oilDamage +
+          ' dmg for ' +
+          oilStats.oilHits +
+          ' hits).',
+        'good'
+      );
+      pushEvent(events, 'float_text', { x: player.x, y: player.y, text: 'OILED', tone: 'good' });
+    } else if (action.type === 'fire') {
+      acted = castFire(state, events);
+      if (!acted) return { acted: false, events: events };
+    } else if (action.type === 'stairs') {
+      if (map.tiles[MapGen.idx(player.x, player.y, map.width)] !== MapGen.TILE.STAIRS) {
+        addLog(state, 'No stairs beneath your boots.', 'info');
+        return { acted: false, events: events };
+      }
+      if (state.floor >= MAX_FLOOR) {
+        return { acted: false, events: events };
+      }
+      state.floor += 1;
+      state.pendingRoots = [];
+      player.rootedTurns = 0;
+      state.map = buildFloorForState(state, state.floor);
+      player.x = state.map.startPos.x;
+      player.y = state.map.startPos.y;
+      acted = true;
+      descended = true;
+      addLog(state, Content.FLOOR_NOTES[state.floor - 1] || 'You descend deeper.', 'story');
+      pushEvent(events, 'descend', { floor: state.floor });
+    }
+
+    if (!acted) {
+      return { acted: false, events: events };
+    }
+
+    state.turns += 1;
+    recomputeFov(state);
+
+    // If victory, death, levelup, or stairs descent happened, skip monster counter-turn on this tick
+    if (state.status === 'playing' && !descended) {
+      applyEndOfTurnPlayerEffects(state, events, action.type);
+      if (state.status === 'playing') {
+        runMonsterPhase(state, events);
+      }
+      recomputeFov(state);
+    }
+
+    return { acted: true, events: events };
+  }
+
+  NS.Engine = {
+    MAX_FLOOR: MAX_FLOOR,
+    createGame: createGame,
+    stepTurn: stepTurn,
+    choosePerk: choosePerk,
+    getStats: getStats,
+    isBladeEffective: isBladeEffective,
+    computePlayerMeleeDamage: computePlayerMeleeDamage,
+    getFireConeTiles: getFireConeTiles,
+    recomputeFov: recomputeFov,
+    isVisible: isVisible,
+    monsterAt: monsterAt
+  };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = NS.Engine;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : window);
