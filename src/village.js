@@ -224,6 +224,8 @@
     state.pendingRoots = [];
     state.pendingAims = [];
     state.pendingBursts = [];
+    state.pendingFloods = [];
+    state.pendingBells = [];
     state.player.rootedTurns = 0;
     state.status = 'playing';
 

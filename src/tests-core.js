@@ -9,6 +9,7 @@
   var MapGen = NS.MapGen || (typeof require === 'function' ? require('./mapgen.js') : null);
   var Marsh = NS.Marsh || (typeof require === 'function' ? require('./marsh.js') : null);
   var MarshRules = NS.MarshRules || (typeof require === 'function' ? require('./marsh-rules.js') : null);
+  var Ferryman = NS.Ferryman || (typeof require === 'function' ? require('./ferryman.js') : null);
   var Engine = NS.Engine || (typeof require === 'function' ? require('./engine.js') : null);
   var Village = NS.Village || (typeof require === 'function' ? require('./village.js') : null);
   var Storage = NS.Storage || (typeof require === 'function' ? require('./storage.js') : null);
@@ -4276,9 +4277,9 @@
       }
     },
     {
-      name: 'Victory after floor 8 & long random marsh play with zero overlaps',
+      name: 'Descent from floor 8 to floor 9 & long random marsh play with zero overlaps',
       run: function () {
-        // 1. Victory after floor 8 via village -> F6 -> F7 -> F8 -> stairs!
+        // 1. Village -> F6 -> F7 -> F8 -> F9 Ferryman arena!
         var st = Engine.createGame('MARSH-WIN-1');
         st.floor = 5;
         st.status = 'village';
@@ -4300,8 +4301,10 @@
         st.player.x = st.map.stairsPos.x;
         st.player.y = st.map.stairsPos.y;
         Engine.stepTurn(st, { type: 'stairs' });
-        assertEqual(st.status, 'victory', 'Taking stairs on floor 8 must end run in victory');
-        assertEqual(st.victoryAreaId, 'drowned_marsh', 'Victory records drowned_marsh');
+        assertEqual(st.floor, 9, 'Taking stairs on floor 8 must descend to floor 9');
+        assertEqual(st.status, 'playing', 'Descending to floor 9 stays playing');
+        assertEqual(st.map.stairsPos, null, 'Floor 9 has no stairs');
+        assert(st.map.monsters.length === 1 && st.map.monsters[0].kind === 'ferryman', 'Floor 9 spawns the Ferryman');
 
         // 2. Long random play across marsh floors 6-8: zero overlaps, wolves/slingers never enter water
         var actions = [
@@ -4613,6 +4616,1111 @@
             assert(!marshPerks[g.pendingPerks[pk].id], 'Floor 5 must not offer marsh perks');
           }
         }
+      }
+    },
+    {
+      name: 'Floors 1-8 unchanged: exact pre-edit hash match for maps (5 seeds x F1-8) and scripted runs',
+      run: function () {
+        var mapPayloads = [];
+        for (var s = 1; s <= 5; s++) {
+          var g = Engine.createGame('F18-HASH-' + s);
+          for (var f = 1; f <= 8; f++) {
+            var m = Engine.buildFloorForState(g, f);
+            mapPayloads.push({
+              seed: 'F18-HASH-' + s,
+              floor: f,
+              tiles: Array.from(m.tiles),
+              gas: m.gas ? Array.from(m.gas) : null,
+              startPos: m.startPos,
+              stairsPos: m.stairsPos,
+              bossPos: m.bossPos,
+              items: m.items,
+              monsters: m.monsters
+            });
+          }
+        }
+        var mapsHash = RNG.hashSeed(JSON.stringify(mapPayloads));
+        assertEqual(mapsHash, 3694645388, 'Floors 1-8 map generation hash must match pre-edit baseline');
+
+        function runScriptOnFloor(seed, floor) {
+          var st = Engine.createGame(seed);
+          st.floor = floor;
+          st.areaIndex = floor >= 6 ? 1 : 0;
+          st.map = Engine.buildFloorForState(st, floor);
+          st.player.x = st.map.startPos.x;
+          st.player.y = st.map.startPos.y;
+          st.player.hp = 200;
+          st.player.maxHp = 200;
+          Engine.recomputeFov(st);
+          var seq = [
+            { type: 'move', dx: 1, dy: 0 },
+            { type: 'move', dx: 0, dy: 1 },
+            { type: 'move', dx: -1, dy: 0 },
+            { type: 'move', dx: 0, dy: -1 },
+            { type: 'wait' },
+            { type: 'swap_blade', blade: 'silver' },
+            { type: 'oil' },
+            { type: 'crossbow' },
+            { type: 'crossbow' },
+            { type: 'fire' },
+            { type: 'potion' },
+            { type: 'wait' }
+          ];
+          for (var i = 0; i < 30; i++) {
+            if (st.status === 'levelup') Engine.choosePerk(st, 0);
+            if (st.status !== 'playing') break;
+            Engine.stepTurn(st, seq[i % seq.length]);
+          }
+          return {
+            rng: st.rng.getState(),
+            floor: st.floor,
+            turns: st.turns,
+            kills: st.kills,
+            status: st.status,
+            player: st.player,
+            tiles: Array.from(st.map.tiles),
+            gas: st.map.gas ? Array.from(st.map.gas) : null,
+            items: st.map.items,
+            monsters: st.map.monsters,
+            log: st.log
+          };
+        }
+        var runsPayload = [
+          runScriptOnFloor('RUN-F18-A', 1),
+          runScriptOnFloor('RUN-F18-B', 5),
+          runScriptOnFloor('RUN-F18-C', 6),
+          runScriptOnFloor('RUN-F18-D', 7),
+          runScriptOnFloor('RUN-F18-E', 8)
+        ];
+        var runsHash = RNG.hashSeed(JSON.stringify(runsPayload));
+        assertEqual(runsHash, 2203729600, 'Floors 1-8 scripted runs hash must match pre-edit baseline');
+      }
+    },
+    {
+      name: 'Floor 9 arena over 300 seeds: land connectivity, 2x2 reach, posts count/spacing/crossings, items, Ferryman only, TILE.POST rules',
+      run: function () {
+        var WALL = MapGen.TILE.WALL;
+        var FLOOR = MapGen.TILE.FLOOR;
+        var STAIRS = MapGen.TILE.STAIRS;
+        var WATER = MapGen.TILE.WATER;
+        var POST = MapGen.TILE.POST;
+        assertEqual(POST, 4, 'TILE.POST must be 4');
+
+        for (var s = 1; s <= 300; s++) {
+          var seed = 'FERRY-ARENA-' + s;
+          var g = Engine.createGame(seed);
+          var map = Engine.buildFloorForState(g, 9);
+
+          assertEqual(map.width, 36, seed + ' width');
+          assertEqual(map.height, 22, seed + ' height');
+          assertEqual(map.stairsPos, null, seed + ' must have no stairs');
+          assert(map.ferrymanMeta && map.ferrymanMeta.landingMask instanceof Uint8Array, seed + ' ferrymanMeta');
+          assertEqual(map.monsters.length, 1, seed + ' must have only the Ferryman at start');
+          var fm = map.monsters[0];
+          assertEqual(fm.kind, 'ferryman', seed + ' monster must be ferryman');
+          assertEqual(fm.awake, false, seed + ' Ferryman starts asleep');
+          assertEqual(fm.size, 2, seed + ' Ferryman is 2x2');
+          assertEqual(fm.hp, 150, seed + ' Ferryman HP 150');
+          assertEqual(fm.atk, 15, seed + ' Ferryman ATK 15');
+          assertEqual(fm.speed, 100, seed + ' Ferryman speed 100');
+
+          // No stairs anywhere; count posts & check solid outer wall border
+          var posts = [];
+          var waterCount = 0;
+          for (var y = 0; y < 22; y++) {
+            for (var x = 0; x < 36; x++) {
+              var t = map.tiles[MapGen.idx(x, y, 36)];
+              if (x === 0 || y === 0 || x === 35 || y === 21) {
+                assertEqual(t, WALL, seed + ' border must be wall');
+              }
+              assert(t !== STAIRS, seed + ' must contain no STAIRS tile');
+              if (t === POST) posts.push({ x: x, y: y });
+              if (t === WATER) waterCount++;
+            }
+          }
+          assert(waterCount >= 20, seed + ' arena must have deep water channels');
+
+          // 6 to 8 posts, >= 3 apart, none in landing, none in a crossing (water on opposite sides)
+          assert(posts.length >= 6 && posts.length <= 8, seed + ' posts count ' + posts.length + ' out of [6,8]');
+          for (var i = 0; i < posts.length; i++) {
+            var p = posts[i];
+            assert(!map.ferrymanMeta.landingMask[MapGen.idx(p.x, p.y, 36)], seed + ' post on landing');
+            var wL = map.tiles[MapGen.idx(p.x - 1, p.y, 36)] === WATER;
+            var wR = map.tiles[MapGen.idx(p.x + 1, p.y, 36)] === WATER;
+            var wU = map.tiles[MapGen.idx(p.x, p.y - 1, 36)] === WATER;
+            var wD = map.tiles[MapGen.idx(p.x, p.y + 1, 36)] === WATER;
+            assert(!(wL && wR) && !(wU && wD), seed + ' post in a crossing at ' + p.x + ',' + p.y);
+            for (var j = i + 1; j < posts.length; j++) {
+              var dx = Math.abs(p.x - posts[j].x);
+              var dy = Math.abs(p.y - posts[j].y);
+              assert(dx + dy >= 3 && Math.max(dx, dy) >= 3, seed + ' posts too close');
+            }
+          }
+
+          // Dry land is 1 single connected component
+          var dryComps = Marsh.findComponents(map.tiles, 36, 22, MapGen.isDryTile);
+          assertEqual(dryComps.length, 1, seed + ' all dry tiles must be connected by land');
+
+          // 2x2 reachability across the entire arena (no post blocks a 2x2 body from any part of the arena)
+          assert(
+            Ferryman.isArena2x2Connected(map.tiles, 36, 22, fm.x, fm.y, 11, 4, 31, 16),
+            seed + ' posts must not block 2x2 body from any part of arena'
+          );
+
+          // Verify at least 4 dry crossings >= 2 wide across the deep water channels
+          var crossingRuns = 0;
+          for (var chX = 15; chX <= 25; chX++) {
+            var waterInCol = 0;
+            for (var cy = 4; cy <= 16; cy++) {
+              if (map.tiles[MapGen.idx(chX, cy, 36)] === WATER) waterInCol++;
+            }
+            if (waterInCol >= 6 && map.tiles[MapGen.idx(chX + 1, 4, 36)] === WATER) {
+              var run = 0;
+              for (var ry = 4; ry <= 16; ry++) {
+                var bothDry =
+                  map.tiles[MapGen.idx(chX, ry, 36)] === FLOOR &&
+                  map.tiles[MapGen.idx(chX + 1, ry, 36)] === FLOOR;
+                if (bothDry) {
+                  run++;
+                } else {
+                  if (run >= 2) crossingRuns++;
+                  assert(run === 0 || run >= 2, seed + ' crossing narrower than 2 at x=' + chX);
+                  run = 0;
+                }
+              }
+              if (run >= 2) crossingRuns++;
+            }
+          }
+          assert(crossingRuns >= 4, seed + ' expected >= 4 dry crossings of width >= 2, got ' + crossingRuns);
+
+          // Landing items: 2 potions, 1 oil, 3 normal bolts, 2 barbed bolts, all on dry landing
+          var pots = 0;
+          var oils = 0;
+          var normBolts = 0;
+          var barbBolts = 0;
+          for (var ii = 0; ii < map.items.length; ii++) {
+            var it = map.items[ii];
+            assertEqual(map.tiles[MapGen.idx(it.x, it.y, 36)], FLOOR, seed + ' item must be on dry floor');
+            assertEqual(map.ferrymanMeta.landingMask[MapGen.idx(it.x, it.y, 36)], 1, seed + ' item must be on landing');
+            if (it.type === 'potion') pots++;
+            else if (it.type === 'oil') oils++;
+            else if (it.type === 'bolts' && it.boltType === 'barbed') {
+              assertEqual(it.count, 2, 'Barbed bolt pile count');
+              barbBolts++;
+            } else if (it.type === 'bolts') {
+              assertEqual(it.count, 3, 'Normal bolt pile count');
+              normBolts++;
+            }
+          }
+          assertEqual(pots, 2, seed + ' landing potions');
+          assertEqual(oils, 1, seed + ' landing oil');
+          assertEqual(normBolts, 1, seed + ' landing normal bolts');
+          assertEqual(barbBolts, 1, seed + ' landing barbed bolts');
+        }
+
+        // TILE.POST rules: blocks movement & crossbow projectiles, does NOT block sight!
+        var stPost = setupArena('POST-RULES', 15, 11);
+        var pw = stPost.map.width;
+        stPost.player.x = 3;
+        stPost.player.y = 5;
+        stPost.player.facing = { dx: 1, dy: 0 };
+        stPost.map.tiles[MapGen.idx(4, 5, pw)] = POST;
+        var dummy = Marsh.makeMarshMonster('drowned', 'p_dr', 6, 5, 9, true);
+        stPost.map.monsters.push(dummy);
+        Engine.recomputeFov(stPost);
+
+        // Sight passes through post
+        assertEqual(Engine.isVisible(stPost, 6, 5), true, 'Post must NOT block sight');
+        // Player cannot step onto post
+        var moveRes = Engine.stepTurn(stPost, { type: 'move', dx: 1, dy: 0 });
+        assertEqual(moveRes.acted, false, 'Post must block player movement');
+        assertEqual(stPost.player.x, 3, 'Player stays at x=3');
+        // Crossbow bolt blocked by post
+        var hpDummy = dummy.hp;
+        Engine.stepTurn(stPost, { type: 'crossbow' });
+        assertEqual(dummy.hp, hpDummy, 'Post must block crossbow projectiles');
+      }
+    },
+    {
+      name: 'Ferryman hook: aim (any body tile, ignores posts), sidestep, drag over water (no extra turns), first creature, post sticks 2t & +50% melee/bolt/fire, cooldowns P1/P2',
+      run: function () {
+        var WATER = MapGen.TILE.WATER;
+        var POST = MapGen.TILE.POST;
+
+        // 1. Aim from bottom body row over water -> damage & pin do NOT cancel -> drag player across water (0 extra turns, armor applies, no dodge)
+        var st = setupArena('HOOK-DRAG', 17, 11);
+        var w = st.map.width;
+        st.floor = 9;
+        st.areaIndex = 1;
+        st.player.x = 3;
+        st.player.y = 6; // aligned with bottom row of Ferryman at (9,5)-(10,6), dist = 9-3 = 6!
+        st.player.facing = { dx: 1, dy: 0 };
+        st.player.perks.push('thick_cloak'); // armor 2 -> hook 14 - 2 = 12
+        st.player.gear.push('bog_boots'); // dodge 15% must NOT dodge hook!
+        st.player.hp = 100;
+        st.player.maxHp = 100;
+        // Put deep water across the drag path (x = 4..8, y = 6)
+        for (var wx = 4; wx <= 8; wx++) {
+          st.map.tiles[MapGen.idx(wx, 6, w)] = WATER;
+        }
+        var fm = Ferryman.makeFerryman('fm_1', 9, 5, 9);
+        fm.awake = true;
+        fm.bellCooldown = 99;
+        st.map.monsters.push(fm);
+        Engine.recomputeFov(st);
+
+        // Turn 1: Ferryman aims hook from body tile (9,6) west
+        Engine.stepTurn(st, { type: 'wait' });
+        assertEqual(st.pendingAims.length, 1, 'Ferryman must aim hook');
+        assertEqual(st.pendingAims[0].kind, 'ferry_hook', 'Aim kind must be ferry_hook');
+        assertEqual(st.pendingAims[0].fromX, 9, 'Aim starts from west body edge x=9');
+        assertEqual(st.pendingAims[0].fromY, 6, 'Aim starts from aligned body row y=6');
+        assert(fm.aim === st.pendingAims[0], 'fm.aim must reference pendingAims[0]');
+
+        // Turn 2: shoot Ferryman with BARBED bolt (damage + pin!) -> MUST NOT cancel hook!
+        // Hook releases, drags player across water to (8,6) with NO extra turns, deals 14-2=12 dmg!
+        st.player.crossbowLoaded = true;
+        st.player.loadedBolt = 'barbed';
+        var turnsBefore = st.turns;
+        var pHpBefore = st.player.hp;
+        Engine.stepTurn(st, { type: 'crossbow' });
+        assertEqual(st.turns, turnsBefore + 1, 'Being dragged across water must cost NO extra turns');
+        assertEqual(st.player.x, 8, 'Player dragged to last free tile before Ferryman body (8,6)');
+        assertEqual(st.player.y, 6, 'Player Y stays 6');
+        assertEqual(pHpBefore - st.player.hp, 12, 'Hook deals 14 - 2 armor = 12 (no dodge)');
+        assertEqual(fm.hookCooldown, 4, 'Phase 1 hook cooldown is 4');
+        assertEqual(st.pendingAims.length, 0, 'Aim clears after release');
+
+        // 2. Sidestep avoids hook cleanly
+        var stSide = setupArena('HOOK-SIDE', 17, 11);
+        stSide.floor = 9;
+        stSide.player.x = 3;
+        stSide.player.y = 5;
+        var fmS = Ferryman.makeFerryman('fm_s', 8, 5, 9);
+        fmS.awake = true;
+        fmS.bellCooldown = 99;
+        stSide.map.monsters.push(fmS);
+        Engine.recomputeFov(stSide);
+        Engine.stepTurn(stSide, { type: 'wait' }); // aims
+        var hpSide = stSide.player.hp;
+        Engine.stepTurn(stSide, { type: 'move', dx: 0, dy: -1 }); // sidestep to (3,4)
+        assertEqual(stSide.player.x, 3, 'Sidestepped player not dragged');
+        assertEqual(stSide.player.y, 4, 'Player stayed at (3,4)');
+        assertEqual(stSide.player.hp, hpSide, 'Sidestepped player takes 0 hook damage');
+
+        // 3. First creature on line (drowned in front of player) gets dragged instead of player
+        var stFirst = setupArena('HOOK-FIRST', 17, 11);
+        stFirst.floor = 9;
+        stFirst.player.x = 2;
+        stFirst.player.y = 5;
+        var fmF = Ferryman.makeFerryman('fm_f', 8, 5, 9);
+        fmF.awake = true;
+        fmF.bellCooldown = 99;
+        var drMid = Marsh.makeMarshMonster('drowned', 'dr_mid', 4, 5, 9, true);
+        drMid.pinnedTurns = 5; // stays where dragged
+        stFirst.map.monsters.push(fmF, drMid);
+        Engine.recomputeFov(stFirst);
+        Engine.stepTurn(stFirst, { type: 'wait' }); // aims along y=5
+        var pHpF = stFirst.player.hp;
+        var dHpF = drMid.hp;
+        Engine.stepTurn(stFirst, { type: 'wait' }); // drags drMid to (7,5) for 9 dmg!
+        assertEqual(stFirst.player.x, 2, 'Player behind monster not dragged');
+        assertEqual(stFirst.player.hp, pHpF, 'Player behind monster takes 0');
+        assertEqual(drMid.x, 7, 'First creature dragged to tile before body (7,5)');
+        assertEqual(dHpF - drMid.hp, 14, 'Dragged creature takes 14 damage');
+
+        // 4. Post on line does NOT prevent aiming; release hits post -> stuck 2 turns (no move/attack/bell), +50% melee/bolts/fire!
+        var stPost = setupArena('HOOK-POST', 17, 11);
+        stPost.floor = 9;
+        stPost.player.x = 3;
+        stPost.player.y = 5;
+        stPost.player.blade = 'silver';
+        stPost.player.facing = { dx: 1, dy: 0 };
+        stPost.map.tiles[MapGen.idx(6, 5, stPost.map.width)] = POST;
+        var fmP = Ferryman.makeFerryman('fm_p', 9, 5, 9);
+        fmP.awake = true;
+        fmP.bellCooldown = 0;
+        stPost.map.monsters.push(fmP);
+        Engine.recomputeFov(stPost);
+
+        // Turn 1: aims right through post at (6,5) toward player at (3,5)!
+        Engine.stepTurn(stPost, { type: 'wait' });
+        assertEqual(stPost.pendingAims.length, 1, 'Post must NOT prevent Ferryman from aiming hook');
+
+        // Turn 2: releases -> hits post at (6,5) -> stuck for 2 of his turns!
+        var pHpPost = stPost.player.hp;
+        Engine.stepTurn(stPost, { type: 'wait' });
+        assertEqual(stPost.player.hp, pHpPost, 'Post intercepts hook before player');
+        assertEqual(fmP.stuckTurns, 2, 'Ferryman stuck for 2 of his own turns');
+        assert(fmP.stuckPost && fmP.stuckPost.x === 6 && fmP.stuckPost.y === 5, 'stuckPost recorded at (6,5)');
+
+        // Verify +50% damage for melee, crossbow bolts, and fire skill while stuck!
+        // Base silver melee = 7 -> +50% = Math.round(7*1.5) = 11
+        assertEqual(Engine.computePlayerMeleeDamage(stPost, fmP).damage, 11, 'Melee deals +50% while stuck');
+
+        // Move player right beside Ferryman at (8,5) to test stuck melee, fire, and bolt AND verify he skips 2 own turns!
+        stPost.player.x = 8;
+        stPost.player.y = 5;
+        stPost.player.facing = { dx: 1, dy: 0 };
+        var fmHpBeforeFire = fmP.hp;
+        var pHpStuck1 = stPost.player.hp;
+        // Turn 3 (player casts fire -> 8 * 1.5 = 12 dmg; Ferryman stuck turn 1 -> 2->1, NO attack, NO bell, NO move!)
+        Engine.stepTurn(stPost, { type: 'fire' });
+        assertEqual(fmHpBeforeFire - fmP.hp, 12, 'Fire deals +50% (8 -> 12) while stuck');
+        assertEqual(stPost.player.hp, pHpStuck1, 'Stuck Ferryman cannot melee on stuck turn 1');
+        assertEqual(stPost.pendingBells.length, 0, 'Stuck Ferryman cannot ring bell');
+        assertEqual(fmP.stuckTurns, 1, 'Stuck turns decremented 2 -> 1');
+
+        // Turn 4 (player shoots normal bolt -> 9 * 1.5 = 14 dmg; Ferryman stuck turn 2 -> 1->0, STILL no attack/move!)
+        var fmHpBeforeBolt = fmP.hp;
+        var pHpStuck2 = stPost.player.hp;
+        stPost.player.crossbowLoaded = true;
+        stPost.player.loadedBolt = 'normal';
+        Engine.stepTurn(stPost, { type: 'crossbow' });
+        assertEqual(fmHpBeforeBolt - fmP.hp, 14, 'Crossbow bolt deals +50% (9 -> 14) while stuck');
+        assertEqual(stPost.player.hp, pHpStuck2, 'Stuck Ferryman cannot melee on stuck turn 2');
+        assertEqual(fmP.stuckTurns, 0, 'Stuck expires after 2 own turns');
+        assertEqual(fmP.stuckPost, null, 'stuckPost cleared when unstuck');
+
+        // Turn 5: normal melee damage (7, no +50%!) and Ferryman acts again (melees player!)
+        assertEqual(Engine.computePlayerMeleeDamage(stPost, fmP).damage, 7, 'Normal melee damage once unstuck');
+        var pHpAfterUnstuck = stPost.player.hp;
+        Engine.stepTurn(stPost, { type: 'wait' });
+        assert(stPost.player.hp < pHpAfterUnstuck, 'Unstuck Ferryman attacks again');
+
+        // 5. Phase 2 hook cooldown drops to 3
+        var stP2Cd = setupArena('HOOK-P2-CD', 17, 11);
+        stP2Cd.floor = 9;
+        stP2Cd.player.x = 3;
+        stP2Cd.player.y = 5;
+        var fmP2 = Ferryman.makeFerryman('fm_p2cd', 8, 5, 9);
+        fmP2.awake = true;
+        fmP2.phase = 2;
+        fmP2.bellCooldown = 99;
+        fmP2.floodCooldown = 99;
+        stP2Cd.map.monsters.push(fmP2);
+        Engine.recomputeFov(stP2Cd);
+        Engine.stepTurn(stP2Cd, { type: 'wait' }); // aims
+        Engine.stepTurn(stP2Cd, { type: 'move', dx: 0, dy: -1 }); // sidestep, releases
+        assertEqual(fmP2.hookCooldown, 3, 'Phase 2 hook cooldown must be 3');
+      }
+    },
+    {
+      name: 'Ferryman shove: pushes back 3, stops at posts, waits for the hook, 6-turn cooldown, saved & reloaded',
+      run: function () {
+        function duel(seed) {
+          var st = setupArena(seed, 17, 11);
+          st.floor = 9;
+          st.areaIndex = 1;
+          st.player.x = 8;
+          st.player.y = 5;
+          st.player.hp = 100;
+          st.player.maxHp = 100;
+          var fm = Ferryman.makeFerryman('fm_s', 9, 5, 9);
+          fm.awake = true;
+          fm.bellCooldown = 99;
+          st.map.monsters.push(fm);
+          Engine.recomputeFov(st);
+          return { st: st, fm: fm };
+        }
+
+        var open = duel('SHOVE-OPEN');
+        Engine.stepTurn(open.st, { type: 'wait' });
+        assertEqual(open.st.player.x, 5, 'Shove pushes the player 3 tiles straight back');
+        assertEqual(100 - open.st.player.hp, 15, 'Shove deals one normal melee hit');
+        assertEqual(open.fm.shoveCooldown, 6, 'Shove starts a 6-turn cooldown');
+        var copy = NS.Save.deserializeState(JSON.parse(JSON.stringify(NS.Save.serializeState(open.st))));
+        assertEqual(copy.map.monsters[0].shoveCooldown, 6, 'Shove cooldown survives a save');
+        Engine.stepTurn(open.st, { type: 'wait' });
+        assertEqual(open.st.pendingAims.length, 1, 'He follows a shove by aiming the hook');
+
+        var post = duel('SHOVE-POST');
+        post.st.map.tiles[MapGen.idx(6, 5, post.st.map.width)] = MapGen.TILE.POST;
+        Engine.stepTurn(post.st, { type: 'wait' });
+        assertEqual(post.st.player.x, 7, 'A post stops the push');
+
+        var cooling = duel('SHOVE-COOL');
+        cooling.fm.hookCooldown = 5;
+        Engine.stepTurn(cooling.st, { type: 'wait' });
+        assertEqual(cooling.st.player.x, 8, 'No shove while the hook is not ready');
+        assertEqual(100 - cooling.st.player.hp, 15, 'He uses a normal hit instead');
+      }
+    },
+    {
+      name: 'Ferryman bell: 1-turn water ripple warning, cooldown 7, cap 2, P2 raises up to 2, marsh veteran stats, 0 XP & 0 coins, unreachable player still gets hooked/belled',
+      run: function () {
+        var WATER = MapGen.TILE.WATER;
+        var st = setupArena('BELL-1', 17, 13);
+        var w = st.map.width;
+        st.floor = 9;
+        st.areaIndex = 1;
+        st.player.x = 3;
+        st.player.y = 5;
+        st.player.hp = 200;
+        st.player.maxHp = 200;
+        // Put deep water tiles 4-5 tiles from player
+        st.map.tiles[MapGen.idx(7, 5, w)] = WATER;
+        st.map.tiles[MapGen.idx(7, 6, w)] = WATER;
+        st.map.tiles[MapGen.idx(8, 5, w)] = WATER;
+
+        // Place Ferryman off-line so he chooses (3) Bell instead of (2) Hook
+        var fm = Ferryman.makeFerryman('fm_bell', 11, 8, 9);
+        fm.awake = true;
+        fm.hookCooldown = 99;
+        fm.bellCooldown = 0;
+        st.map.monsters.push(fm);
+        Engine.recomputeFov(st);
+
+        // Turn 1: rings bell -> 1 pending water ripple 3-7 tiles from player, cooldown 7!
+        Engine.stepTurn(st, { type: 'wait' });
+        assertEqual(st.pendingBells.length, 1, 'Phase 1 bell creates 1 ripple warning');
+        assertEqual(fm.bellCooldown, 7, 'Bell cooldown set to 7');
+        var bd = Math.abs(st.pendingBells[0].x - st.player.x) + Math.abs(st.pendingBells[0].y - st.player.y);
+        assert(bd >= 3 && bd <= 7, 'Bell ripple must be 3-7 tiles from player, got ' + bd);
+        assertEqual(st.map.tiles[MapGen.idx(st.pendingBells[0].x, st.pendingBells[0].y, w)], WATER, 'Bell ripple must be on deep water');
+
+        // Turn 2: ripple resolves -> 1 summoned drowned rises with marsh veteran stats (hp 24, atk 10), awake, 0 XP, noCoin
+        Engine.stepTurn(st, { type: 'wait' });
+        assertEqual(st.pendingBells.length, 0, 'Ripple clears after summon');
+        var dr = st.map.monsters.find(function (m) { return m.kind === 'drowned'; });
+        assert(dr !== undefined, 'Drowned must spawn after 1-turn ripple');
+        assertEqual(dr.maxHp, 24, 'Summoned drowned has marsh veteran HP (18+6=24)');
+        assertEqual(dr.atk, 10, 'Summoned drowned has marsh veteran ATK (9+1=10)');
+        assertEqual(dr.awake, true, 'Summoned drowned starts awake');
+        assertEqual(dr.xp, 0, 'Summoned drowned has 0 XP');
+        assertEqual(dr.summoned, true, 'Summoned drowned marked summoned');
+        assertEqual(dr.noCoin, true, 'Summoned drowned marked noCoin');
+
+        // Killing summoned drowned gives 0 XP and does NOT increment areaKills (0 coins!)
+        st.player.blade = 'silver';
+        dr.x = st.player.x + 1;
+        dr.y = st.player.y;
+        dr.hp = 1;
+        var xpBefore = st.player.xp;
+        var areaKillsBefore = st.areaKills;
+        Engine.stepTurn(st, { type: 'move', dx: 1, dy: 0 });
+        assertEqual(st.player.xp, xpBefore, 'Killing summoned drowned gives 0 XP');
+        assertEqual(st.areaKills, areaKillsBefore, 'Killing summoned drowned gives 0 coins (areaKills unchanged)');
+
+        // Phase 2 bell raises up to 2 at once, and refuses when 2 already live!
+        fm.phase = 2;
+        fm.bellCooldown = 0;
+        fm.floodCooldown = 99;
+        fm.x = 12;
+        fm.y = 8;
+        Engine.stepTurn(st, { type: 'wait' });
+        assertEqual(st.pendingBells.length, 2, 'Phase 2 bell warns 2 drowned when 0 live');
+        Engine.stepTurn(st, { type: 'wait' });
+        assertEqual(Ferryman.countSummonedDrowned(st), 2, 'Phase 2 spawns 2 summoned drowned');
+
+        // With 2 alive, even at bellCooldown 0 he does NOT ring bell!
+        fm.bellCooldown = 0;
+        Engine.stepTurn(st, { type: 'wait' });
+        assertEqual(st.pendingBells.length, 0, 'Bell must not trigger when 2 summoned drowned already live');
+
+        // Unreachable player (walled off with 1-tile slit or moat wall): Ferryman STILL hooks & bells!
+        var stUnreach = setupArena('FERRY-UNREACH', 17, 11);
+        var uw = stUnreach.map.width;
+        stUnreach.floor = 9;
+        // Build vertical wall at x=7 with a 1-tile doorway at y=5 (2x2 Ferryman CANNOT pass!)
+        for (var uy = 1; uy < stUnreach.map.height - 1; uy++) {
+          if (uy !== 5) stUnreach.map.tiles[MapGen.idx(7, uy, uw)] = MapGen.TILE.WALL;
+        }
+        stUnreach.player.x = 4;
+        stUnreach.player.y = 5;
+        var fmU = Ferryman.makeFerryman('fm_u', 9, 4, 9);
+        fmU.awake = true;
+        stUnreach.map.monsters.push(fmU);
+        Engine.recomputeFov(stUnreach);
+        Engine.stepTurn(stUnreach, { type: 'wait' });
+        assertEqual(stUnreach.pendingAims.length, 1, 'Unreachable player through 1-tile doorway still gets hooked');
+      }
+    },
+    {
+      name: 'Ferryman Phase 2, flood limits & connectivity, gas cap 3 & 2x2 boss hit once',
+      run: function () {
+        var FLOOR = MapGen.TILE.FLOOR;
+        var WATER = MapGen.TILE.WATER;
+        var POST = MapGen.TILE.POST;
+
+        // 1. Phase 2 triggers ONCE at <= 50% HP (75)
+        var st = Engine.createGame('FERRY-P2-FLOOD');
+        st.floor = 9;
+        st.areaIndex = 1;
+        st.map = Engine.buildFloorForState(st, 9);
+        var fm = st.map.monsters[0];
+        st.player.x = fm.x - 1;
+        st.player.y = fm.y;
+        st.player.blade = 'silver';
+        st.player.hp = 9999;
+        st.player.maxHp = 9999;
+        fm.hp = 78; // silver hit (7) -> 71 <= 75 -> Phase 2!
+        fm.awake = true;
+        fm.bellCooldown = 99;
+        fm.hookCooldown = 99;
+        Engine.recomputeFov(st);
+
+        var r1 = Engine.stepTurn(st, { type: 'move', dx: 1, dy: 0 });
+        assertEqual(fm.phase, 2, 'Ferryman enters Phase 2 at <= 50% HP');
+        assertEqual(r1.events.filter(function (e) { return e.type === 'boss_phase2'; }).length, 1, 'Phase 2 fires once');
+
+        var r2 = Engine.stepTurn(st, { type: 'move', dx: 1, dy: 0 });
+        assertEqual(r2.events.filter(function (e) { return e.type === 'boss_phase2'; }).length, 0, 'Phase 2 does not re-fire');
+        assertEqual(st.log.filter(function (l) { return l.key === 'log.ferryman_phase2'; }).length, 1, 'Phase 2 log once');
+
+        // 2. Drive repeated floods until no valid patch is left; verify every invariant!
+        var map = st.map;
+        var origDry = map.ferrymanMeta.initialDryArenaCount;
+        var origPosts = [];
+        for (var i = 0; i < map.tiles.length; i++) {
+          if (map.tiles[i] === POST) origPosts.push(i);
+        }
+        // Record a corpse tile on a dry arena tile
+        var corpseSpot = null;
+        for (var ci = 0; ci < map.tiles.length; ci++) {
+          if (map.tiles[ci] === FLOOR && !map.ferrymanMeta.landingMask[ci]) {
+            corpseSpot = { x: ci % map.width, y: Math.floor(ci / map.width) };
+            break;
+          }
+        }
+        Ferryman.recordCorpseTile(st, corpseSpot.x, corpseSpot.y);
+
+        // Stand player on a marked flood tile when one occurs to confirm player is UNHARMED
+        var stoodOnFlood = false;
+        var floodsCompleted = 0;
+        var sawTwoSeparatePatches = false;
+
+        for (var step = 0; step < 90; step++) {
+          fm.hp = 60; // keep alive
+          fm.hookCooldown = 99;
+          fm.bellCooldown = 99;
+          var hadFlood = st.pendingFloods.length > 0;
+          if (hadFlood) {
+            var fl = st.pendingFloods[0];
+            if (fl.patches.length === 2) {
+              // Verify each patch is 5-8 tiles and the 2 patches do NOT touch orthogonally
+              for (var pi = 0; pi < 2; pi++) {
+                assert(fl.patches[pi].length >= 5 && fl.patches[pi].length <= 8, 'Flood patch size must be 5-8');
+              }
+              var p0Set = {};
+              for (var a = 0; a < fl.patches[0].length; a++) {
+                var pt0 = fl.patches[0][a];
+                p0Set[pt0.x + ',' + pt0.y] = true;
+                p0Set[(pt0.x + 1) + ',' + pt0.y] = true;
+                p0Set[(pt0.x - 1) + ',' + pt0.y] = true;
+                p0Set[pt0.x + ',' + (pt0.y + 1)] = true;
+                p0Set[pt0.x + ',' + (pt0.y - 1)] = true;
+              }
+              for (var b = 0; b < fl.patches[1].length; b++) {
+                var pt1 = fl.patches[1][b];
+                assert(!p0Set[pt1.x + ',' + pt1.y], 'The 2 flood patches must be separate (non-touching)');
+              }
+              sawTwoSeparatePatches = true;
+            }
+            if (!stoodOnFlood && fl.turnsRemaining === 1 && fl.patches[0].length > 0) {
+              var fp0 = fl.patches[0][0];
+              if (!MapGen.monsterOccupies(fm, fp0.x, fp0.y)) {
+                st.player.x = fp0.x;
+                st.player.y = fp0.y;
+                var hpBeforeFlood = st.player.hp;
+                Engine.stepTurn(st, { type: 'wait' });
+                // Only check flood itself didn't deal flood damage (check logs/events: no flood damage event)
+                if (MapGen.distanceToMonster(fm, st.player.x, st.player.y) > 1) {
+                  assertEqual(st.player.hp, hpBeforeFlood, 'Standing on flooding tile must not harm player');
+                }
+                assertEqual(map.tiles[MapGen.idx(fp0.x, fp0.y, map.width)], WATER, 'Flooded tile became deep water');
+                stoodOnFlood = true;
+                floodsCompleted++;
+                continue;
+              }
+            }
+          }
+          var gasCloudsBefore = Marsh.findComponents(map.gas, map.width, map.height, function (v) { return v === 1; }).length;
+          Engine.stepTurn(st, { type: 'wait' });
+          if (hadFlood && st.pendingFloods.length === 0) {
+            floodsCompleted++;
+            var gasCloudsNow = Marsh.findComponents(map.gas, map.width, map.height, function (v) { return v === 1; });
+            assert(gasCloudsNow.length <= 3, 'At most 3 gas clouds allowed, got ' + gasCloudsNow.length);
+            if (gasCloudsBefore < 3) {
+              assert(gasCloudsNow.length >= gasCloudsBefore, 'Flood should spawn gas cloud when < 3 exist');
+            }
+            for (var gc = 0; gc < gasCloudsNow.length; gc++) {
+              assert(gasCloudsNow[gc].length >= 4 && gasCloudsNow[gc].length <= 6, 'Flood gas cloud must be 4-6 tiles, got ' + gasCloudsNow[gc].length);
+            }
+          }
+        }
+
+        assert(floodsCompleted >= 3, 'Multiple floods should have executed, got ' + floodsCompleted);
+        assert(sawTwoSeparatePatches, 'Should have marked 2 separate flood patches');
+
+        // Verify >= 55% original dry arena stays dry
+        var remainingDryArena = 0;
+        for (var di = 0; di < map.tiles.length; di++) {
+          if (map.tiles[di] === FLOOR && !map.ferrymanMeta.landingMask[di]) {
+            remainingDryArena++;
+          }
+        }
+        assert(
+          remainingDryArena >= Math.ceil(origDry * 0.55),
+          'At least 55% of original dry arena must stay dry (' + remainingDryArena + '/' + origDry + ')'
+        );
+
+        // All remaining dry tiles connected by land
+        assertEqual(
+          Marsh.findComponents(map.tiles, map.width, map.height, MapGen.isDryTile).length,
+          1,
+          'All remaining dry tiles must stay connected by land after all floods'
+        );
+
+        // Landing, posts, items, and corpse tile NEVER flooded
+        for (var li = 0; li < map.ferrymanMeta.landingMask.length; li++) {
+          if (map.ferrymanMeta.landingMask[li]) {
+            assertEqual(map.tiles[li], FLOOR, 'Landing tile must never flood');
+          }
+        }
+        for (var op = 0; op < origPosts.length; op++) {
+          assertEqual(map.tiles[origPosts[op]], POST, 'Post tile must never flood');
+        }
+        for (var it = 0; it < map.items.length; it++) {
+          assertEqual(map.tiles[MapGen.idx(map.items[it].x, map.items[it].y, map.width)], FLOOR, 'Item tile must never flood');
+        }
+        assertEqual(map.tiles[MapGen.idx(corpseSpot.x, corpseSpot.y, map.width)], FLOOR, 'Corpse tile must never flood');
+
+        // 3. Gas explosion hits 2x2 Ferryman ONCE (14 dmg)
+        var stGas = setupArena('FERRY-GAS-ONCE', 15, 11);
+        var gw = stGas.map.width;
+        stGas.floor = 9;
+        stGas.map.gas = new Uint8Array(gw * stGas.map.height);
+        stGas.player.x = 2;
+        stGas.player.y = 5;
+        stGas.player.facing = { dx: 1, dy: 0 };
+        stGas.player.crossbowLoaded = true;
+        stGas.player.loadedBolt = 'fire';
+        // Put gas under all 4 tiles of Ferryman at (6,5)-(7,6) and along bolt path
+        stGas.map.gas[MapGen.idx(5, 5, gw)] = 1;
+        stGas.map.gas[MapGen.idx(6, 5, gw)] = 1;
+        stGas.map.gas[MapGen.idx(7, 5, gw)] = 1;
+        stGas.map.gas[MapGen.idx(6, 6, gw)] = 1;
+        stGas.map.gas[MapGen.idx(7, 6, gw)] = 1;
+        var fmG = Ferryman.makeFerryman('fm_g', 6, 5, 9);
+        fmG.hookCooldown = 99;
+        fmG.bellCooldown = 99;
+        stGas.map.monsters.push(fmG);
+        var fmHpG = fmG.hp;
+        Engine.stepTurn(stGas, { type: 'crossbow' });
+        // 9 (bolt) + 14 (gas ONCE) + 3 (burn turn 1) = 26
+        assertEqual(fmHpG - fmG.hp, 9 + 14 + Engine.BURN_DAMAGE, 'Gas must hit 2x2 Ferryman exactly once (14)');
+      }
+    },
+    {
+      name: 'Ferryman long random play over 100 seeds: zero overlaps and zero crashes',
+      run: function () {
+        var actions = [
+          { type: 'move', dx: 1, dy: 0 },
+          { type: 'move', dx: -1, dy: 0 },
+          { type: 'move', dx: 0, dy: 1 },
+          { type: 'move', dx: 0, dy: -1 },
+          { type: 'wait' },
+          { type: 'fire' },
+          { type: 'crossbow' }
+        ];
+        for (var s = 1; s <= 100; s++) {
+          var sim = Engine.createGame('FERRY-SIM-' + s);
+          sim.floor = 9;
+          sim.areaIndex = 1;
+          sim.map = Engine.buildFloorForState(sim, 9);
+          var fm = sim.map.monsters[0];
+          // Start player inside the arena and drop boss near Phase 2 so hooks, bells, floods & gas all run!
+          sim.player.x = 13;
+          sim.player.y = 10;
+          sim.player.hp = 9999;
+          sim.player.maxHp = 9999;
+          sim.player.bolts = 10;
+          sim.player.blade = 'silver';
+          fm.awake = true;
+          fm.hp = 70;
+          fm.phase = 2;
+          fm.floodCooldown = 1;
+          Engine.recomputeFov(sim);
+
+          var playRng = RNG.createRng('FERRY-PLAY-' + s);
+          for (var turn = 0; turn < 35; turn++) {
+            if (sim.status === 'levelup') Engine.choosePerk(sim, 0);
+            if (sim.status !== 'playing') break;
+            Engine.stepTurn(sim, playRng.pick(actions));
+            if (sim.status !== 'playing') break;
+
+            var w = sim.map.width;
+            var occ = {};
+            assert(
+              MapGen.isWalkableTile(sim.map.tiles[MapGen.idx(sim.player.x, sim.player.y, w)]),
+              'Seed ' + s + ' player on non-walkable tile'
+            );
+            occ[sim.player.x + ',' + sim.player.y] = 'player';
+
+            for (var mi = 0; mi < sim.map.monsters.length; mi++) {
+              var mon = sim.map.monsters[mi];
+              if (mon.hp <= 0) continue;
+              var body = MapGen.monsterBodyTiles(mon);
+              for (var bi = 0; bi < body.length; bi++) {
+                var bt = body[bi];
+                var tile = sim.map.tiles[MapGen.idx(bt.x, bt.y, w)];
+                assert(
+                  MapGen.isWalkableTile(tile),
+                  'Seed ' + s + ' ' + mon.kind + ' overlapped wall/post at ' + bt.x + ',' + bt.y
+                );
+                var k = bt.x + ',' + bt.y;
+                assert(!occ[k], 'Seed ' + s + ' ' + mon.kind + ' overlapped ' + occ[k] + ' at ' + k);
+                occ[k] = mon.id;
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      name: 'Ferryman victory, 60+kills payout, cleanup, Lantern Glass unlock & Smith purchase in later run, save deleted',
+      run: function () {
+        function makeStore() {
+          var data = {};
+          return {
+            getItem: function (k) { return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
+            setItem: function (k, v) { data[k] = String(v); },
+            removeItem: function (k) { delete data[k]; }
+          };
+        }
+        var store = makeStore();
+
+        var st = Engine.createGame('FERRY-WIN-1', { unlocked: [] });
+        st.floor = 9;
+        st.areaIndex = 1;
+        st.areaKills = 7; // 7 marsh kills before floor 9
+        st.player.coins = 10;
+        st.map = Engine.buildFloorForState(st, 9);
+        var fm = st.map.monsters[0];
+        st.player.x = fm.x - 1;
+        st.player.y = fm.y;
+        st.player.blade = 'silver';
+        fm.hp = 5;
+        fm.awake = true;
+        // Put active hook, flood, bell, burst, and gas to verify boss death clears ALL of them!
+        st.pendingAims = [{ kind: 'ferry_hook', monsterId: fm.id, fromX: fm.x, fromY: fm.y, dx: -1, dy: 0, tiles: [{ x: fm.x - 1, y: fm.y }] }];
+        fm.aim = st.pendingAims[0];
+        st.pendingFloods = [{ patches: [[{ x: 12, y: 5 }]], turnsRemaining: 2 }];
+        st.pendingBells = [{ x: 16, y: 5, turnsRemaining: 1 }];
+        st.pendingBursts = [{ monsterId: 'x', x: 12, y: 5, tiles: [{ x: 12, y: 5 }], turnsRemaining: 1 }];
+        st.map.gas[MapGen.idx(12, 6, st.map.width)] = 1;
+        Engine.recomputeFov(st);
+
+        // Save before kill, then kill Ferryman
+        assertEqual(Save.saveGame(st, store), true, 'Save before kill');
+        Engine.stepTurn(st, { type: 'move', dx: 1, dy: 0 });
+
+        assertEqual(st.status, 'victory', 'Killing Ferryman ends run in victory (no second village)');
+        assertEqual(st.victoryAreaId, 'drowned_marsh', 'Victory area is drowned_marsh');
+        // Payout: 60 + (7 + 1 boss kill = 8) = 68 coins -> total coins = 10 + 68 = 78
+        assert(st.victoryPayout !== null, 'victoryPayout populated');
+        assertEqual(st.victoryPayout.baseCoins, 60, 'Ferryman base payout is 60');
+        assertEqual(st.victoryPayout.killCoins, 8, 'Kill coins = 7 marsh kills + 1 Ferryman kill');
+        assertEqual(st.victoryPayout.totalEarned, 68, 'Total payout = 68');
+        assertEqual(st.player.coins, 78, 'Coins added to player');
+        assertEqual(st.victoryPayout.areaUnlockId, 'lantern_glass', 'Unlock ID is lantern_glass');
+        assertEqual(st.victoryPayout.earnedUnlockId, 'lantern_glass', 'Newly earned unlock is lantern_glass');
+
+        // Boss death clears pending hooks, floods, bells, bursts, and gas!
+        assertEqual(st.pendingAims.length, 0, 'Pending hooks cleared on boss death');
+        assertEqual(st.pendingFloods.length, 0, 'Pending floods cleared on boss death');
+        assertEqual(st.pendingBells.length, 0, 'Pending bells cleared on boss death');
+        assertEqual(st.pendingBursts.length, 0, 'Pending bursts cleared on boss death');
+        var gasLeft = 0;
+        for (var gi = 0; gi < st.map.gas.length; gi++) if (st.map.gas[gi]) gasLeft++;
+        assertEqual(gasLeft, 0, 'All gas cleared on boss death');
+
+        // Persist unlock & clear save on victory
+        var grantRes = Storage.grantUnlock(st.victoryPayout.areaUnlockId, store);
+        assertEqual(grantRes.isNew, true, 'lantern_glass stored as new unlock');
+        assertEqual(Storage.hasUnlock('lantern_glass', store), true, 'Storage reports lantern_glass unlocked');
+        Save.clearSave(store);
+        assertEqual(Save.loadGame(store), null, 'Save deleted on victory');
+
+        // Locked in a run that didn't start with it; buyable in a later run for 30 coins, once per run, +3 fire dmg!
+        var lockedRun = Engine.createGame('LG-LOCKED', { unlocked: [] });
+        lockedRun.status = 'village';
+        lockedRun.player.coins = 100;
+        assertEqual(Village.canBuyItem(lockedRun, 'lantern_glass').ok, false, 'Lantern Glass locked without unlock');
+        assertEqual(Village.canBuyItem(lockedRun, 'lantern_glass').reason, 'locked', 'Refusal reason locked');
+
+        var laterRun = Engine.createGame('LG-LATER', { unlocked: Storage.loadUnlocks(store) });
+        laterRun.status = 'village';
+        laterRun.player.coins = 50;
+        var fireBefore = Engine.getStats(laterRun.player).fireDamage;
+        var buyRes = Village.buyShopItem(laterRun, 'lantern_glass');
+        assertEqual(buyRes.ok, true, 'Lantern Glass buyable in later run');
+        assertEqual(laterRun.player.coins, 20, 'Lantern Glass costs 30 coins');
+        assertEqual(Engine.getStats(laterRun.player).fireDamage, fireBefore + 3, 'Lantern Glass adds +3 fire skill damage');
+        assertEqual(Village.canBuyItem(laterRun, 'lantern_glass').reason, 'maxed', 'Lantern Glass is once per run');
+      }
+    },
+    {
+      name: 'Ferryman save round trips (hook aimed, stuck, bell warned, flood pending, phase 2, lantern_glass) & old-style floor 8 save loads cleanly',
+      run: function () {
+        function makeStore() {
+          var data = {};
+          return {
+            getItem: function (k) { return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
+            setItem: function (k, v) { data[k] = String(v); },
+            removeItem: function (k) { delete data[k]; }
+          };
+        }
+
+        function ferrySnap(st) {
+          return JSON.stringify({
+            rng: st.rng.getState(),
+            floor: st.floor,
+            turns: st.turns,
+            kills: st.kills,
+            areaKills: st.areaKills,
+            status: st.status,
+            player: st.player,
+            tiles: Array.from(st.map.tiles),
+            gas: st.map.gas ? Array.from(st.map.gas) : null,
+            meta: st.map.ferrymanMeta
+              ? {
+                  dry: st.map.ferrymanMeta.initialDryArenaCount,
+                  mask: Array.from(st.map.ferrymanMeta.landingMask),
+                  corpses: st.map.ferrymanMeta.corpseTiles
+                }
+              : null,
+            pendingAims: st.pendingAims,
+            pendingBells: st.pendingBells,
+            pendingFloods: st.pendingFloods,
+            monsters: st.map.monsters.map(function (m) {
+              return {
+                id: m.id, kind: m.kind, x: m.x, y: m.y, hp: m.hp, phase: m.phase || 1,
+                hookCooldown: m.hookCooldown || 0, bellCooldown: m.bellCooldown || 0,
+                floodCooldown: m.floodCooldown || 0, stuckTurns: m.stuckTurns || 0,
+                stuckPost: m.stuckPost || null, aim: m.aim || null,
+                summoned: !!m.summoned, noCoin: !!m.noCoin
+              };
+            }),
+            log: st.log
+          });
+        }
+
+        function buildScenario(seed) {
+          var st = Engine.createGame(seed, { unlocked: ['antler_charm', 'lantern_glass'] });
+          st.floor = 9;
+          st.areaIndex = 1;
+          st.player.upgrades.lantern_glass = 1;
+          st.map = Engine.buildFloorForState(st, 9);
+          st.player.hp = 999;
+          st.player.maxHp = 999;
+          st.player.blade = 'silver';
+          var fm = st.map.monsters[0];
+          // Position player aligned with Ferryman across a post or open lane
+          fm.awake = true;
+          fm.hp = 70;
+          fm.phase = 2;
+          fm.floodCooldown = 1;
+          fm.bellCooldown = 0;
+          fm.hookCooldown = 0;
+          // Pick an existing walkable tile 2..6 west of Ferryman so we never mutate map connectivity
+          st.player.y = fm.y;
+          st.player.x = fm.x - 3;
+          for (var dx = 5; dx >= 2; dx--) {
+            var cx = fm.x - dx;
+            if (MapGen.isWalkableTile(st.map.tiles[MapGen.idx(cx, fm.y, st.map.width)])) {
+              st.player.x = cx;
+              break;
+            }
+          }
+          Engine.recomputeFov(st);
+          return st;
+        }
+
+        var store = makeStore();
+        var cont = buildScenario('FERRY-SAVE-RT');
+        var saved = buildScenario('FERRY-SAVE-RT');
+
+        function doRoundTrip(label) {
+          assertEqual(Save.saveGame(saved, store), true, label + ' saveGame');
+          var loaded = Save.loadGame(store);
+          assert(loaded !== null, label + ' loadGame');
+          assert(loaded.map.ferrymanMeta && loaded.map.ferrymanMeta.landingMask instanceof Uint8Array, label + ' landingMask');
+          assertEqual(loaded.player.upgrades.lantern_glass, 1, label + ' lantern_glass preserved');
+          saved = loaded;
+          assertEqual(ferrySnap(saved), ferrySnap(cont), label + ' state mismatch after reload');
+        }
+
+        // Turn 1: Phase 2 marks flood AND aims hook! Round-trip with BOTH flood pending & hook aimed!
+        Engine.stepTurn(cont, { type: 'wait' });
+        Engine.stepTurn(saved, { type: 'wait' });
+        assertEqual(saved.pendingAims.length, 1, 'Hook aimed before save');
+        assertEqual(saved.pendingFloods.length, 1, 'Flood pending before save');
+        doRoundTrip('hook_aimed+flood_pending+phase2');
+        var fmRest = saved.map.monsters[0];
+        assert(fmRest.aim === saved.pendingAims[0], 'Restored ferryman.aim must share exact reference with pendingAims[0]');
+
+        // Put a post directly on the hook line so Turn 2 sticks the Ferryman -> round-trip while STUCK!
+        var postSpot = saved.pendingAims[0].tiles[0];
+        cont.map.tiles[MapGen.idx(postSpot.x, postSpot.y, cont.map.width)] = MapGen.TILE.POST;
+        saved.map.tiles[MapGen.idx(postSpot.x, postSpot.y, saved.map.width)] = MapGen.TILE.POST;
+        Engine.stepTurn(cont, { type: 'wait' });
+        Engine.stepTurn(saved, { type: 'wait' });
+        assertEqual(saved.map.monsters[0].stuckTurns, 2, 'Ferryman stuck before save');
+        doRoundTrip('stuck_on_post');
+
+        // Advance until unstuck + bell warned -> round-trip with bell warned!
+        Engine.stepTurn(cont, { type: 'wait' });
+        Engine.stepTurn(saved, { type: 'wait' });
+        Engine.stepTurn(cont, { type: 'wait' });
+        Engine.stepTurn(saved, { type: 'wait' });
+        // Now unstuck; move player off-line so Ferryman rings bell!
+        cont.player.y = cont.map.monsters[0].y - 3;
+        saved.player.y = saved.map.monsters[0].y - 3;
+        cont.map.monsters[0].hookCooldown = 99;
+        saved.map.monsters[0].hookCooldown = 99;
+        cont.map.monsters[0].bellCooldown = 0;
+        saved.map.monsters[0].bellCooldown = 0;
+        Engine.stepTurn(cont, { type: 'wait' });
+        Engine.stepTurn(saved, { type: 'wait' });
+        assert(saved.pendingBells.length >= 1, 'Bell warned before save');
+        doRoundTrip('bell_warned');
+
+        // Continue 5 more turns to verify full RNG & summon & flood parity after multiple reloads!
+        for (var k = 0; k < 5; k++) {
+          Engine.stepTurn(cont, { type: 'wait' });
+          Engine.stepTurn(saved, { type: 'wait' });
+        }
+        assertEqual(ferrySnap(saved), ferrySnap(cont), 'Final saved vs unsaved scripted run must be identical');
+
+        // Old-style floor 8 save (no pendingFloods, no pendingBells, no ferrymanMeta, no lantern_glass) still loads & descends to floor 9!
+        var f8Orig = Engine.createGame('OLD-F8-COMPAT');
+        f8Orig.floor = 8;
+        f8Orig.areaIndex = 1;
+        f8Orig.map = Engine.buildFloorForState(f8Orig, 8);
+        f8Orig.player.x = f8Orig.map.stairsPos.x;
+        f8Orig.player.y = f8Orig.map.stairsPos.y;
+        Engine.recomputeFov(f8Orig);
+        var oldPayload = Save.serializeState(f8Orig);
+        delete oldPayload.pendingFloods;
+        delete oldPayload.pendingBells;
+        delete oldPayload.map.ferrymanMeta;
+        delete oldPayload.player.upgrades.lantern_glass;
+        var oldJson = JSON.stringify(oldPayload);
+
+        var loadedF8 = Save.deserializeState(oldJson);
+        assert(loadedF8 !== null, 'Old-style floor 8 save must deserialize cleanly');
+        assertEqual(loadedF8.floor, 8, 'Loaded floor 8');
+        assert(Array.isArray(loadedF8.pendingFloods) && loadedF8.pendingFloods.length === 0, 'Missing pendingFloods defaults to []');
+        assert(Array.isArray(loadedF8.pendingBells) && loadedF8.pendingBells.length === 0, 'Missing pendingBells defaults to []');
+        Engine.stepTurn(loadedF8, { type: 'stairs' });
+        assertEqual(loadedF8.floor, 9, 'Loaded old-style floor 8 save can take stairs to floor 9');
+        assertEqual(loadedF8.map.monsters[0].kind, 'ferryman', 'Floor 9 generates Ferryman after loading old floor 8 save');
+      }
+    },
+    {
+      name: 'Ferryman localization (EN & KO), sprite selection, and Floor 9 renderer smoke',
+      run: function () {
+        var samples = [
+          ['hud.pill_flood_warn', { turns: 2 }],
+          ['end.boss_payout_val', { base: 60, kills: 9, total: 69 }],
+          ['end.unlock_earned_val', { name: '등잔 유리', summary: '화덕불꽃 피해 +3.' }],
+          ['death.ferryman_hook', { monsterKind: 'ferryman', floor: 9 }],
+          ['death.ferryman_melee', { monsterKind: 'ferryman', floor: 9 }],
+          ['death.ferryman_drowned', { monsterKind: 'drowned', floor: 9 }],
+          ['log.ferryman_defeated', { monsterKind: 'ferryman' }],
+          ['log.ferryman_hook_aim', { monsterKind: 'ferryman' }],
+          ['log.ferryman_hook_post', { monsterKind: 'ferryman' }],
+          ['log.ferryman_unstuck', { monsterKind: 'ferryman' }],
+          ['log.ferryman_hook_player', { monsterKind: 'ferryman', amount: 9 }],
+          ['log.ferryman_hook_monster', { monsterKind: 'ferryman', targetKind: 'drowned', amount: 9 }],
+          ['log.ferryman_hook_miss', { monsterKind: 'ferryman' }],
+          ['log.ferryman_bell', { monsterKind: 'ferryman' }],
+          ['log.ferryman_bell_two', { monsterKind: 'ferryman' }],
+          ['log.ferryman_phase2', { monsterKind: 'ferryman' }],
+          ['log.ferryman_flood_warn', { monsterKind: 'ferryman' }],
+          ['log.village_buy', { shopItemId: 'lantern_glass', price: 30 }],
+          ['canvas.stuck_turns', { turns: 2 }],
+          ['canvas.flood_warn', { turns: 2 }]
+        ];
+        for (var i = 0; i < samples.length; i++) {
+          var key = samples[i][0];
+          var params = samples[i][1];
+          var enOut = key.indexOf('log.') === 0
+            ? I18n.resolveLogEntry('en', { key: key, params: params })
+            : key.indexOf('death.') === 0
+              ? I18n.resolveCauseOfDeath('en', { key: key, params: params })
+              : I18n.t('en', key, params);
+          var koOut = key.indexOf('log.') === 0
+            ? I18n.resolveLogEntry('ko', { key: key, params: params })
+            : key.indexOf('death.') === 0
+              ? I18n.resolveCauseOfDeath('ko', { key: key, params: params })
+              : I18n.t('ko', key, params);
+          assert(enOut && !/\{[^}]+\}/.test(enOut), 'EN unresolved in ' + key + ': ' + enOut);
+          assert(koOut && !/\{[^}]+\}/.test(koOut), 'KO unresolved in ' + key + ': ' + koOut);
+          assert(!/[A-Za-z]{2,}/.test(koOut), 'KO leaked English in ' + key + ': ' + koOut);
+        }
+        assert(
+          I18n.resolveLogEntry('ko', { key: 'log.ferryman_defeated', params: { monsterKind: 'ferryman' } }).indexOf('나루지기가') !== -1,
+          '나루지기 should take 가'
+        );
+        assert(
+          I18n.resolveLogEntry('ko', { key: 'log.village_buy', params: { shopItemId: 'lantern_glass', price: 30 } }).indexOf('등잔 유리를') !== -1,
+          '등잔 유리 should take 를'
+        );
+
+        // Optional sprites ferryman / ferryman_atk / ferryman_rage & fallback glow
+        function makeAvail(list) {
+          var m = {};
+          for (var j = 0; j < list.length; j++) m[list[j]] = true;
+          return function (n) { return !!m[n]; };
+        }
+        assertEqual(Sprites.selectMonsterSprite('ferryman', {}, makeAvail(['ferryman'])).name, 'ferryman');
+        assertEqual(Sprites.selectMonsterSprite('ferryman', { attacking: true }, makeAvail(['ferryman', 'ferryman_atk'])).name, 'ferryman_atk');
+        assertEqual(Sprites.selectMonsterSprite('ferryman', { enraged: true }, makeAvail(['ferryman', 'ferryman_rage'])).name, 'ferryman_rage');
+        var fRageFallback = Sprites.selectMonsterSprite('ferryman', { enraged: true }, makeAvail(['ferryman']));
+        assertEqual(fRageFallback.name, 'ferryman');
+        assertEqual(fRageFallback.fallbackGlow, true, 'Missing ferryman_rage sets fallbackGlow');
+        assertEqual(Sprites.selectMonsterSprite('ferryman', {}, makeAvail([])).name, null, 'Missing ferryman sprite uses canvas fallback');
+
+        // Headless renderer smoke test on Floor 9 with posts, hook aim, stuck chain, bell wave/ripples, flood warning/splash, phase 2 embers
+        var noop = function () {};
+        var mockGrad = { addColorStop: noop };
+        var mockCtx = {
+          save: noop, restore: noop, translate: noop, rotate: noop, scale: noop, setTransform: noop,
+          fillRect: noop, strokeRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
+          moveTo: noop, lineTo: noop, quadraticCurveTo: noop, arc: noop, ellipse: noop,
+          fill: noop, stroke: noop, setLineDash: noop, fillText: noop, strokeText: noop,
+          drawImage: noop,
+          measureText: function (s) { return { width: String(s || '').length * 8 }; },
+          createRadialGradient: function () { return mockGrad; }
+        };
+        var mockCanvas = { width: 864, height: 528, getContext: function () { return mockCtx; } };
+        var r = Renderer.createRenderer(mockCanvas);
+        var st = Engine.createGame('FERRY-RENDER');
+        st.floor = 9;
+        st.areaIndex = 1;
+        st.map = Engine.buildFloorForState(st, 9);
+        var fm = st.map.monsters[0];
+        fm.phase = 2;
+        fm.stuckTurns = 2;
+        fm.stuckPost = { x: fm.x - 2, y: fm.y, fromX: fm.x, fromY: fm.y };
+        st.player.x = fm.x - 3;
+        st.player.y = fm.y;
+        st.pendingAims = [{ kind: 'ferry_hook', monsterId: fm.id, fromX: fm.x, fromY: fm.y, dx: -1, dy: 0, tiles: [{ x: fm.x - 1, y: fm.y }, { x: fm.x - 2, y: fm.y }] }];
+        st.pendingBells = [{ x: fm.x - 4, y: fm.y, turnsRemaining: 1 }];
+        st.pendingFloods = [{ patches: [[{ x: fm.x - 3, y: fm.y + 1 }, { x: fm.x - 2, y: fm.y + 1 }]], turnsRemaining: 2 }];
+        Engine.recomputeFov(st);
+        r.snapCamera(st);
+        r.spawnEvents([
+          { type: 'bell_ring', x: fm.x, y: fm.y, size: 2, tiles: [{ x: fm.x - 4, y: fm.y }] },
+          { type: 'flood_resolve', tiles: [{ x: fm.x - 3, y: fm.y + 1 }] },
+          { type: 'boss_phase2', monsterId: fm.id, kind: 'ferryman', x: fm.x, y: fm.y, size: 2 },
+          { type: 'projectile', projKind: 'hook', monsterId: fm.id, fromX: fm.x, fromY: fm.y, toX: fm.x - 2, toY: fm.y, dx: -1, dy: 0, tiles: [{ x: fm.x - 1, y: fm.y }, { x: fm.x - 2, y: fm.y }], hit: true, hitPost: true }
+        ], st);
+        r.render(st, 1000, 'en', { showMinimap: true });
+        r.render(st, 1120, 'ko', { showMinimap: true });
       }
     }
   ];

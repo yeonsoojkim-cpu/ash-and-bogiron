@@ -11,6 +11,7 @@
     wraith: 120,
     slinger: 115,
     boss: 145,
+    ferryman: 145,
     leech: 95,
     toad: 135,
     wisp: 110
@@ -213,25 +214,26 @@
     var attacking = !!opts.attacking;
     var enraged = !!opts.enraged;
 
-    if (kind === 'boss') {
+    if (kind === 'boss' || kind === 'ferryman') {
+      var prefix = kind;
       if (enraged && attacking) {
-        if (avail('boss_rage_atk')) return { name: 'boss_rage_atk', fallbackGlow: false };
-        if (avail('boss_atk')) return { name: 'boss_atk', fallbackGlow: true };
-        if (avail('boss_rage')) return { name: 'boss_rage', fallbackGlow: false };
-        if (avail('boss')) return { name: 'boss', fallbackGlow: true };
+        if (avail(prefix + '_rage_atk')) return { name: prefix + '_rage_atk', fallbackGlow: false };
+        if (avail(prefix + '_atk')) return { name: prefix + '_atk', fallbackGlow: true };
+        if (avail(prefix + '_rage')) return { name: prefix + '_rage', fallbackGlow: false };
+        if (avail(prefix)) return { name: prefix, fallbackGlow: true };
         return { name: null, fallbackGlow: false };
       }
       if (enraged) {
-        if (avail('boss_rage')) return { name: 'boss_rage', fallbackGlow: false };
-        if (avail('boss')) return { name: 'boss', fallbackGlow: true };
+        if (avail(prefix + '_rage')) return { name: prefix + '_rage', fallbackGlow: false };
+        if (avail(prefix)) return { name: prefix, fallbackGlow: true };
         return { name: null, fallbackGlow: false };
       }
       if (attacking) {
-        if (avail('boss_atk')) return { name: 'boss_atk', fallbackGlow: false };
-        if (avail('boss')) return { name: 'boss', fallbackGlow: false };
+        if (avail(prefix + '_atk')) return { name: prefix + '_atk', fallbackGlow: false };
+        if (avail(prefix)) return { name: prefix, fallbackGlow: false };
         return { name: null, fallbackGlow: false };
       }
-      if (avail('boss')) return { name: 'boss', fallbackGlow: false };
+      if (avail(prefix)) return { name: prefix, fallbackGlow: false };
       return { name: null, fallbackGlow: false };
     }
 
@@ -319,7 +321,8 @@
   function computeIdleTransform(kind, nowMs, opts) {
     opts = opts || {};
     var enraged = !!opts.enraged;
-    var basePose = kind === 'boss' && enraged ? 'rage' : 'idle';
+    var isBossKind = kind === 'boss' || kind === 'ferryman';
+    var basePose = isBossKind && enraged ? 'rage' : 'idle';
     if (opts.reducedMotion) {
       return {
         dx: 0,
@@ -350,7 +353,7 @@
       };
     }
 
-    if (kind === 'boss') {
+    if (isBossKind) {
       var bSpeed = sleeping ? 0.0014 : enraged ? 0.0032 : 0.0022;
       var bt = tNow * bSpeed + phase;
       var bAmp = enraged ? 0.028 : 0.022;
@@ -441,7 +444,7 @@
       hopY = -arc * 3.8;
       scaleX = 1 + arc * 0.05;
       scaleY = 1 - arc * 0.03;
-    } else if (kind === 'boss') {
+    } else if (kind === 'boss' || kind === 'ferryman') {
       hopY = -arc * 3.2;
       var thump = Math.sin(u * Math.PI * 2);
       scaleY = 1 - thump * 0.025;
@@ -530,7 +533,7 @@
     var nx = rawDx / len;
     var ny = rawDy / len;
 
-    var dist = kind === 'wolf' ? 14 : kind === 'boss' ? 13 : 11;
+    var dist = kind === 'wolf' ? 14 : (kind === 'boss' || kind === 'ferryman') ? 13 : 11;
     var leanSign = nx !== 0 ? (nx > 0 ? 1 : -1) : (opts.facingSign && opts.facingSign < 0 ? -1 : 1);
 
     // Hunter sword swing: ~100 degree arc (-30 deg windup to +70 deg follow-through), starts & ends at 0
@@ -636,16 +639,17 @@
 
   function computeDeathTransform(kind, elapsedMs, dir, opts) {
     opts = opts || {};
+    var isBossKind = kind === 'boss' || kind === 'ferryman';
     var durationMs =
       opts.durationMs > 0
         ? opts.durationMs
-        : kind === 'boss'
+        : isBossKind
           ? DEATH_MS.boss
           : DEATH_MS.normal;
     var elapsed = typeof elapsedMs === 'number' && isFinite(elapsedMs) ? elapsedMs : 0;
     var reduced = !!opts.reducedMotion;
     var dirSign = dir && typeof dir.dx === 'number' && dir.dx < 0 ? -1 : 1;
-    var maxSink = kind === 'boss' ? 18 : 10;
+    var maxSink = isBossKind ? 18 : 10;
     var maxTilt = 0.72;
 
     if (elapsed <= 0) {
@@ -869,7 +873,8 @@
   function getSpriteMetrics(name, cssHOverride, spriteData) {
     var entry = getSpriteEntry(name, spriteData);
     if (!entry) return null;
-    var cssH = cssHOverride > 0 ? cssHOverride : entry.cssH > 0 ? entry.cssH : 48;
+    var defaultH = name && (name.indexOf('boss') === 0 || name.indexOf('ferryman') === 0) ? 150 : 48;
+    var cssH = cssHOverride > 0 ? cssHOverride : entry.cssH > 0 ? entry.cssH : defaultH;
     var scale = cssH / entry.h;
     var drawW = entry.w * scale;
     var drawH = cssH;

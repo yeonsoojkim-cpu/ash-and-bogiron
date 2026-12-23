@@ -80,10 +80,11 @@
       id: 'drowned_marsh',
       index: 1,
       firstFloor: 6,
-      lastFloor: 8,
-      bossKind: null,
-      unlockId: null,
-      finalExit: true
+      lastFloor: 9,
+      bossKind: 'ferryman',
+      bossCoins: 60,
+      unlockId: 'lantern_glass',
+      finalVictory: true
     }
   ];
 
@@ -137,6 +138,15 @@
       effect: { maxHp: 8, heal: 8 }
     },
     {
+      id: 'lantern_glass',
+      place: 'smith',
+      price: 30,
+      maxPerRun: 1,
+      upgradeKey: 'lantern_glass',
+      requiresUnlock: 'lantern_glass',
+      effect: { fireDamage: 3 }
+    },
+    {
       id: 'shop_potion',
       place: 'herbalist',
       price: 10,
@@ -171,7 +181,8 @@
     'Floor 5: The Heart-Cellar. Twisted boughs crown the gloom—the contract ends here.',
     'Floor 6: The Drowned Marsh. Tall reeds hem in black water and sour green vapour.',
     'Floor 7: Rotted causeway posts lean in the mire. Green gas pools in the hollows.',
-    'Floor 8: The far marsh road. Through the reed-fog, a distant iron bell tolls.'
+    'Floor 8: The far marsh road. Through the reed-fog, a distant iron bell tolls.',
+    'Floor 9: The Ferry Crossing. Mooring posts jut from black channels where an iron bell waits.'
   ];
 
   var MONSTERS = {
@@ -286,6 +297,31 @@
       burstDamage: 8,
       burstCooldown: 3,
       desc: 'Floats over water at 3–5 tiles and marks a 3×3 blast that detonates next turn and lights gas.'
+    },
+    ferryman: {
+      kind: 'ferryman',
+      name: 'The Ferryman',
+      category: 'cursed',
+      glyph: 'N',
+      hp: 150,
+      atk: 15,
+      speed: 100,
+      xp: 200,
+      isBoss: true,
+      hookMinRange: 2,
+      hookMaxRange: 7,
+      hookDamage: 14,
+      hookCooldownP1: 4,
+      hookCooldownP2: 3,
+      stuckTurns: 2,
+      shoveDistance: 3,
+      shoveCooldown: 6,
+      bellCooldown: 7,
+      maxSummons: 2,
+      floodCooldown: 6,
+      floodCountdown: 2,
+      maxGasClouds: 3,
+      desc: 'Cursed marsh-keeper. Casts an iron hook along a straight line—lure it onto a mooring post to leave him stuck and vulnerable.'
     }
   };
 

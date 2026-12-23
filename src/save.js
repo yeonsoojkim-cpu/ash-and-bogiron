@@ -93,7 +93,23 @@
       out.recovering = !!m.recovering;
     } else if (m.kind === 'wisp') {
       out.burstCooldown = m.burstCooldown || 0;
+    } else if (m.kind === 'ferryman') {
+      out.hookCooldown = m.hookCooldown || 0;
+      out.bellCooldown = m.bellCooldown || 0;
+      out.floodCooldown = m.floodCooldown || 0;
+      out.shoveCooldown = m.shoveCooldown || 0;
+      out.stuckTurns = m.stuckTurns || 0;
+      out.stuckPost = m.stuckPost
+        ? {
+            x: m.stuckPost.x,
+            y: m.stuckPost.y,
+            fromX: m.stuckPost.fromX,
+            fromY: m.stuckPost.fromY
+          }
+        : null;
     }
+    if (m.summoned) out.summoned = true;
+    if (m.noCoin) out.noCoin = true;
     if (m.burnTurns > 0) out.burnTurns = m.burnTurns;
     if (m.burnByPlayer === false) out.burnByPlayer = false;
     if (m.pinnedTurns > 0) out.pinnedTurns = m.pinnedTurns;
@@ -203,6 +219,59 @@
           turnsRemaining: br.turnsRemaining
         });
       }
+    }
+
+    var pendingFloods = [];
+    if (Array.isArray(state.pendingFloods)) {
+      for (var pf = 0; pf < state.pendingFloods.length; pf++) {
+        var fl = state.pendingFloods[pf];
+        var flPatches = [];
+        if (Array.isArray(fl.patches)) {
+          for (var fp = 0; fp < fl.patches.length; fp++) {
+            var patchCopy = [];
+            for (var ft = 0; ft < fl.patches[fp].length; ft++) {
+              patchCopy.push({ x: fl.patches[fp][ft].x, y: fl.patches[fp][ft].y });
+            }
+            flPatches.push(patchCopy);
+          }
+        }
+        pendingFloods.push({
+          patches: flPatches,
+          turnsRemaining: fl.turnsRemaining
+        });
+      }
+    }
+
+    var pendingBells = [];
+    if (Array.isArray(state.pendingBells)) {
+      for (var pbl = 0; pbl < state.pendingBells.length; pbl++) {
+        var bl = state.pendingBells[pbl];
+        pendingBells.push({
+          x: bl.x,
+          y: bl.y,
+          turnsRemaining: bl.turnsRemaining
+        });
+      }
+    }
+
+    var ferrymanMetaCopy = null;
+    if (map.ferrymanMeta && typeof map.ferrymanMeta === 'object') {
+      var corpseCopy = [];
+      if (Array.isArray(map.ferrymanMeta.corpseTiles)) {
+        for (var ct = 0; ct < map.ferrymanMeta.corpseTiles.length; ct++) {
+          corpseCopy.push({
+            x: map.ferrymanMeta.corpseTiles[ct].x,
+            y: map.ferrymanMeta.corpseTiles[ct].y
+          });
+        }
+      }
+      ferrymanMetaCopy = {
+        initialDryArenaCount: map.ferrymanMeta.initialDryArenaCount || 0,
+        landingMask: map.ferrymanMeta.landingMask
+          ? packUint8Digits(map.ferrymanMeta.landingMask)
+          : null,
+        corpseTiles: corpseCopy
+      };
     }
 
     var pendingPerkIds = null;
@@ -346,6 +415,18 @@
       }
     };
 
+    if (pendingFloods.length > 0) {
+      payload.pendingFloods = pendingFloods;
+    }
+    if (pendingBells.length > 0) {
+      payload.pendingBells = pendingBells;
+    }
+    if (ferrymanMetaCopy) {
+      payload.map.ferrymanMeta = ferrymanMetaCopy;
+    }
+    if (isFiniteInt(upg.lantern_glass) && upg.lantern_glass > 0) {
+      payload.player.upgrades.lantern_glass = upg.lantern_glass;
+    }
     if (isFiniteInt(p.stubbornUsedFloor)) {
       payload.player.stubbornUsedFloor = p.stubbornUsedFloor;
     }
@@ -400,7 +481,7 @@
     if (!m || typeof m !== 'object' || !isFiniteInt(m.width) || !isFiniteInt(m.height)) return null;
     if (m.width < 3 || m.height < 3 || m.width > 128 || m.height > 128) return null;
     var tileCount = m.width * m.height;
-    var tiles = unpackUint8Digits(m.tiles, tileCount, 3);
+    var tiles = unpackUint8Digits(m.tiles, tileCount, 4);
     var explored = unpackUint8Digits(m.explored, tileCount, 1);
     if (!tiles || !explored) return null;
     var gas = null;
@@ -541,9 +622,34 @@
         mon.recovering = !!rawM.recovering;
       } else if (rawM.kind === 'wisp') {
         mon.burstCooldown = isFiniteInt(rawM.burstCooldown) ? rawM.burstCooldown : 0;
+      } else if (rawM.kind === 'ferryman') {
+        mon.aim = null;
+        mon.hookCooldown = isFiniteInt(rawM.hookCooldown) ? rawM.hookCooldown : 0;
+        mon.bellCooldown = isFiniteInt(rawM.bellCooldown) ? rawM.bellCooldown : 0;
+        mon.floodCooldown = isFiniteInt(rawM.floodCooldown) ? rawM.floodCooldown : 0;
+        mon.shoveCooldown = isFiniteInt(rawM.shoveCooldown) ? rawM.shoveCooldown : 0;
+        mon.stuckTurns = isFiniteInt(rawM.stuckTurns) ? rawM.stuckTurns : 0;
+        mon.stuckPost =
+          rawM.stuckPost &&
+          typeof rawM.stuckPost === 'object' &&
+          isFiniteInt(rawM.stuckPost.x) &&
+          isFiniteInt(rawM.stuckPost.y)
+            ? {
+                x: rawM.stuckPost.x,
+                y: rawM.stuckPost.y,
+                fromX: isFiniteInt(rawM.stuckPost.fromX) ? rawM.stuckPost.fromX : rawM.x,
+                fromY: isFiniteInt(rawM.stuckPost.fromY) ? rawM.stuckPost.fromY : rawM.y
+              }
+            : null;
       }
       if (rawM.veteran) {
         mon.veteran = true;
+      }
+      if (rawM.summoned) {
+        mon.summoned = true;
+      }
+      if (rawM.noCoin) {
+        mon.noCoin = true;
       }
       if (isFiniteInt(rawM.burnTurns) && rawM.burnTurns > 0) {
         mon.burnTurns = rawM.burnTurns;
@@ -634,6 +740,68 @@
       }
     }
 
+    var pendingFloods = [];
+    if (Array.isArray(data.pendingFloods)) {
+      for (var pf = 0; pf < data.pendingFloods.length; pf++) {
+        var rawF = data.pendingFloods[pf];
+        if (!rawF || typeof rawF !== 'object' || !Array.isArray(rawF.patches)) return null;
+        var fPatches = [];
+        for (var fp = 0; fp < rawF.patches.length; fp++) {
+          if (!Array.isArray(rawF.patches[fp])) return null;
+          var patchArr = [];
+          for (var ft = 0; ft < rawF.patches[fp].length; ft++) {
+            var pt = rawF.patches[fp][ft];
+            if (!pt || !isFiniteInt(pt.x) || !isFiniteInt(pt.y)) return null;
+            patchArr.push({ x: pt.x, y: pt.y });
+          }
+          fPatches.push(patchArr);
+        }
+        pendingFloods.push({
+          patches: fPatches,
+          turnsRemaining: isFiniteInt(rawF.turnsRemaining) ? rawF.turnsRemaining : 1
+        });
+      }
+    }
+
+    var pendingBells = [];
+    if (Array.isArray(data.pendingBells)) {
+      for (var pbl = 0; pbl < data.pendingBells.length; pbl++) {
+        var rawBl = data.pendingBells[pbl];
+        if (!rawBl || typeof rawBl !== 'object' || !isFiniteInt(rawBl.x) || !isFiniteInt(rawBl.y)) {
+          return null;
+        }
+        pendingBells.push({
+          x: rawBl.x,
+          y: rawBl.y,
+          turnsRemaining: isFiniteInt(rawBl.turnsRemaining) ? rawBl.turnsRemaining : 1
+        });
+      }
+    }
+
+    var ferrymanMeta = null;
+    if (m.ferrymanMeta && typeof m.ferrymanMeta === 'object') {
+      var lMask = null;
+      if (m.ferrymanMeta.landingMask !== null && m.ferrymanMeta.landingMask !== undefined) {
+        lMask = unpackUint8Digits(m.ferrymanMeta.landingMask, tileCount, 1);
+        if (!lMask) return null;
+      }
+      var corpseList = [];
+      if (Array.isArray(m.ferrymanMeta.corpseTiles)) {
+        for (var ct = 0; ct < m.ferrymanMeta.corpseTiles.length; ct++) {
+          var cpt = m.ferrymanMeta.corpseTiles[ct];
+          if (!cpt || !isFiniteInt(cpt.x) || !isFiniteInt(cpt.y)) return null;
+          corpseList.push({ x: cpt.x, y: cpt.y });
+        }
+      }
+      ferrymanMeta = {
+        initialDryArenaCount: isFiniteInt(m.ferrymanMeta.initialDryArenaCount)
+          ? m.ferrymanMeta.initialDryArenaCount
+          : 0,
+        landingMask: lMask,
+        corpseTiles: corpseList
+      };
+    }
+
     var items = [];
     for (var ii = 0; ii < m.items.length; ii++) {
       var rawIt = m.items[ii];
@@ -714,6 +882,8 @@
       pendingRoots: pendingRoots,
       pendingAims: pendingAims,
       pendingBursts: pendingBursts,
+      pendingFloods: pendingFloods,
+      pendingBells: pendingBells,
       log: log,
       player: {
         x: p.x,
@@ -776,6 +946,12 @@
     }
     if (gas) {
       restored.map.gas = gas;
+    }
+    if (ferrymanMeta) {
+      restored.map.ferrymanMeta = ferrymanMeta;
+    }
+    if (isFiniteInt(upg.lantern_glass) && upg.lantern_glass > 0) {
+      restored.player.upgrades.lantern_glass = upg.lantern_glass;
     }
     if (isFiniteInt(p.stubbornUsedFloor)) {
       restored.player.stubbornUsedFloor = p.stubbornUsedFloor;

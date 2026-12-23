@@ -363,12 +363,42 @@
         state.causeOfDeathInfo,
         state.causeOfDeath
       );
+      var payout = state.victoryPayout || null;
+      var payoutRow =
+        isWin && payout
+          ? '<div class="end-row"><span>' +
+            escapeHtml(t('end.boss_payout')) +
+            '</span><strong>' +
+            escapeHtml(
+              t('end.boss_payout_val', {
+                base: payout.baseCoins || 60,
+                kills: payout.killCoins || 0,
+                total: payout.totalEarned || 0
+              })
+            ) +
+            '</strong></div>' +
+            (payout.earnedUnlockId
+              ? '<div class="end-row"><span>' +
+                escapeHtml(t('end.unlock_earned')) +
+                '</span><strong>' +
+                escapeHtml(
+                  t('end.unlock_earned_val', {
+                    name: t('shop.' + payout.earnedUnlockId + '.name'),
+                    summary: t('shop.' + payout.earnedUnlockId + '.effect')
+                  })
+                ) +
+                '</strong></div>'
+              : '')
+          : '';
       var causeRow = isWin
-        ? '<div class="end-row"><span>' +
-          escapeHtml(t('end.pay')) +
-          '</span><strong>' +
-          escapeHtml(contract.reward) +
-          '</strong></div>' +
+        ? payoutRow +
+          (payout
+            ? ''
+            : '<div class="end-row"><span>' +
+              escapeHtml(t('end.pay')) +
+              '</span><strong>' +
+              escapeHtml(contract.reward) +
+              '</strong></div>') +
           '<div class="end-row"><span>' +
           escapeHtml(t('end.coins_left')) +
           '</span><strong>' +
@@ -446,6 +476,7 @@
       if (upg.armor > 0) upgParts.push(t('village.upg_armor', { val: upg.armor }));
       if (upg.crossbow > 0) upgParts.push(t('village.upg_crossbow', { val: upg.crossbow * 3 }));
       if (upg.antler_charm > 0) upgParts.push(t('village.upg_antler_charm'));
+      if (upg.lantern_glass > 0) upgParts.push(t('village.upg_lantern_glass'));
 
       var upgText =
         upgParts.length > 0
@@ -828,12 +859,14 @@
       if (state.pendingAims && state.pendingAims.length > 0) {
         var playerSlingerAimed = false;
         var playerTongueAimed = false;
+        var playerHookAimed = false;
         for (var ai = 0; ai < state.pendingAims.length; ai++) {
           var aObj = state.pendingAims[ai];
           var aTiles = aObj.tiles || [];
           for (var at = 0; at < aTiles.length; at++) {
             if (aTiles[at].x === p.x && aTiles[at].y === p.y) {
               if (aObj.kind === 'toad_tongue') playerTongueAimed = true;
+              else if (aObj.kind === 'ferry_hook') playerHookAimed = true;
               else playerSlingerAimed = true;
               break;
             }
@@ -844,6 +877,19 @@
         }
         if (playerTongueAimed) {
           pills.push('<span class="pill pill-danger">' + escapeHtml(t('hud.pill_tongue_warn')) + '</span>');
+        }
+        if (playerHookAimed) {
+          pills.push('<span class="pill pill-danger">' + escapeHtml(t('hud.pill_hook_warn')) + '</span>');
+        }
+      }
+      if (NS.Ferryman) {
+        var floodWarnTurns = NS.Ferryman.getPlayerFloodWarnTurns(state);
+        if (floodWarnTurns > 0) {
+          pills.push(
+            '<span class="pill pill-warn">' +
+              escapeHtml(t('hud.pill_flood_warn', { turns: floodWarnTurns })) +
+              '</span>'
+          );
         }
       }
       if (state.pendingBursts && state.pendingBursts.length > 0) {
@@ -861,30 +907,39 @@
       }
       els.statusPills.innerHTML = pills.join('');
 
-      // Legend bar: show only monsters of the current area
+      // Legend bar: show only monsters of the current area (floor 9 shows Ferryman & Drowned)
       if (els.legendBar) {
-        var legendItems = isMarsh
+        var isFerrymanFloor = isMarsh && curArea && curArea.bossKind === 'ferryman' && state.floor === curArea.lastFloor;
+        var legendItems = isFerrymanFloor
           ? [
-              ['L', 'legend.leech'],
-              ['T', 'legend.toad'],
-              ['F', 'legend.wisp'],
+              ['N', 'legend.ferryman'],
               ['D', 'legend.drowned'],
-              ['S', 'legend.slinger'],
-              ['W', 'legend.wolf'],
               ['!', 'legend.potion'],
               ['%', 'legend.oil'],
               ['/', 'legend.bolts']
             ]
-          : [
-              ['D', 'legend.drowned'],
-              ['W', 'legend.wolf'],
-              ['S', 'legend.slinger'],
-              ['R', 'legend.wraith'],
-              ['B', 'legend.boss'],
-              ['!', 'legend.potion'],
-              ['%', 'legend.oil'],
-              ['/', 'legend.bolts']
-            ];
+          : isMarsh
+            ? [
+                ['L', 'legend.leech'],
+                ['T', 'legend.toad'],
+                ['F', 'legend.wisp'],
+                ['D', 'legend.drowned'],
+                ['S', 'legend.slinger'],
+                ['W', 'legend.wolf'],
+                ['!', 'legend.potion'],
+                ['%', 'legend.oil'],
+                ['/', 'legend.bolts']
+              ]
+            : [
+                ['D', 'legend.drowned'],
+                ['W', 'legend.wolf'],
+                ['S', 'legend.slinger'],
+                ['R', 'legend.wraith'],
+                ['B', 'legend.boss'],
+                ['!', 'legend.potion'],
+                ['%', 'legend.oil'],
+                ['/', 'legend.bolts']
+              ];
         var legHtml = '';
         for (var lgi = 0; lgi < legendItems.length; lgi++) {
           legHtml +=
@@ -1019,6 +1074,10 @@
       // End screen
       if ((state.status === 'dead' || state.status === 'victory') && !runRecorded) {
         runRecorded = true;
+        if (state.status === 'victory' && state.victoryPayout && state.victoryPayout.areaUnlockId) {
+          var vGrant = NS.Storage.grantUnlock(state.victoryPayout.areaUnlockId);
+          state.victoryPayout.earnedUnlockId = vGrant.isNew ? state.victoryPayout.areaUnlockId : null;
+        }
         if (NS.Save) {
           NS.Save.clearSave();
         }

@@ -62,6 +62,8 @@
       rings: [],
       gasBlasts: [],
       wispBursts: [],
+      bellWaves: [],
+      floodSplashes: [],
       shake: null
     };
 
@@ -304,6 +306,8 @@
           effects.flashes = [];
           effects.gasBlasts = [];
           effects.wispBursts = [];
+          effects.bellWaves = [];
+          effects.floodSplashes = [];
           if (state) snapCamera(state);
         } else if (ev.type === 'entity_slide') {
           if (!reduced && state && state.map) {
@@ -817,11 +821,27 @@
               shape: 'square'
             });
           }
+        } else if (ev.type === 'bell_ring') {
+          var bSz = ev.size || 2;
+          effects.bellWaves.push({
+            worldX: ev.x * TILE_SIZE + (bSz * TILE_SIZE) * 0.5,
+            worldY: ev.y * TILE_SIZE + (bSz * TILE_SIZE) * 0.5,
+            start: now,
+            duration: reduced ? 320 : 680
+          });
+        } else if (ev.type === 'flood_resolve') {
+          effects.floodSplashes.push({
+            tiles: ev.tiles || [],
+            start: now,
+            duration: reduced ? 240 : 460
+          });
         } else if (ev.type === 'boss_phase2') {
+          var isFerryP2 = ev.kind === 'ferryman';
+          var p2FlashColor = isFerryP2 ? '#52e876' : '#ff642e';
           if (ev.monsterId) {
             var mvP2 = ensureMonsterVisual(ev.monsterId, ev.x, ev.y, 1);
             if (mvP2) {
-              mvP2.hurt = { start: now, duration: 380, color: '#ff642e', dx: 0 };
+              mvP2.hurt = { start: now, duration: 380, color: p2FlashColor, dx: 0 };
             }
           }
           effects.flashes.push({
@@ -829,7 +849,7 @@
             x: ev.x,
             y: ev.y,
             size: sz,
-            color: '#ff642e',
+            color: p2FlashColor,
             start: now,
             duration: 380
           });
@@ -852,7 +872,9 @@
                 durMax: 720,
                 spreadX: 36,
                 spreadY: 36,
-                colors: ['#ff5924', '#ff9d3b', '#ffe388'],
+                colors: isFerryP2
+                  ? ['#4ae874', '#9eff8a', '#e6ffd4']
+                  : ['#ff5924', '#ff9d3b', '#ffe388'],
                 shape: 'circle'
               }
             );
@@ -895,6 +917,8 @@
       effects.rings = [];
       effects.gasBlasts = [];
       effects.wispBursts = [];
+      effects.bellWaves = [];
+      effects.floodSplashes = [];
       effects.shake = null;
       monsterVisuals = {};
       playerAnim.attack = null;
@@ -1096,6 +1120,88 @@
         ctx.lineTo(tx + 3, ty - 5);
         ctx.stroke();
       }
+    }
+
+    function drawMooringPost(px, py, light, exploredOnly) {
+      ctx.save();
+      if (exploredOnly) {
+        ctx.globalAlpha = 0.5;
+      }
+      var l = exploredOnly ? 0.28 : Math.max(0.35, light);
+      // Ground shadow
+      drawSoftShadow(px + 25, py + 41, 13, 4.5, exploredOnly ? 0.25 : 0.48);
+
+      // Timber bollard extending slightly taller than one tile (~54px tall, top at py - 12)
+      var topY = py - 12;
+      var botY = py + 41;
+      var postX = px + 17;
+      var postW = 14;
+      var postH = botY - topY;
+
+      var r = Math.round(78 + 46 * l);
+      var g = Math.round(64 + 34 * l);
+      var b = Math.round(48 + 22 * l);
+      ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+      ctx.strokeStyle = exploredOnly ? '#383028' : '#18120c';
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(postX, topY, postW, postH);
+      ctx.strokeRect(postX, topY, postW, postH);
+
+      // Weathered beveled top cap & wood grain highlights
+      ctx.fillStyle = 'rgb(' + Math.min(255, r + 32) + ',' + Math.min(255, g + 26) + ',' + Math.min(255, b + 18) + ')';
+      ctx.fillRect(postX + 1, topY + 1, postW - 2, 5);
+      ctx.fillStyle = 'rgba(235, 212, 174, ' + (0.22 * l).toFixed(2) + ')';
+      ctx.fillRect(postX + 2, topY + 6, 3, postH - 9);
+      ctx.fillStyle = 'rgba(18, 12, 8, 0.35)';
+      ctx.fillRect(postX + postW - 4, topY + 6, 3, postH - 8);
+      ctx.strokeStyle = 'rgba(30, 22, 14, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(postX + 6, topY + 8);
+      ctx.lineTo(postX + 6, botY - 5);
+      ctx.moveTo(postX + 10, topY + 11);
+      ctx.lineTo(postX + 10, botY - 7);
+      ctx.stroke();
+
+      // Coiled hemp rope around the upper-middle of the post
+      ctx.strokeStyle = exploredOnly ? '#6d5e42' : '#c9ae78';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      for (var ri = 0; ri < 3; ri++) {
+        var ry = py + 5 + ri * 4.5;
+        ctx.beginPath();
+        ctx.moveTo(postX - 1.5, ry);
+        ctx.quadraticCurveTo(postX + postW * 0.5, ry + 2.5, postX + postW + 1.5, ry - 0.5);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(36, 26, 14, 0.55)';
+      ctx.lineWidth = 0.9;
+      for (var ri2 = 0; ri2 < 3; ri2++) {
+        var ry2 = py + 6.5 + ri2 * 4.5;
+        ctx.beginPath();
+        ctx.moveTo(postX - 1, ry2);
+        ctx.lineTo(postX + postW + 1, ry2 - 0.5);
+        ctx.stroke();
+      }
+
+      // Bolted iron mooring ring hanging from the post
+      ctx.fillStyle = '#474f57';
+      ctx.strokeStyle = '#121518';
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(postX + postW - 2, py + 19, 5, 5);
+      ctx.strokeRect(postX + postW - 2, py + 19, 5, 5);
+      ctx.strokeStyle = exploredOnly ? '#5d6872' : '#aebcc7';
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.arc(postX + postW + 4, py + 25, 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#14181c';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.arc(postX + postW + 4, py + 25, 5.5, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.restore();
     }
 
     function drawWaterSubmergeStrip(px, py, now) {
@@ -2093,6 +2199,127 @@
       ctx.restore();
     }
 
+    function drawFerrymanFallback(m, px, py, now) {
+      ctx.save();
+      var isP2 = m.phase === 2;
+      var reduced = prefersReducedMotion();
+      var sway = reduced ? 0 : Math.sin(now * 0.0024) * 2;
+
+      // Ground / water shadow
+      ctx.fillStyle = isP2 ? 'rgba(20, 74, 42, 0.55)' : 'rgba(8, 16, 20, 0.65)';
+      ctx.beginPath();
+      ctx.ellipse(px + 48, py + 85, 36, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Long ragged waterlogged boatman cloak
+      ctx.fillStyle = isP2 ? '#1f332c' : '#232e33';
+      ctx.strokeStyle = isP2 ? '#8ef5a0' : '#c6dce6';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(px + 48 + sway, py + 20);
+      ctx.lineTo(px + 72 + sway * 0.6, py + 36);
+      ctx.lineTo(px + 78, py + 82);
+      ctx.lineTo(px + 64, py + 78);
+      ctx.lineTo(px + 54, py + 86);
+      ctx.lineTo(px + 42, py + 79);
+      ctx.lineTo(px + 30, py + 86);
+      ctx.lineTo(px + 18, py + 80);
+      ctx.lineTo(px + 24 + sway * 0.6, py + 36);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Heavy layered oilskin mantle over shoulders
+      ctx.fillStyle = '#314045';
+      ctx.beginPath();
+      ctx.moveTo(px + 22 + sway * 0.7, py + 38);
+      ctx.quadraticCurveTo(px + 48 + sway, py + 28, px + 74 + sway * 0.7, py + 38);
+      ctx.lineTo(px + 68 + sway * 0.4, py + 52);
+      ctx.quadraticCurveTo(px + 48 + sway * 0.4, py + 47, px + 28 + sway * 0.4, py + 52);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Deep shadowed hood & wide ferryman brim
+      ctx.fillStyle = '#182124';
+      ctx.strokeStyle = isP2 ? '#9af7ab' : '#cfe3ec';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(px + 48 + sway, py + 24, 22, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(px + 33 + sway, py + 24);
+      ctx.quadraticCurveTo(px + 48 + sway, py + 4, px + 63 + sway, py + 24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Shadowed face & glowing eyes
+      ctx.fillStyle = '#0a1012';
+      ctx.beginPath();
+      ctx.ellipse(px + 48 + sway, py + 32, 10, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = isP2 ? '#78ff8c' : '#9eeeff';
+      ctx.fillRect(px + 42 + sway, py + 30, 3.5, 2.5);
+      ctx.fillRect(px + 51 + sway, py + 30, 3.5, 2.5);
+
+      // Rusted iron bell hanging at belt
+      ctx.fillStyle = '#8a7a56';
+      ctx.strokeStyle = '#e5d4a6';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(px + 44, py + 57);
+      ctx.lineTo(px + 52, py + 57);
+      ctx.lineTo(px + 55, py + 67);
+      ctx.lineTo(px + 41, py + 67);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Iron pole & chained hook on right side
+      ctx.strokeStyle = '#8b99a3';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(px + 75, py + 84);
+      ctx.lineTo(px + 79 + sway, py + 12);
+      ctx.stroke();
+      ctx.strokeStyle = '#dceaf2';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(px + 79 + sway, py + 13, 7, Math.PI * 0.9, Math.PI * 2.15);
+      ctx.stroke();
+
+      // Lantern on left side (shattered & blazing green fire in Phase 2)
+      var lx = px + 18 + sway * 0.5;
+      var ly = py + 54;
+      var glowR = isP2 ? 22 : 13;
+      var lGrad = ctx.createRadialGradient(lx, ly, 2, lx, ly, glowR);
+      lGrad.addColorStop(0, isP2 ? 'rgba(180, 255, 160, 0.92)' : 'rgba(170, 245, 210, 0.8)');
+      lGrad.addColorStop(0.5, isP2 ? 'rgba(65, 232, 108, 0.5)' : 'rgba(72, 196, 152, 0.35)');
+      lGrad.addColorStop(1, 'rgba(40, 180, 90, 0)');
+      ctx.fillStyle = lGrad;
+      ctx.beginPath();
+      ctx.arc(lx, ly, glowR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = isP2 ? '#8aff8f' : '#96f0c8';
+      ctx.strokeStyle = '#3d4a44';
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(lx - 5, ly - 7, 10, 14);
+      ctx.strokeRect(lx - 5, ly - 7, 10, 14);
+      if (isP2) {
+        ctx.strokeStyle = '#183820';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(lx - 4, ly - 6);
+        ctx.lineTo(lx + 1, ly + 1);
+        ctx.lineTo(lx + 5, ly - 3);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     function hasGearItem(player, id) {
       return player.gear.indexOf(id) !== -1;
     }
@@ -2986,7 +3213,7 @@
       });
 
       var isMist = m.kind === 'wraith' && m.intangibleTurns > 0;
-      var isAiming = !corpse && (m.kind === 'slinger' || m.kind === 'toad') && !!m.aim;
+      var isAiming = !corpse && (m.kind === 'slinger' || m.kind === 'toad' || m.kind === 'ferryman') && !!m.aim;
       var selected = S
         ? S.selectMonsterSprite(m.kind, {
             attacking: !corpse && (tr.pose === 'atk' || isAiming),
@@ -3009,7 +3236,7 @@
           var shadowAlpha = (m.kind === 'wraith' ? 0.25 : 0.48) * tr.alpha;
           drawSoftShadow(footX + tr.dx * 0.35, footY, shadowRx, shadowRy, shadowAlpha);
 
-          // Enraged boss pulsing glow (extra bright if boss_rage/boss_rage_atk fell back)
+          // Enraged boss pulsing glow (green for Ferryman, orange for Boss 1)
           if (m.isBoss && (enraged || selected.fallbackGlow)) {
             var pulse = reduced ? 0.85 : 0.72 + 0.28 * Math.sin(now * 0.008);
             var glowAlpha = (selected.fallbackGlow ? 0.42 : 0.28) * pulse * tr.alpha;
@@ -3018,9 +3245,15 @@
             var gy = footY + tr.dy - metrics.drawH * 0.48;
             var gr = Math.max(metrics.drawW, metrics.drawH) * 0.58;
             var rad = ctx.createRadialGradient(gx, gy, gr * 0.15, gx, gy, gr);
-            rad.addColorStop(0, 'rgba(255, 118, 36, ' + glowAlpha.toFixed(2) + ')');
-            rad.addColorStop(0.55, 'rgba(220, 56, 18, ' + (glowAlpha * 0.55).toFixed(2) + ')');
-            rad.addColorStop(1, 'rgba(220, 56, 18, 0)');
+            if (m.kind === 'ferryman') {
+              rad.addColorStop(0, 'rgba(92, 245, 128, ' + glowAlpha.toFixed(2) + ')');
+              rad.addColorStop(0.55, 'rgba(38, 178, 92, ' + (glowAlpha * 0.55).toFixed(2) + ')');
+              rad.addColorStop(1, 'rgba(38, 178, 92, 0)');
+            } else {
+              rad.addColorStop(0, 'rgba(255, 118, 36, ' + glowAlpha.toFixed(2) + ')');
+              rad.addColorStop(0.55, 'rgba(220, 56, 18, ' + (glowAlpha * 0.55).toFixed(2) + ')');
+              rad.addColorStop(1, 'rgba(220, 56, 18, 0)');
+            }
             ctx.fillStyle = rad;
             ctx.beginPath();
             ctx.arc(gx, gy, gr, 0, Math.PI * 2);
@@ -3081,7 +3314,9 @@
           ctx.scale(-1, 1);
         }
         ctx.translate(-(sz * TILE_SIZE) * 0.5, -(sz * TILE_SIZE - FOOT_OFFSET_Y));
-        if (m.isBoss) {
+        if (m.kind === 'ferryman') {
+          drawFerrymanFallback(m, 0, 0, now);
+        } else if (m.isBoss) {
           drawBossFallback(m, 0, 0, now);
         } else if (m.kind === 'drowned') {
           drawDrownedFallback(m, 0, 0);
@@ -3143,8 +3378,10 @@
         var existing = monsterVisuals[m.id];
 
         var facing = existing ? existing.facing : 1;
-        if ((m.kind === 'slinger' || m.kind === 'toad') && m.aim && m.aim.dx !== 0) {
+        if ((m.kind === 'slinger' || m.kind === 'toad' || m.kind === 'ferryman') && m.aim && m.aim.dx !== 0) {
           facing = m.aim.dx > 0 ? 1 : -1;
+        } else if (m.kind === 'ferryman' && m.stuckPost && m.stuckPost.x !== mcx) {
+          facing = m.stuckPost.x > mcx ? 1 : -1;
         } else if (state.player.x > mcx + 0.01) {
           facing = 1;
         } else if (state.player.x < mcx - 0.01) {
@@ -3228,10 +3465,11 @@
           existing.seenLastFrame = vis;
         }
 
-        // Enraged boss drifting embers
+        // Enraged boss drifting embers (green fire for Ferryman, orange for Boss 1)
         if (m.isBoss && m.phase === 2 && vis && !reduced) {
           if (now - existing.lastEmberAt >= 95) {
             existing.lastEmberAt = now;
+            var isFerryE = m.kind === 'ferryman';
             spawnParticle({
               x: existing.worldX + 18 + Math.random() * 60,
               y: existing.worldY + 34 + Math.random() * 48,
@@ -3239,7 +3477,9 @@
               vy: -(24 + Math.random() * 34),
               gravity: -6,
               size: 2 + Math.random() * 2.2,
-              color: Math.random() < 0.5 ? '#ff842b' : '#ffe07d',
+              color: isFerryE
+                ? (Math.random() < 0.5 ? '#52f078' : '#c6ff8c')
+                : (Math.random() < 0.5 ? '#ff842b' : '#ffe07d'),
               start: now,
               duration: 550 + Math.random() * 450,
               shape: 'circle'
@@ -3281,18 +3521,23 @@
         if (visTiles.length === 0) continue;
 
         var isTongue = aim.kind === 'toad_tongue';
-        // 1. Softly pulsing tiles (amber for slinger, rose-crimson for toad tongue)
+        var isHook = aim.kind === 'ferry_hook';
+        // 1. Softly pulsing tiles (amber for slinger, rose-crimson for toad tongue, steel-blue for ferryman hook)
         for (var vi = 0; vi < visTiles.length; vi++) {
           var vt = visTiles[vi];
           var tx = vt.x * TILE_SIZE - camX;
           var ty = vt.y * TILE_SIZE - camY;
-          ctx.fillStyle = isTongue
-            ? 'rgba(235, 86, 138, ' + (0.14 + 0.12 * pulse).toFixed(2) + ')'
-            : 'rgba(245, 184, 52, ' + (0.12 + 0.12 * pulse).toFixed(2) + ')';
+          ctx.fillStyle = isHook
+            ? 'rgba(116, 194, 238, ' + (0.16 + 0.14 * pulse).toFixed(2) + ')'
+            : isTongue
+              ? 'rgba(235, 86, 138, ' + (0.14 + 0.12 * pulse).toFixed(2) + ')'
+              : 'rgba(245, 184, 52, ' + (0.12 + 0.12 * pulse).toFixed(2) + ')';
           ctx.fillRect(tx + 3, ty + 3, TILE_SIZE - 6, TILE_SIZE - 6);
-          ctx.strokeStyle = isTongue
-            ? 'rgba(255, 138, 178, ' + (0.28 + 0.18 * pulse).toFixed(2) + ')'
-            : 'rgba(255, 206, 84, ' + (0.22 + 0.16 * pulse).toFixed(2) + ')';
+          ctx.strokeStyle = isHook
+            ? 'rgba(182, 228, 255, ' + (0.34 + 0.22 * pulse).toFixed(2) + ')'
+            : isTongue
+              ? 'rgba(255, 138, 178, ' + (0.28 + 0.18 * pulse).toFixed(2) + ')'
+              : 'rgba(255, 206, 84, ' + (0.22 + 0.16 * pulse).toFixed(2) + ')';
           ctx.lineWidth = 1;
           ctx.strokeRect(tx + 4.5, ty + 4.5, TILE_SIZE - 9, TILE_SIZE - 9);
         }
@@ -3338,12 +3583,14 @@
           ctx.lineTo(x2, y2);
           ctx.stroke();
 
-          // Dashed aim line (amber for slinger, rose-crimson for toad tongue)
-          ctx.strokeStyle = isTongue
-            ? 'rgba(255, 118, 166, ' + (0.8 + 0.18 * pulse).toFixed(2) + ')'
-            : 'rgba(255, 198, 72, ' + (0.78 + 0.2 * pulse).toFixed(2) + ')';
-          ctx.lineWidth = 2.4;
-          ctx.setLineDash([7, 5]);
+          // Dashed aim line (amber for slinger, rose-crimson for toad tongue, steel-blue for ferryman hook)
+          ctx.strokeStyle = isHook
+            ? 'rgba(164, 222, 252, ' + (0.84 + 0.16 * pulse).toFixed(2) + ')'
+            : isTongue
+              ? 'rgba(255, 118, 166, ' + (0.8 + 0.18 * pulse).toFixed(2) + ')'
+              : 'rgba(255, 198, 72, ' + (0.78 + 0.2 * pulse).toFixed(2) + ')';
+          ctx.lineWidth = isHook ? 2.8 : 2.4;
+          ctx.setLineDash(isHook ? [6, 4] : [7, 5]);
           ctx.beginPath();
           ctx.moveTo(x1, y1);
           ctx.lineTo(x2, y2);
@@ -3354,7 +3601,7 @@
           ctx.save();
           ctx.translate(x2, y2);
           ctx.rotate(ang);
-          ctx.fillStyle = isTongue ? '#ff99bd' : '#ffd970';
+          ctx.fillStyle = isHook ? '#ccecff' : isTongue ? '#ff99bd' : '#ffd970';
           ctx.strokeStyle = '#140e07';
           ctx.lineWidth = 1.4;
           ctx.beginPath();
@@ -3394,9 +3641,47 @@
         }
         var isBolt = pr.projKind === 'bolt';
         var isTongue = pr.projKind === 'tongue';
+        var isHookProj = pr.projKind === 'hook';
         var bType = pr.boltType || 'normal';
 
         ctx.save();
+        if (isHookProj) {
+          var hAlpha = Math.max(0, 1 - age * 0.85);
+          var hReach = reduced
+            ? 1
+            : pr.hitPost
+              ? Math.min(1, age * 1.8)
+              : Math.sin(age * Math.PI);
+          var hxEnd = sx + (ex - sx) * hReach;
+          var hyEnd = sy + (ey - sy) * hReach;
+          ctx.strokeStyle = 'rgba(14, 18, 22, ' + (hAlpha * 0.8).toFixed(2) + ')';
+          ctx.lineWidth = 6.5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(hxEnd, hyEnd);
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(176, 206, 224, ' + (0.45 + hAlpha * 0.55).toFixed(2) + ')';
+          ctx.lineWidth = 3;
+          ctx.setLineDash([6, 3]);
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(hxEnd, hyEnd);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          var hAng = Math.atan2(pr.dy, pr.dx);
+          ctx.translate(hxEnd, hyEnd);
+          ctx.rotate(hAng);
+          ctx.strokeStyle = '#e2f4ff';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(-4, 0);
+          ctx.lineTo(5, 0);
+          ctx.arc(3, 5, 5, -Math.PI * 0.5, Math.PI * 0.65);
+          ctx.stroke();
+          ctx.restore();
+          continue;
+        }
         if (isTongue) {
           var tAlpha = Math.max(0, 1 - age);
           var reach = reduced ? 1 : Math.sin(age * Math.PI);
@@ -3690,6 +3975,230 @@
         }
       }
       ctx.restore();
+    }
+
+    function drawFerrymanStuckChains(state, camX, camY) {
+      if (!state || !state.map || !state.map.monsters) return;
+      for (var i = 0; i < state.map.monsters.length; i++) {
+        var m = state.map.monsters[i];
+        if (m.hp <= 0 || m.kind !== 'ferryman' || !(m.stuckTurns > 0) || !m.stuckPost) continue;
+        if (!NS.Engine.isMonsterVisible(state, m)) continue;
+        var mv = monsterVisuals[m.id];
+        var mwx = mv ? mv.worldX : m.x * TILE_SIZE;
+        var mwy = mv ? mv.worldY : m.y * TILE_SIZE;
+        var sx = mwx + TILE_SIZE - camX;
+        var sy = mwy + TILE_SIZE - camY;
+        var px = m.stuckPost.x * TILE_SIZE - camX + TILE_SIZE * 0.5;
+        var py = m.stuckPost.y * TILE_SIZE - camY + TILE_SIZE * 0.5;
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(12, 16, 20, 0.85)';
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(px, py);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#b9d4e6';
+        ctx.lineWidth = 2.8;
+        ctx.setLineDash([6, 3]);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(px, py);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Hook clasp around post
+        ctx.strokeStyle = '#e6f5ff';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(px, py, 8, 0, Math.PI * 1.45);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function drawBellEffectsAndWarnings(state, startCol, endCol, startRow, endRow, camX, camY, now, lang) {
+      var reduced = prefersReducedMotion();
+
+      // 1. Expanding brass/seafoam ring wave from Ferryman when ringing bell
+      if (effects.bellWaves && effects.bellWaves.length > 0) {
+        var activeWaves = [];
+        for (var bw = 0; bw < effects.bellWaves.length; bw++) {
+          var wave = effects.bellWaves[bw];
+          var age = (now - wave.start) / wave.duration;
+          if (age >= 1 || age < 0) continue;
+          activeWaves.push(wave);
+          var fade = 1 - age;
+          var rx = wave.worldX - camX;
+          var ry = wave.worldY - camY;
+          var radius = reduced ? 64 : 24 + age * 155;
+          ctx.save();
+          ctx.strokeStyle = 'rgba(168, 224, 214, ' + (fade * 0.65).toFixed(2) + ')';
+          ctx.lineWidth = 3.5 * (1 - age * 0.5);
+          ctx.beginPath();
+          ctx.arc(rx, ry, radius, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(235, 224, 174, ' + (fade * 0.5).toFixed(2) + ')';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(rx, ry, radius * 0.72, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        effects.bellWaves = activeWaves;
+      }
+
+      // 2. Visible water ripple warning on each pending bell tile
+      var bells = state.pendingBells;
+      if (!bells || bells.length === 0) return;
+      ctx.save();
+      for (var bi = 0; bi < bells.length; bi++) {
+        var bl = bells[bi];
+        if (bl.x < startCol - 1 || bl.x > endCol + 1 || bl.y < startRow - 1 || bl.y > endRow + 1) continue;
+        var cx = bl.x * TILE_SIZE - camX + TILE_SIZE * 0.5;
+        var cy = bl.y * TILE_SIZE - camY + TILE_SIZE * 0.5;
+        var p1 = reduced ? 0.45 : (now * 0.0022 + bi * 0.35) % 1;
+        var p2 = reduced ? 0.8 : (p1 + 0.5) % 1;
+
+        ctx.fillStyle = 'rgba(128, 228, 220, 0.2)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(190, 250, 240, ' + ((1 - p1) * 0.9).toFixed(2) + ')';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 6 + p1 * 15, (6 + p1 * 15) * 0.65, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(140, 232, 224, ' + ((1 - p2) * 0.75).toFixed(2) + ')';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 6 + p2 * 15, (6 + p2 * 15) * 0.65, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        drawStateTag(
+          cx,
+          bl.y * TILE_SIZE - camY,
+          (bl.y + 1) * TILE_SIZE - camY,
+          t(lang, 'canvas.bell_warn'),
+          '#112e33',
+          '#a6f7ed'
+        );
+      }
+      ctx.restore();
+    }
+
+    function drawFloodWarningsUnder(state, startCol, endCol, startRow, endRow, camX, camY, now) {
+      var floods = state.pendingFloods;
+      if (!floods || floods.length === 0) return;
+      var reduced = prefersReducedMotion();
+      var pulse = reduced ? 0.78 : 0.52 + 0.44 * Math.sin(now * 0.01);
+      ctx.save();
+      for (var fi = 0; fi < floods.length; fi++) {
+        var fl = floods[fi];
+        var urgent = (fl.turnsRemaining || 1) <= 1;
+        var patches = fl.patches || [];
+        for (var p = 0; p < patches.length; p++) {
+          var patch = patches[p];
+          for (var ti = 0; ti < patch.length; ti++) {
+            var tp = patch[ti];
+            if (tp.x < startCol - 1 || tp.x > endCol + 1 || tp.y < startRow - 1 || tp.y > endRow + 1) continue;
+            var px = tp.x * TILE_SIZE - camX;
+            var py = tp.y * TILE_SIZE - camY;
+            ctx.fillStyle = urgent
+              ? 'rgba(42, 148, 214, ' + (0.28 + 0.2 * pulse).toFixed(2) + ')'
+              : 'rgba(46, 128, 196, ' + (0.2 + 0.16 * pulse).toFixed(2) + ')';
+            ctx.fillRect(px + 2, py + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+            // Wavy surge lines inside the marked patch
+            ctx.strokeStyle = 'rgba(148, 224, 255, ' + (0.4 + 0.22 * pulse).toFixed(2) + ')';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(px + 7, py + 17);
+            ctx.quadraticCurveTo(px + 24, py + 12, px + 41, py + 17);
+            ctx.moveTo(px + 7, py + 31);
+            ctx.quadraticCurveTo(px + 24, py + 36, px + 41, py + 31);
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawFloodWarningsOver(state, startCol, endCol, startRow, endRow, camX, camY, lang) {
+      var floods = state.pendingFloods;
+      if (!floods || floods.length === 0) return;
+      ctx.save();
+      for (var fi = 0; fi < floods.length; fi++) {
+        var fl = floods[fi];
+        var turns = fl.turnsRemaining || 1;
+        var urgent = turns <= 1;
+        var patches = fl.patches || [];
+        for (var p = 0; p < patches.length; p++) {
+          var patch = patches[p];
+          for (var ti = 0; ti < patch.length; ti++) {
+            var tp = patch[ti];
+            if (tp.x < startCol - 1 || tp.x > endCol + 1 || tp.y < startRow - 1 || tp.y > endRow + 1) continue;
+            var px = tp.x * TILE_SIZE - camX;
+            var py = tp.y * TILE_SIZE - camY;
+            ctx.strokeStyle = urgent ? '#8ae2ff' : '#66c2f0';
+            ctx.lineWidth = 2.2;
+            ctx.setLineDash([5, 3]);
+            ctx.strokeRect(px + 3, py + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+            ctx.setLineDash([]);
+
+            ctx.font = 'bold 15px ' + CANVAS_FONT;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.strokeStyle = 'rgba(8, 20, 32, 0.92)';
+            ctx.lineWidth = 3.2;
+            ctx.strokeText(String(turns), px + TILE_SIZE / 2, py + TILE_SIZE / 2);
+            ctx.fillStyle = '#d4f4ff';
+            ctx.fillText(String(turns), px + TILE_SIZE / 2, py + TILE_SIZE / 2);
+
+            if (ti === 0) {
+              drawStateTag(
+                px + TILE_SIZE / 2,
+                py,
+                py + TILE_SIZE,
+                t(lang, 'canvas.flood_warn', { turns: turns }),
+                '#0f2c42',
+                '#9be6ff'
+              );
+            }
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawFloodSplashes(camX, camY, now) {
+      if (!effects.floodSplashes || effects.floodSplashes.length === 0) return;
+      var active = [];
+      for (var i = 0; i < effects.floodSplashes.length; i++) {
+        var sp = effects.floodSplashes[i];
+        var age = (now - sp.start) / sp.duration;
+        if (age >= 1 || age < 0) continue;
+        active.push(sp);
+        var fade = 1 - age;
+        ctx.save();
+        for (var ti = 0; ti < sp.tiles.length; ti++) {
+          var tp = sp.tiles[ti];
+          var px = tp.x * TILE_SIZE - camX;
+          var py = tp.y * TILE_SIZE - camY;
+          ctx.fillStyle = 'rgba(116, 214, 248, ' + (fade * 0.5).toFixed(2) + ')';
+          ctx.fillRect(px + 2, py + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+          ctx.strokeStyle = 'rgba(218, 248, 255, ' + (fade * 0.85).toFixed(2) + ')';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(px + 24, py + 24, 6 + age * 16, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      effects.floodSplashes = active;
     }
 
     function drawWispBursts(camX, camY, now) {
@@ -4110,6 +4619,8 @@
               : (vis ? '#544a3d' : '#35312c');
           } else if (tile === MapGen.TILE.STAIRS) {
             ctx.fillStyle = '#f5d06b';
+          } else if (tile === MapGen.TILE.POST) {
+            ctx.fillStyle = vis ? '#d4a66a' : '#876a44';
           } else if (tile === MapGen.TILE.WATER) {
             ctx.fillStyle = vis ? '#1f5a6e' : '#13303d';
           } else {
@@ -4190,9 +4701,10 @@
       var y = placeTop ? 12 : LOGICAL_H - barH - 10;
 
       var bossName = NS.I18n
-        ? NS.I18n.resolveMonsterName(lang, 'boss', boss.bossIndex, boss.name)
+        ? NS.I18n.resolveMonsterName(lang, boss.kind, boss.bossIndex, boss.name)
         : boss.name;
       var isP2 = boss.phase === 2;
+      var isFerryBar = boss.kind === 'ferryman';
       var titleText = isP2
         ? bossName + ' — ' + t(lang, 'canvas.boss_phase2')
         : bossName;
@@ -4201,12 +4713,12 @@
       ctx.save();
       ctx.fillStyle = 'rgba(15, 11, 8, 0.88)';
       ctx.fillRect(x, y, barW, barH);
-      ctx.strokeStyle = isP2 ? '#ff8542' : '#c99c4e';
+      ctx.strokeStyle = isP2 ? (isFerryBar ? '#52e876' : '#ff8542') : '#c99c4e';
       ctx.lineWidth = 1.6;
       ctx.strokeRect(x + 0.5, y + 0.5, barW - 1, barH - 1);
 
       ctx.font = 'bold 12px ' + CANVAS_FONT;
-      ctx.fillStyle = isP2 ? '#ffc18c' : '#f5ddb0';
+      ctx.fillStyle = isP2 ? (isFerryBar ? '#a6ffb8' : '#ffc18c') : '#f5ddb0';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(titleText, x + 10, y + 12);
@@ -4221,7 +4733,7 @@
       var trackH = 10;
       ctx.fillStyle = '#0c0907';
       ctx.fillRect(trackX, trackY, trackW, trackH);
-      ctx.fillStyle = isP2 ? '#e04f26' : '#c96f2d';
+      ctx.fillStyle = isP2 ? (isFerryBar ? '#32b85c' : '#e04f26') : (isFerryBar ? '#3d8f96' : '#c96f2d');
       ctx.fillRect(trackX, trackY, Math.round(trackW * ratio), trackH);
 
       ctx.fillStyle = '#ffe599';
@@ -4283,7 +4795,8 @@
       var startRow = Math.max(0, Math.floor(camY / TILE_SIZE));
       var endRow = Math.min(h - 1, Math.floor((camY + LOGICAL_H - 1) / TILE_SIZE));
 
-      // 1. Tiles in view
+      // 1. Tiles in view (mooring posts draw marsh ground here and timber bollard in Y-sorted pass)
+      var visiblePosts = [];
       for (var y = startRow; y <= endRow; y++) {
         for (var x = startCol; x <= endCol; x++) {
           var i = y * w + x;
@@ -4318,6 +4831,9 @@
             if (!drawPaintedFloor(px, py, x, y, light, !vis, wallAbove, isMarsh)) {
               if (isMarsh) drawMarshFloor(px, py, light, !vis, hash);
               else drawFloor(px, py, light, !vis, hash);
+            }
+            if (tile === MapGen.TILE.POST) {
+              visiblePosts.push({ x: x, y: y, light: light, exploredOnly: !vis });
             }
           }
         }
@@ -4360,10 +4876,12 @@
       }
       drawSlingerAimLines(state, camX, camY, now);
       drawWispBurstWarningsUnder(state, startCol, endCol, startRow, endRow, camX, camY, now);
+      drawFloodWarningsUnder(state, startCol, endCol, startRow, endRow, camX, camY, now);
 
-      // 4. Fire cone, gas blast & wisp burst animations
+      // 4. Fire cone, gas blast, flood splash & wisp burst animations
       drawFireCones(camX, camY, now);
       drawGasBlasts(camX, camY, now);
+      drawFloodSplashes(camX, camY, now);
       drawWispBursts(camX, camY, now);
 
       // 5. Level-up golden rings (under hunter feet)
@@ -4428,6 +4946,19 @@
         });
       }
 
+      for (var pvi = 0; pvi < visiblePosts.length; pvi++) {
+        var vp = visiblePosts[pvi];
+        renderables.push({
+          type: 'post',
+          id: 'post_' + vp.x + '_' + vp.y,
+          sortKey: 'z_post_' + vp.y + '_' + vp.x,
+          layerBias: -0.5,
+          post: vp,
+          footX: vp.x * TILE_SIZE + TILE_SIZE * 0.5,
+          footY: (vp.y + 1) * TILE_SIZE - FOOT_OFFSET_Y
+        });
+      }
+
       var playerScreenX = Math.round(view.playerWorldX - camX);
       var playerScreenY = Math.round(view.playerWorldY - camY);
       renderables.push({
@@ -4447,7 +4978,14 @@
 
       for (var ri = 0; ri < sorted.length; ri++) {
         var ent = sorted[ri];
-        if (ent.type === 'player') {
+        if (ent.type === 'post') {
+          drawMooringPost(
+            ent.post.x * TILE_SIZE - camX,
+            ent.post.y * TILE_SIZE - camY,
+            ent.post.light,
+            ent.post.exploredOnly
+          );
+        } else if (ent.type === 'player') {
           playerOverlay = drawPlayerEntity(
             state,
             view.playerWorldX - camX,
@@ -4468,7 +5006,9 @@
         }
       }
 
-      // 7. Root snap bursts & flying projectiles
+      // 7. Stuck chains, bell waves/ripples, root snap bursts & flying projectiles
+      drawFerrymanStuckChains(state, camX, camY);
+      drawBellEffectsAndWarnings(state, startCol, endCol, startRow, endRow, camX, camY, now, lang);
       drawRootSnaps(camX, camY, now);
       drawProjectiles(camX, camY, now);
 
@@ -4568,56 +5108,75 @@
         }
 
         // Small letter badge above the head so it doesn't cover the art
-        var badgeChar = mObj.isBoss
-          ? 'B'
-          : mObj.kind === 'drowned'
-            ? 'D'
-            : mObj.kind === 'wolf'
-              ? 'W'
-              : mObj.kind === 'slinger'
-                ? 'S'
-                : mObj.kind === 'leech'
-                  ? 'L'
-                  : mObj.kind === 'toad'
-                    ? 'T'
-                    : mObj.kind === 'wisp'
-                      ? 'F'
-                      : 'R';
-        var badgeBg = mObj.isBoss
-          ? '#331c10'
-          : mObj.kind === 'drowned'
-            ? '#1a2822'
-            : mObj.kind === 'wolf'
-              ? '#261e16'
-              : mObj.kind === 'slinger'
-                ? '#2d210f'
-                : mObj.kind === 'leech'
-                  ? '#38151a'
-                  : mObj.kind === 'toad'
-                    ? '#381728'
-                    : mObj.kind === 'wisp'
-                      ? '#103236'
-                      : '#152530';
-        var badgeFg = mObj.isBoss
-          ? '#ffe08a'
-          : mObj.kind === 'drowned'
-            ? '#cde6d8'
-            : mObj.kind === 'wolf'
-              ? '#f2dec0'
-              : mObj.kind === 'slinger'
-                ? '#ffd978'
-                : mObj.kind === 'leech'
-                  ? '#ffb3ba'
-                  : mObj.kind === 'toad'
-                    ? '#ffb0cd'
-                    : mObj.kind === 'wisp'
-                      ? '#8ffcf2'
-                      : '#d4f0ff';
+        var badgeChar = mObj.kind === 'ferryman'
+          ? 'N'
+          : mObj.isBoss
+            ? 'B'
+            : mObj.kind === 'drowned'
+              ? 'D'
+              : mObj.kind === 'wolf'
+                ? 'W'
+                : mObj.kind === 'slinger'
+                  ? 'S'
+                  : mObj.kind === 'leech'
+                    ? 'L'
+                    : mObj.kind === 'toad'
+                      ? 'T'
+                      : mObj.kind === 'wisp'
+                        ? 'F'
+                        : 'R';
+        var badgeBg = mObj.kind === 'ferryman'
+          ? '#112e30'
+          : mObj.isBoss
+            ? '#331c10'
+            : mObj.kind === 'drowned'
+              ? '#1a2822'
+              : mObj.kind === 'wolf'
+                ? '#261e16'
+                : mObj.kind === 'slinger'
+                  ? '#2d210f'
+                  : mObj.kind === 'leech'
+                    ? '#38151a'
+                    : mObj.kind === 'toad'
+                      ? '#381728'
+                      : mObj.kind === 'wisp'
+                        ? '#103236'
+                        : '#152530';
+        var badgeFg = mObj.kind === 'ferryman'
+          ? '#9ef5b4'
+          : mObj.isBoss
+            ? '#ffe08a'
+            : mObj.kind === 'drowned'
+              ? '#cde6d8'
+              : mObj.kind === 'wolf'
+                ? '#f2dec0'
+                : mObj.kind === 'slinger'
+                  ? '#ffd978'
+                  : mObj.kind === 'leech'
+                    ? '#ffb3ba'
+                    : mObj.kind === 'toad'
+                      ? '#ffb0cd'
+                      : mObj.kind === 'wisp'
+                        ? '#8ffcf2'
+                        : '#d4f0ff';
         var badgeTop = drawHeadBadge(inf.footX, inf.headTopY, badgeChar, badgeBg, badgeFg);
 
         // State tags above the badge
         var tagTop = badgeTop;
-        if (mObj.kind === 'leech' && mObj.latched) {
+        if (mObj.kind === 'ferryman' && (mObj.stuckTurns || 0) > 0) {
+          drawStateTag(
+            inf.footX,
+            tagTop,
+            inf.bottomY,
+            t(lang, 'canvas.stuck_turns', { turns: mObj.stuckTurns }),
+            '#183d20',
+            '#a6ffad'
+          );
+          tagTop -= 17;
+        } else if (mObj.kind === 'ferryman' && mObj.aim) {
+          drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.hook_aim'), '#142f42', '#a8e2ff');
+          tagTop -= 17;
+        } else if (mObj.kind === 'leech' && mObj.latched) {
           drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.latched'), '#59141c', '#ffb5bd');
           tagTop -= 17;
         } else if (mObj.kind === 'toad' && mObj.aim) {
@@ -4705,6 +5264,7 @@
         }
       }
       drawWispBurstWarningsOver(state, startCol, endCol, startRow, endRow, camX, camY, lang);
+      drawFloodWarningsOver(state, startCol, endCol, startRow, endRow, camX, camY, lang);
 
       // 13. Ambient torchlight vignette (slightly brighter and greener in the marsh)
       var plx = playerScreenX + TILE_SIZE / 2;

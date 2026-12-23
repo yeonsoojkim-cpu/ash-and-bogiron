@@ -948,7 +948,7 @@ html[lang='ko'] .summary-val {
 /* Village overlay */
 .village-box {
   position: relative;
-  max-width: 1080px;
+  max-width: 1120px;
   width: 100%;
   max-height: calc(100vh - 24px);
   padding: 14px 18px;
@@ -1062,7 +1062,7 @@ html[lang='ko'] .summary-val {
 
 .village-grid {
   display: grid;
-  grid-template-columns: 0.78fr 1.28fr 1fr;
+  grid-template-columns: 0.72fr 1.56fr 0.88fr;
   gap: 10px;
   align-items: start;
 }
@@ -1106,6 +1106,12 @@ html[lang='ko'] .summary-val {
 .place-items {
   display: flex;
   flex-direction: column;
+  gap: 5px;
+}
+
+#village-items-smith {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 5px;
 }
 

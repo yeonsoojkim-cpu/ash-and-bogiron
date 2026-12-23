@@ -8,6 +8,7 @@
   var MapGen = NS.MapGen || (typeof require === 'function' ? require('./mapgen.js') : null);
   var Marsh = NS.Marsh || (typeof require === 'function' ? require('./marsh.js') : null);
   var MarshRules = NS.MarshRules || (typeof require === 'function' ? require('./marsh-rules.js') : null);
+  var Ferryman = NS.Ferryman || (typeof require === 'function' ? require('./ferryman.js') : null);
   var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
 
   var MAX_FLOOR = 5;
@@ -183,6 +184,7 @@
     var silverBonus = (upg.silver || 0) * 2;
     armor += (upg.armor || 0) * 1;
     crossbowDamage += (upg.crossbow || 0) * 3;
+    fireDamageBonus += (upg.lantern_glass || 0) * 3;
 
     var baseMelee = player.baseDamage + meleeBonus;
     var steelDamage = baseMelee + steelBonus;
@@ -334,6 +336,9 @@
     } else {
       damage = Math.max(1, Math.floor(raw * 0.35)) + (oilActive ? Math.floor(stats.oilDamage * 0.5) : 0);
     }
+    if (Ferryman) {
+      damage = Ferryman.applyStuckBonus(damage, monster);
+    }
     return {
       damage: damage,
       effective: effective,
@@ -353,11 +358,19 @@
     }
     var areas = getAreas(state, areasOverride);
     var area = Content.getAreaForFloor(floor, areas);
-    if (area && area.id === 'drowned_marsh' && Marsh) {
-      return Marsh.generateMarshFloor(floorRng, floor, {
-        ownedGear: ownedGear,
-        spawnedGearIds: state.spawnedGearIds
-      });
+    if (area && area.id === 'drowned_marsh') {
+      if (area.bossKind === 'ferryman' && floor === area.lastFloor && Ferryman) {
+        return Ferryman.generateFerrymanFloor(floorRng, floor, {
+          ownedGear: ownedGear,
+          spawnedGearIds: state.spawnedGearIds
+        });
+      }
+      if (Marsh) {
+        return Marsh.generateMarshFloor(floorRng, floor, {
+          ownedGear: ownedGear,
+          spawnedGearIds: state.spawnedGearIds
+        });
+      }
     }
     var isBossFloor = area ? !!(area.bossKind && floor === area.lastFloor) : floor === MAX_FLOOR;
     var bossKind = area && area.bossKind ? area.bossKind : 'boss';
@@ -402,6 +415,8 @@
       pendingRoots: [],
       pendingAims: [],
       pendingBursts: [],
+      pendingFloods: [],
+      pendingBells: [],
       log: [],
       player: {
         x: 0,
@@ -542,13 +557,13 @@
     });
   }
 
-  function setSlingerAim(state, monster, dx, dy, tiles, kind) {
+  function setSlingerAim(state, monster, dx, dy, tiles, kind, fromX, fromY) {
     clearSlingerAim(state, monster);
     var aim = {
       kind: kind || 'slinger_stone',
       monsterId: monster.id,
-      fromX: monster.x,
-      fromY: monster.y,
+      fromX: typeof fromX === 'number' ? fromX : monster.x,
+      fromY: typeof fromY === 'number' ? fromY : monster.y,
       dx: dx,
       dy: dy,
       tiles: tiles
@@ -569,7 +584,8 @@
       var tx = x1 + dx * s;
       var ty = y1 + dy * s;
       if (!MapGen.inBounds(tx, ty, map.width, map.height)) return null;
-      if (map.tiles[MapGen.idx(tx, ty, map.width)] === MapGen.TILE.WALL) return null;
+      var t = map.tiles[MapGen.idx(tx, ty, map.width)];
+      if (t === MapGen.TILE.WALL || t === MapGen.TILE.POST) return null;
     }
     return { dx: dx, dy: dy, dist: dist };
   }
@@ -580,7 +596,8 @@
       var tx = startX + dx * s;
       var ty = startY + dy * s;
       if (!MapGen.inBounds(tx, ty, map.width, map.height)) break;
-      if (map.tiles[MapGen.idx(tx, ty, map.width)] === MapGen.TILE.WALL) break;
+      var t = map.tiles[MapGen.idx(tx, ty, map.width)];
+      if (t === MapGen.TILE.WALL || t === MapGen.TILE.POST) break;
       out.push({ x: tx, y: ty });
     }
     return out;
@@ -593,7 +610,8 @@
     if (
       MapGen.inBounds(startX, startY, w, h) &&
       MapGen.isDryTile(map.tiles[MapGen.idx(startX, startY, w)]) &&
-      !itemAt(state, startX, startY)
+      !itemAt(state, startX, startY) &&
+      !(Ferryman && Ferryman.isTilePendingFlood(state, startX, startY))
     ) {
       return { x: startX, y: startY };
     }
@@ -627,7 +645,11 @@
         if (visited[ni]) continue;
         visited[ni] = 1;
         if (!MapGen.isWalkableTile(map.tiles[ni])) continue;
-        if (MapGen.isDryTile(map.tiles[ni]) && !itemAt(state, nx, ny)) {
+        if (
+          MapGen.isDryTile(map.tiles[ni]) &&
+          !itemAt(state, nx, ny) &&
+          !(Ferryman && Ferryman.isTilePendingFlood(state, nx, ny))
+        ) {
           var isPlayerPos = nx === state.player.x && ny === state.player.y;
           var isStairs = map.tiles[ni] === MapGen.TILE.STAIRS;
           if (!isPlayerPos && !isStairs) {
@@ -659,13 +681,19 @@
     if (monster.kind === 'leech' && monster.latched) {
       monster.latched = false;
     }
+    if (!monster.isBoss && Ferryman && state.map && state.map.ferrymanMeta) {
+      Ferryman.recordCorpseTile(state, monster.x, monster.y);
+    }
 
     if (countKill || monster.isBoss) {
       state.kills += 1;
-      state.areaKills = (state.areaKills || 0) + 1;
+      if (!monster.noCoin) {
+        state.areaKills = (state.areaKills || 0) + 1;
+      }
     }
-    if (grantXp) {
-      state.player.xp += monster.xp;
+    var xpGain = grantXp ? (monster.xp || 0) : 0;
+    if (xpGain > 0) {
+      state.player.xp += xpGain;
     }
     pushEvent(events, 'monster_die', {
       monsterId: monster.id,
@@ -682,12 +710,56 @@
     });
 
     if (monster.isBoss) {
+      var curArea = getCurrentArea(state);
+      var unlockedList = Array.isArray(state.unlocked) ? state.unlocked : [];
+
+      if (curArea && curArea.finalVictory) {
+        if (Ferryman) {
+          Ferryman.clearFerrymanEffectsOnDeath(state);
+        } else {
+          state.pendingRoots = [];
+          state.pendingAims = [];
+          state.pendingBursts = [];
+          state.pendingFloods = [];
+          state.pendingBells = [];
+          state.player.rootedTurns = 0;
+          if (state.map && state.map.gas) state.map.gas.fill(0);
+        }
+        var bossBaseCoins = typeof curArea.bossCoins === 'number' ? curArea.bossCoins : 60;
+        var fKillCoins = state.areaKills || 0;
+        var fTotalEarned = bossBaseCoins + fKillCoins;
+        state.player.coins = (state.player.coins || 0) + fTotalEarned;
+
+        var fUnlockId = curArea.unlockId || null;
+        var fEarnedUnlockId =
+          fUnlockId && unlockedList.indexOf(fUnlockId) === -1 ? fUnlockId : null;
+
+        state.victoryAreaId = curArea.id;
+        state.victoryPayout = {
+          baseCoins: bossBaseCoins,
+          killCoins: fKillCoins,
+          totalEarned: fTotalEarned,
+          areaUnlockId: fUnlockId,
+          earnedUnlockId: fEarnedUnlockId
+        };
+        state.status = 'victory';
+        addLog(state, 'log.ferryman_defeated', monsterParams(monster), 'victory');
+        pushEvent(events, 'victory', {
+          areaId: curArea.id,
+          floor: state.floor,
+          bossKind: monster.kind,
+          payout: state.victoryPayout
+        });
+        return;
+      }
+
       state.pendingRoots = [];
       state.pendingAims = [];
       state.pendingBursts = [];
+      state.pendingFloods = [];
+      state.pendingBells = [];
       state.player.rootedTurns = 0;
 
-      var curArea = getCurrentArea(state);
       var contractCoins =
         typeof state.contract.rewardCoins === 'number'
           ? state.contract.rewardCoins
@@ -697,7 +769,6 @@
       state.player.coins = (state.player.coins || 0) + totalEarned;
 
       var areaUnlockId = curArea && curArea.unlockId ? curArea.unlockId : null;
-      var unlockedList = Array.isArray(state.unlocked) ? state.unlocked : [];
       var earnedUnlockId =
         areaUnlockId && unlockedList.indexOf(areaUnlockId) === -1 ? areaUnlockId : null;
 
@@ -725,8 +796,8 @@
     }
 
     var mp = monsterParams(monster);
-    if (grantXp) {
-      mp.xp = monster.xp;
+    if (xpGain > 0) {
+      mp.xp = xpGain;
       addLog(state, 'log.monster_fall', mp, 'good');
       checkLevelUp(state, events);
     } else {
@@ -793,6 +864,10 @@
   function checkBossPhase2(state, monster, events) {
     if (!monster || !monster.isBoss || monster.hp <= 0) return;
     if (monster.phase === 2) return;
+    if (monster.kind === 'ferryman' && Ferryman) {
+      Ferryman.onFerrymanPhase2(state, monster, events, getMarshHooks());
+      return;
+    }
     if (monster.hp <= Math.floor(monster.maxHp / 2)) {
       monster.phase = 2;
       monster.nextRootWide = true;
@@ -1197,10 +1272,11 @@
         });
         continue;
       }
-      m.hp = Math.max(0, m.hp - stats.fireDamage);
+      var fireDmg = Ferryman ? Ferryman.applyStuckBonus(stats.fireDamage, m) : stats.fireDamage;
+      m.hp = Math.max(0, m.hp - fireDmg);
       m.awake = true;
       var fp = monsterParams(m);
-      fp.amount = stats.fireDamage;
+      fp.amount = fireDmg;
       addLog(state, 'log.fire_hit', fp, 'fire');
       pushEvent(events, 'monster_hit', {
         monsterId: m.id,
@@ -1208,7 +1284,7 @@
         x: m.x,
         y: m.y,
         size: MapGen.getMonsterSize(m),
-        amount: stats.fireDamage,
+        amount: fireDmg,
         effective: true,
         fire: true,
         fromX: player.x,
@@ -1325,7 +1401,8 @@
       var tx = player.x + dx * step;
       var ty = player.y + dy * step;
       if (!MapGen.inBounds(tx, ty, map.width, map.height)) break;
-      if (map.tiles[MapGen.idx(tx, ty, map.width)] === MapGen.TILE.WALL) break;
+      var bTile = map.tiles[MapGen.idx(tx, ty, map.width)];
+      if (bTile === MapGen.TILE.WALL || bTile === MapGen.TILE.POST) break;
 
       var pt = { x: tx, y: ty };
       pathTiles.push(pt);
@@ -1413,7 +1490,7 @@
       return true;
     }
 
-    var dmg = stats.crossbowDamage;
+    var dmg = Ferryman ? Ferryman.applyStuckBonus(stats.crossbowDamage, hitMonster) : stats.crossbowDamage;
     hitMonster.hp = Math.max(0, hitMonster.hp - dmg);
     hitMonster.awake = true;
 
@@ -1633,11 +1710,17 @@
 
     var deathParams = monsterParams(monster);
     deathParams.floor = state.floor;
+    var deathKey =
+      monster.kind === 'ferryman'
+        ? 'death.ferryman_melee'
+        : monster.kind === 'drowned' && monster.summoned
+          ? 'death.ferryman_drowned'
+          : 'death.monster';
     var rawAtk = typeof damageOverride === 'number' ? damageOverride : monster.atk;
     var dmg = damagePlayer(
       state,
       rawAtk,
-      { key: 'death.monster', params: deathParams },
+      { key: deathKey, params: deathParams },
       events,
       { kind: 'melee', attackerId: monster.id, fromX: mcx, fromY: mcy }
     );
@@ -2273,7 +2356,8 @@
       var tx = tiles[i].x;
       var ty = tiles[i].y;
       if (!MapGen.inBounds(tx, ty, map.width, map.height)) break;
-      if (map.tiles[MapGen.idx(tx, ty, map.width)] === MapGen.TILE.WALL) break;
+      var sTile = map.tiles[MapGen.idx(tx, ty, map.width)];
+      if (sTile === MapGen.TILE.WALL || sTile === MapGen.TILE.POST) break;
 
       flightTiles.push({ x: tx, y: ty });
 
@@ -2547,12 +2631,14 @@
         monsterParams: monsterParams,
         monsterAt: monsterAt,
         isVisible: isVisible,
+        isMonsterVisible: isMonsterVisible,
         handleMonsterDeath: handleMonsterDeath,
         onMonsterDamagedNonFatal: onMonsterDamagedNonFatal,
         monsterMeleePlayer: monsterMeleePlayer,
         canMonsterEnter: canMonsterEnter,
         stepMonsterToward: stepMonsterToward,
         stepMonsterAway: stepMonsterAway,
+        stepBossToward: stepBossToward,
         isAlignedClearLine: isAlignedClearLine,
         traceLineTiles: traceLineTiles,
         setAim: setSlingerAim,
@@ -2587,6 +2673,19 @@
     var prevY = monster.y;
 
     if (monster.isBoss) {
+      if (monster.kind === 'ferryman' && Ferryman) {
+        Ferryman.ferrymanAct(state, monster, events, isPinned, getMarshHooks());
+        if (
+          MarshRules &&
+          state.status === 'playing' &&
+          monster.hp > 0 &&
+          (monster.burnTurns || 0) > 0 &&
+          (monster.x !== prevX || monster.y !== prevY)
+        ) {
+          MarshRules.checkBurningMonsterInGas(state, monster, events, getMarshHooks(), false);
+        }
+        return;
+      }
       bossAct(state, monster, events, isPinned);
       return;
     }
@@ -2646,8 +2745,13 @@
   }
 
   function runMonsterPhase(state, events) {
-    // First resolve any pending roots that were warned on a prior turn
+    // First resolve any pending roots, bell ripples, and floods warned on prior turns
     resolvePendingRoots(state, events);
+    if (state.status !== 'playing') return;
+    if (Ferryman) {
+      Ferryman.resolvePendingBells(state, events, getMarshHooks());
+      Ferryman.resolvePendingFloods(state, events, getMarshHooks());
+    }
     if (state.status !== 'playing') return;
 
     var list = state.map.monsters.slice();
@@ -2822,6 +2926,8 @@
         state.pendingRoots = [];
         state.pendingAims = [];
         state.pendingBursts = [];
+        state.pendingFloods = [];
+        state.pendingBells = [];
         player.rootedTurns = 0;
         state.map = buildFloorForState(state, state.floor);
         player.x = state.map.startPos.x;

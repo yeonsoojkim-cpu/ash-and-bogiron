@@ -9,7 +9,8 @@
     WALL: 0,
     FLOOR: 1,
     STAIRS: 2,
-    WATER: 3
+    WATER: 3,
+    POST: 4
   };
 
   var MAP_WIDTH = 36;
