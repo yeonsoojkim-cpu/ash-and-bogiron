@@ -320,7 +320,7 @@
       tryPlacePosts(1);
     }
 
-    // 6. Place landing items: 2 potions, 1 oil, 3 normal bolts, 2 barbed bolts
+    // 6. Place landing items: 3 potions, 1 oil, 3 normal bolts, 2 barbed bolts
     var landingSpots = [];
     for (var iy = landY1; iy <= landY2; iy++) {
       for (var ix = landX1; ix <= landX2; ix++) {
@@ -336,7 +336,8 @@
       { type: 'potion', name: 'Bitterroot Draught', glyph: '!' },
       { type: 'oil', name: 'Tallow Blade-Oil', glyph: '%' },
       { type: 'bolts', name: 'Crossbow Bolts', glyph: '/', count: 3 },
-      { type: 'bolts', boltType: 'barbed', name: 'Barbed Bolts', glyph: '/', count: 2 }
+      { type: 'bolts', boltType: 'barbed', name: 'Barbed Bolts', glyph: '/', count: 2 },
+      { type: 'potion', name: 'Bitterroot Draught', glyph: '!' }
     ];
     var items = [];
     for (var ii = 0; ii < itemSpecs.length && ii < landingSpots.length; ii++) {

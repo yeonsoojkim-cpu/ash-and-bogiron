@@ -80,11 +80,22 @@
   <script src="src/save.js"></script>
   <script src="src/sprite-data.js"></script>
   <script src="src/sprites.js"></script>
+  <script src="src/shoreline.js"></script>
+  <script src="src/decor.js"></script>
+  <script src="src/decor-draw.js"></script>
   <script src="src/renderer.js"></script>
   <script src="src/tests-core.js"></script>
+  <script src="src/tests-decor.js"></script>
   <script>
     (function () {
-      var summary = window.AshBogiron.TestsCore.runAllTests();
+      var coreSummary = window.AshBogiron.TestsCore.runAllTests();
+      var decorSummary = window.AshBogiron.TestsDecor.runAllTests();
+      var summary = {
+        total: coreSummary.total + decorSummary.total,
+        passed: coreSummary.passed + decorSummary.passed,
+        failed: coreSummary.failed + decorSummary.failed,
+        results: coreSummary.results.concat(decorSummary.results)
+      };
       var summaryEl = document.getElementById('summary');
       var resultsEl = document.getElementById('results');
 

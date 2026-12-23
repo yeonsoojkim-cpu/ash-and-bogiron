@@ -3,6 +3,7 @@
 
   var NS = (root.AshBogiron = root.AshBogiron || {});
   var Sprites = NS.Sprites || (typeof require === 'function' ? require('./sprites.js') : null);
+  var DecorDraw = NS.DecorDraw || (typeof require === 'function' ? require('./decor-draw.js') : null);
 
   var LOGICAL_W = 864;
   var LOGICAL_H = 528;
@@ -44,6 +45,11 @@
 
   function getSpritesApi() {
     return NS.Sprites || Sprites;
+  }
+
+  var Shoreline = NS.Shoreline || (typeof require === 'function' ? require('./shoreline.js') : null);
+  function getDecorDrawApi() {
+    return NS.DecorDraw || DecorDraw;
   }
 
   function createRenderer(canvas) {
@@ -451,12 +457,13 @@
           if (ev.dx !== 0) {
             cam.lastHoriz = ev.dx > 0 ? 1 : -1;
           }
+          var atkHasDir = typeof ev.dx === 'number' || typeof ev.dy === 'number';
           playerAnim.shoot = null;
           playerAnim.attack = {
             start: now,
             duration: S ? S.ATTACK_MS : 180,
-            dx: ev.dx || cam.lastHoriz,
-            dy: ev.dy || 0,
+            dx: atkHasDir ? (ev.dx || 0) : cam.lastHoriz,
+            dy: atkHasDir ? (ev.dy || 0) : 0,
             blade: ev.blade || (state ? state.player.blade : 'steel'),
             oiled: !!ev.oiled
           };
@@ -464,12 +471,13 @@
           if (ev.dx !== 0) {
             cam.lastHoriz = ev.dx > 0 ? 1 : -1;
           }
+          var shootHasDir = typeof ev.dx === 'number' || typeof ev.dy === 'number';
           playerAnim.attack = null;
           playerAnim.shoot = {
             start: now,
             duration: S && S.SHOOT_MS ? S.SHOOT_MS : 220,
-            dx: ev.dx || cam.lastHoriz,
-            dy: ev.dy || 0
+            dx: shootHasDir ? (ev.dx || 0) : cam.lastHoriz,
+            dy: shootHasDir ? (ev.dy || 0) : 0
           };
         } else if (ev.type === 'projectile') {
           var projTiles = ev.tiles || [];
@@ -516,7 +524,9 @@
           var mHitDelay =
             !reduced && ev.flightTiles > 0 ? Math.min(160, ev.flightTiles * 25) : 0;
           var mcx = ev.x + (sz - 1) * 0.5;
+          var mcy = ev.y + (sz - 1) * 0.5;
           var knockDx = typeof ev.fromX === 'number' ? mcx - ev.fromX : 0;
+          var knockDy = typeof ev.fromY === 'number' ? mcy - ev.fromY : 0;
           if (ev.monsterId) {
             var mvHit = ensureMonsterVisual(ev.monsterId, ev.x, ev.y, knockDx < 0 ? 1 : -1);
             if (mvHit) {
@@ -524,7 +534,8 @@
                 start: now + mHitDelay,
                 duration: 240,
                 color: hitColor,
-                dx: knockDx
+                dx: knockDx,
+                dy: knockDy
               };
             }
           }
@@ -621,11 +632,13 @@
           var pDelay =
             !reduced && ev.flightTiles > 0 ? Math.min(160, ev.flightTiles * 25) : 0;
           var pKnock = typeof ev.fromX === 'number' ? ev.x - ev.fromX : 0;
+          var pKnockY = typeof ev.fromY === 'number' ? ev.y - ev.fromY : 0;
           playerAnim.hurt = {
             start: now + pDelay,
             duration: 280,
             color: pColor,
-            dx: pKnock
+            dx: pKnock,
+            dy: pKnockY
           };
           effects.flashes.push({
             isPlayer: true,
@@ -763,7 +776,9 @@
           var fdy = typeof ev.dy === 'number' ? ev.dy : state ? state.player.facing.dy : 0;
           playerAnim.cast = {
             start: now,
-            duration: S ? S.CAST_MS : 260
+            duration: S ? S.CAST_MS : 260,
+            dx: fdx,
+            dy: fdy
           };
           effects.cones.push({
             tiles: ev.tiles || [],
@@ -938,6 +953,8 @@
       ctx.restore();
     }
 
+    var shapeCache = Shoreline.createCache();
+
     // Painted tiles: each texture covers 4x4 map tiles. Returns false until the image is ready.
     function drawPaintedTile(name, px, py, tx, ty, light, exploredOnly) {
       var S = getSpritesApi();
@@ -1039,9 +1056,6 @@
       var b = Math.round(42 + 54 * light);
       ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
       ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
-      ctx.fillStyle = 'rgba(7, 22, 30, 0.35)';
-      ctx.fillRect(px, py, TILE_SIZE, 2);
-      ctx.fillRect(px, py, 2, TILE_SIZE);
       drawWaterHighlights(px, py, tx, ty, light, now);
     }
 
@@ -1204,17 +1218,18 @@
       ctx.restore();
     }
 
+    // Water closing over the feet: a soft oval pool with a slowly breathing ripple
     function drawWaterSubmergeStrip(px, py, now) {
-      var reduced = prefersReducedMotion();
-      var wave = reduced ? 0 : Math.sin(now * 0.004 + px * 0.05) * 2.5;
+      var wave = prefersReducedMotion() ? 0 : Math.sin(now * 0.003 + px * 0.08) * 1.4;
       ctx.save();
-      ctx.fillStyle = 'rgba(18, 56, 70, 0.58)';
-      ctx.fillRect(px + 3, py + TILE_SIZE - 13, TILE_SIZE - 6, 12);
-      ctx.strokeStyle = 'rgba(145, 228, 232, 0.52)';
-      ctx.lineWidth = 1.4;
+      ctx.fillStyle = 'rgba(16, 50, 60, 0.72)';
       ctx.beginPath();
-      ctx.moveTo(px + 6, py + TILE_SIZE - 12);
-      ctx.quadraticCurveTo(px + 24 + wave, py + TILE_SIZE - 15, px + TILE_SIZE - 6, py + TILE_SIZE - 12);
+      ctx.ellipse(px + 24, py + 42, 19, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(150, 216, 214, 0.42)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(px + 24, py + 42, 20 + wave, 6.6 + wave * 0.3, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -2324,12 +2339,16 @@
       return player.gear.indexOf(id) !== -1;
     }
 
-    function drawFacingChevron(px, py, facing) {
+    function drawFacingChevron(px, py, facing, alpha) {
       var fdx = facing && facing.dx ? facing.dx : 0;
       var fdy = facing && facing.dy ? facing.dy : 0;
+      if (fdx === 0 && fdy === 0) return;
       var chx = px + 24 + fdx * 21;
       var chy = py + 24 + fdy * 21;
       ctx.save();
+      if (typeof alpha === 'number') {
+        ctx.globalAlpha *= alpha;
+      }
       ctx.fillStyle = '#f5c767';
       ctx.strokeStyle = '#140f0b';
       ctx.lineWidth = 1;
@@ -2376,14 +2395,29 @@
       ctx.restore();
     }
 
-    function drawSwordTrail(hx, hy, dirSign, blade, oiled, trailAlpha, radius) {
+    function drawSwordTrail(hx, hy, dirSign, blade, oiled, trailAlpha, radius, dirMode) {
       if (trailAlpha <= 0.02 || prefersReducedMotion()) return;
       ctx.save();
       ctx.translate(hx, hy);
-      // Blade points up (-PI/2), tilted by dirSign * (SWORD_REST_RAD + offset)
-      var startAng = -Math.PI * 0.5 + dirSign * (SWORD_REST_RAD - 0.52);
-      var endAng = -Math.PI * 0.5 + dirSign * (SWORD_REST_RAD + 1.22);
-      var ccw = dirSign < 0;
+      var startAng;
+      var endAng;
+      var ccw;
+      if (dirMode === 'up') {
+        // Sweep overhead from right-up to left-up
+        startAng = -Math.PI * 0.18;
+        endAng = -Math.PI * 0.88;
+        ccw = true;
+      } else if (dirMode === 'down') {
+        // Sweep across front/bottom from right-front to left-front
+        startAng = -Math.PI * 0.05;
+        endAng = Math.PI * 0.72;
+        ccw = false;
+      } else {
+        // Blade points up (-PI/2), tilted by dirSign * (SWORD_REST_RAD + offset)
+        startAng = -Math.PI * 0.5 + dirSign * (SWORD_REST_RAD - 0.52);
+        endAng = -Math.PI * 0.5 + dirSign * (SWORD_REST_RAD + 1.22);
+        ccw = dirSign < 0;
+      }
       var outerColor = oiled
         ? 'rgba(255, 195, 65, ' + (trailAlpha * 0.58).toFixed(2) + ')'
         : blade === 'silver'
@@ -2698,9 +2732,334 @@
         drawFallbackCrossbowAtHand(36, 27, 1, fbCrossAngle);
       } else {
         if (trailAlpha > 0.02) {
-          drawSwordTrail(36, 27, 1, p.blade, isOiled, trailAlpha, 22);
+          drawSwordTrail(36, 27, 1, p.blade, isOiled, trailAlpha, 22, 'side');
         }
         drawFallbackSwordAtHand(36, 27, 1, SWORD_REST_RAD + swordAngleOffset, isSilver, isOiled, now, reduced);
+      }
+
+      ctx.restore();
+    }
+
+    function drawPlayerFallbackUp(p, px, py, now, swordAngleOffset, trailAlpha, reduced, shootInfo) {
+      var hasVest = hasGearItem(p, 'boarhide_vest');
+      var hasCharm = hasGearItem(p, 'salt_charm');
+      var hasRing = hasGearItem(p, 'flint_ring');
+      var hasGloves = hasGearItem(p, 'whetstone_gloves');
+      var hasBoots = hasGearItem(p, 'bog_boots');
+      var hasWaders = hasGearItem(p, 'waders');
+      var hasLantern = hasGearItem(p, 'bog_lantern');
+      var isSilver = p.blade === 'silver';
+      var isOiled = p.oilCharges[p.blade] > 0;
+
+      ctx.save();
+      ctx.translate(px, py);
+
+      // 1. Weapon BEHIND body when facing up (point up beside right shoulder, or crossbow pointing up)
+      if (shootInfo && shootInfo.showCrossbow) {
+        drawFallbackCrossbowAtHand(34, 24, 1, -Math.PI * 0.5);
+      } else {
+        var upSwordAngle = 0.2 - swordAngleOffset * 0.95;
+        if (trailAlpha > 0.02) {
+          drawSwordTrail(34, 24, 1, p.blade, isOiled, trailAlpha, 22, 'up');
+        }
+        drawFallbackSwordAtHand(34, 24, 1, upSwordAngle, isSilver, isOiled, now, reduced);
+      }
+
+      // 2. Boots / legs from behind
+      if (hasWaders) {
+        ctx.fillStyle = '#3b4e42';
+        ctx.strokeStyle = '#cde0d1';
+        ctx.lineWidth = 1.4;
+        ctx.fillRect(15, 29, 7, 14);
+        ctx.strokeRect(15, 29, 7, 14);
+        ctx.fillRect(26, 29, 7, 14);
+        ctx.strokeRect(26, 29, 7, 14);
+      } else if (hasBoots) {
+        ctx.fillStyle = '#5c723d';
+        ctx.strokeStyle = '#dce6c8';
+        ctx.lineWidth = 1.4;
+        ctx.fillRect(15, 31, 7, 12);
+        ctx.strokeRect(15, 31, 7, 12);
+        ctx.fillRect(26, 31, 7, 12);
+        ctx.strokeRect(26, 31, 7, 12);
+      } else {
+        ctx.fillStyle = '#26201a';
+        ctx.strokeStyle = '#998b78';
+        ctx.lineWidth = 1.1;
+        ctx.fillRect(16, 35, 6, 8);
+        ctx.strokeRect(16, 35, 6, 8);
+        ctx.fillRect(26, 35, 6, 8);
+        ctx.strokeRect(26, 35, 6, 8);
+      }
+
+      // 3. Back of cloak & shoulders
+      ctx.fillStyle = '#312b25';
+      ctx.strokeStyle = '#e8d7bc';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(24, 7);
+      ctx.lineTo(35, 16);
+      ctx.lineTo(36, 36);
+      ctx.lineTo(12, 36);
+      ctx.lineTo(13, 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle back cloak fold
+      ctx.strokeStyle = 'rgba(20, 16, 12, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(24, 16);
+      ctx.lineTo(24, 34);
+      ctx.stroke();
+
+      if (hasVest) {
+        ctx.fillStyle = '#7c4c29';
+        ctx.strokeStyle = '#f2d9b6';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(13, 19, 5.5, 4, -0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(35, 19, 5.5, 4, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillRect(15, 17, 18, 13);
+        ctx.strokeRect(15, 17, 18, 13);
+      }
+
+      // Belt across back
+      ctx.fillStyle = '#241910';
+      ctx.fillRect(13, 30, 22, 3);
+
+      if (hasCharm) {
+        ctx.fillStyle = '#e8e2d0';
+        ctx.strokeStyle = '#7c6e58';
+        ctx.lineWidth = 1;
+        ctx.fillRect(14, 33, 5, 6);
+        ctx.strokeRect(14, 33, 5, 6);
+      }
+      if (hasLantern) {
+        ctx.fillStyle = '#9ef08a';
+        ctx.strokeStyle = '#dfd0a0';
+        ctx.lineWidth = 1.1;
+        ctx.fillRect(29, 31, 5, 7);
+        ctx.strokeRect(29, 31, 5, 7);
+      }
+
+      // 4. Hood viewed from behind (no face!)
+      ctx.fillStyle = '#423930';
+      ctx.strokeStyle = '#efe0c6';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(24, 12, 6.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Hood crown seam
+      ctx.strokeStyle = 'rgba(20, 15, 10, 0.55)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(24, 6);
+      ctx.quadraticCurveTo(25, 12, 24, 18);
+      ctx.stroke();
+
+      // 5. Hands at sides (back hand = left)
+      var handFill = hasGloves ? '#cbd4db' : '#d6b38b';
+      var handStroke = hasGloves ? '#313a42' : '#5a432c';
+      ctx.fillStyle = handFill;
+      ctx.strokeStyle = handStroke;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(12, 27, hasGloves ? 4.1 : 3.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(36, 26, hasGloves ? 4.1 : 3.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      if (hasRing) {
+        drawFlintRingSpark(10, 26, now, reduced);
+      }
+
+      ctx.restore();
+    }
+
+    function drawPlayerFallbackDown(p, px, py, now, swordAngleOffset, trailAlpha, reduced, shootInfo) {
+      var hasVest = hasGearItem(p, 'boarhide_vest');
+      var hasCharm = hasGearItem(p, 'salt_charm');
+      var hasRing = hasGearItem(p, 'flint_ring');
+      var hasGloves = hasGearItem(p, 'whetstone_gloves');
+      var hasBoots = hasGearItem(p, 'bog_boots');
+      var hasWaders = hasGearItem(p, 'waders');
+      var hasMask = hasGearItem(p, 'beaked_mask');
+      var hasLantern = hasGearItem(p, 'bog_lantern');
+      var hasMedallion = hasGearItem(p, 'silver_medallion');
+      var isSilver = p.blade === 'silver';
+      var isOiled = p.oilCharges[p.blade] > 0;
+
+      ctx.save();
+      ctx.translate(px, py);
+
+      // 1. Boots / legs from front
+      if (hasWaders) {
+        ctx.fillStyle = '#3b4e42';
+        ctx.strokeStyle = '#cde0d1';
+        ctx.lineWidth = 1.4;
+        ctx.fillRect(15, 29, 7, 14);
+        ctx.strokeRect(15, 29, 7, 14);
+        ctx.fillRect(26, 29, 7, 14);
+        ctx.strokeRect(26, 29, 7, 14);
+      } else if (hasBoots) {
+        ctx.fillStyle = '#5c723d';
+        ctx.strokeStyle = '#dce6c8';
+        ctx.lineWidth = 1.4;
+        ctx.fillRect(15, 31, 7, 12);
+        ctx.strokeRect(15, 31, 7, 12);
+        ctx.fillRect(26, 31, 7, 12);
+        ctx.strokeRect(26, 31, 7, 12);
+        ctx.fillStyle = '#7c8f55';
+        ctx.fillRect(14, 31, 9, 3);
+        ctx.fillRect(25, 31, 9, 3);
+      } else {
+        ctx.fillStyle = '#26201a';
+        ctx.strokeStyle = '#998b78';
+        ctx.lineWidth = 1.1;
+        ctx.fillRect(16, 35, 6, 8);
+        ctx.strokeRect(16, 35, 6, 8);
+        ctx.fillRect(26, 35, 6, 8);
+        ctx.strokeRect(26, 35, 6, 8);
+      }
+
+      // 2. Front cloak & torso
+      ctx.fillStyle = '#363029';
+      ctx.strokeStyle = '#e8d7bc';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(24, 6);
+      ctx.lineTo(35, 16);
+      ctx.lineTo(35, 35);
+      ctx.lineTo(13, 35);
+      ctx.lineTo(13, 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      if (hasVest) {
+        ctx.fillStyle = '#7c4c29';
+        ctx.strokeStyle = '#f2d9b6';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(13, 19, 5.5, 4, -0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(35, 19, 5.5, 4, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillRect(15, 17, 18, 14);
+        ctx.strokeRect(15, 17, 18, 14);
+        ctx.fillStyle = '#e5be72';
+        ctx.fillRect(18, 20, 2.3, 2.3);
+        ctx.fillRect(28, 20, 2.3, 2.3);
+        ctx.fillRect(18, 26, 2.3, 2.3);
+        ctx.fillRect(28, 26, 2.3, 2.3);
+      }
+
+      // Belt & buckle
+      ctx.fillStyle = '#241910';
+      ctx.fillRect(13, 30, 22, 3);
+      ctx.fillStyle = '#bfa065';
+      ctx.fillRect(22, 30, 4, 3);
+
+      if (hasCharm) {
+        ctx.fillStyle = '#f2ecdc';
+        ctx.strokeStyle = '#7c6e58';
+        ctx.lineWidth = 1.1;
+        ctx.fillRect(13, 34, 6, 7);
+        ctx.strokeRect(13, 34, 6, 7);
+      }
+
+      if (hasMedallion) {
+        ctx.fillStyle = '#e6f5ff';
+        ctx.strokeStyle = '#5d819e';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(24, 23, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      if (hasLantern) {
+        ctx.fillStyle = '#9ef08a';
+        ctx.strokeStyle = '#dfd0a0';
+        ctx.lineWidth = 1.1;
+        ctx.fillRect(29, 31, 5, 7);
+        ctx.strokeRect(29, 31, 5, 7);
+      }
+
+      // 3. Hood & front face (two eyes or front beaked mask)
+      ctx.fillStyle = '#473e34';
+      ctx.strokeStyle = '#efe0c6';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(24, 12, 6.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      if (hasMask) {
+        ctx.fillStyle = '#ded4bc';
+        ctx.strokeStyle = '#4c4335';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(19, 10);
+        ctx.lineTo(29, 10);
+        ctx.lineTo(24, 20);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#243a36';
+        ctx.fillRect(20.5, 11, 2, 2);
+        ctx.fillRect(25.5, 11, 2, 2);
+      } else {
+        ctx.fillStyle = '#e7c99e';
+        ctx.beginPath();
+        ctx.arc(24, 13, 4.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1d1610';
+        ctx.fillRect(21.2, 11.5, 1.8, 1.8);
+        ctx.fillRect(25.2, 11.5, 1.8, 1.8);
+      }
+
+      // 4. Hands (back hand = left, sword hand = right)
+      var handFill = hasGloves ? '#cbd4db' : '#d6b38b';
+      var handStroke = hasGloves ? '#313a42' : '#5a432c';
+      ctx.fillStyle = handFill;
+      ctx.strokeStyle = handStroke;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(12, 27, hasGloves ? 4.1 : 3.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(36, 28, hasGloves ? 4.1 : 3.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      if (hasRing) {
+        drawFlintRingSpark(10, 26, now, reduced);
+      }
+
+      // 5. Weapon IN FRONT of body on the right-hand side as painted
+      if (shootInfo && shootInfo.showCrossbow) {
+        drawFallbackCrossbowAtHand(36, 28, 1, Math.PI * 0.5);
+      } else {
+        var downSwordAngle = 0.42 + swordAngleOffset * 1.05;
+        if (trailAlpha > 0.02) {
+          drawSwordTrail(36, 28, 1, p.blade, isOiled, trailAlpha, 22, 'down');
+        }
+        drawFallbackSwordAtHand(36, 28, 1, downSwordAngle, isSilver, isOiled, now, reduced);
       }
 
       ctx.restore();
@@ -2776,9 +3135,11 @@
       if (opts.cast && S) {
         var castTr = S.computeCastTransform(now - opts.cast.start, {
           durationMs: opts.cast.duration,
-          reducedMotion: reduced
+          reducedMotion: reduced,
+          dir: opts.cast
         });
         if (!castTr.done) {
+          dx += castTr.dx || 0;
           dy += castTr.dy;
           sx *= castTr.scaleX;
           sy *= castTr.scaleY;
@@ -2878,92 +3239,102 @@
       var footX = px + TILE_SIZE * 0.5;
       var footY = py + TILE_SIZE - FOOT_OFFSET_Y + waterSinkY;
 
-      drawFacingChevron(px, py, p.facing);
+      var pose = S && S.selectHunterPose
+        ? S.selectHunterPose(p.facing, p.gear)
+        : {
+            requestedDir: 'side',
+            resolvedDir: 'side',
+            spriteName: S ? S.selectHunterSprite() : null,
+            overlays: S ? S.selectHunterOverlays(p.gear) : { beforeSword: [], afterSword: [] }
+          };
+      var hunterName = pose.spriteName;
+      var resolvedDir = pose.resolvedDir;
+      var requestedDir = pose.requestedDir;
+      var usedSprite = false;
+      var headTopY = py;
+
+      // Pre-check if sprite canvas is ready so we know whether direction is visually clear without the arrow
+      var metrics = hunterName && S ? S.getSpriteMetrics(hunterName) : null;
+      var isUp = resolvedDir === 'up';
+      var isDown = resolvedDir === 'down';
+      var isSide = !isUp && !isDown;
+      var flipped = isSide ? (cam.lastHoriz < 0) : false;
+      var bodyCanvas = metrics && S
+        ? S.getScaledSprite(hunterName, metrics.drawW, metrics.drawH, backingScale, flipped)
+        : null;
+
+      // Show a fainter facing arrow only when facing up/down fell back to the side sprite (otherwise direction is clear)
+      if (bodyCanvas && requestedDir !== resolvedDir) {
+        drawFacingChevron(px, py, p.facing, 0.65);
+      }
 
       var hopShrink = 1 - Math.min(0.28, Math.max(0, -tr.hopY) * 0.04);
       if (!inWater) {
         drawSoftShadow(footX + tr.dx * 0.35, footY, 13 * hopShrink, 4.2 * hopShrink, 0.46);
       }
 
-      var hunterName = S ? S.selectHunterSprite() : null;
-      var usedSprite = false;
-      var headTopY = py;
-
-      if (hunterName && S) {
-        var metrics = S.getSpriteMetrics(hunterName);
-        var flipped = cam.lastHoriz < 0;
+      if (hunterName && S && metrics && bodyCanvas) {
+        usedSprite = true;
         var dirSign = flipped ? -1 : 1;
-        var bodyCanvas = metrics
-          ? S.getScaledSprite(hunterName, metrics.drawW, metrics.drawH, backingScale, flipped)
-          : null;
+        var data = S.getSpriteData();
+        var pivotX = flipped ? metrics.drawW - metrics.footX : metrics.footX;
+        var pivotY = metrics.footY;
+        var overlays = pose.overlays;
+        var hands = S.getHunterHands
+          ? S.getHunterHands(resolvedDir, metrics.entry, data)
+          : {
+              front: data && data.hands && data.hands.front ? data.hands.front : null,
+              back: data && data.hands && data.hands.back ? data.hands.back : null
+            };
+        var frontDef = hands.front;
+        var backDef = hands.back;
+        var fx = frontDef
+          ? (isSide ? dirSign : 1) * (frontDef.x - metrics.entry.footX) * metrics.scale
+          : (isSide ? dirSign : 1) * 11;
+        var fy = frontDef
+          ? (frontDef.y - metrics.entry.footY) * metrics.scale
+          : -20;
+        var bx = backDef
+          ? (isSide ? dirSign : 1) * (backDef.x - metrics.entry.footX) * metrics.scale
+          : -(isSide ? dirSign : 1) * 11;
+        var by = backDef
+          ? (backDef.y - metrics.entry.footY) * metrics.scale
+          : -20;
+        var isOiled = p.oilCharges[p.blade] > 0;
+        var swordName = S.selectSwordSprite(p.blade);
+        var swordAngle = isUp
+          ? 0.21 - tr.swordAngleOffset * 0.95
+          : isDown
+            ? 0.38 + tr.swordAngleOffset * 1.05
+            : dirSign * (SWORD_REST_RAD + tr.swordAngleOffset);
+        var trailMode = isUp ? 'up' : isDown ? 'down' : 'side';
 
-        if (metrics && bodyCanvas) {
-          usedSprite = true;
-          var data = S.getSpriteData();
-          var pivotX = flipped ? metrics.drawW - metrics.footX : metrics.footX;
-          var pivotY = metrics.footY;
-          var overlays = S.selectHunterOverlays(p.gear);
-          var frontDef = data && data.hands && data.hands.front;
-          var backDef = data && data.hands && data.hands.back;
-          var fx = frontDef
-            ? dirSign * (frontDef.x - metrics.entry.footX) * metrics.scale
-            : dirSign * 11;
-          var fy = frontDef
-            ? (frontDef.y - metrics.entry.footY) * metrics.scale
-            : -20;
-          var bx = backDef
-            ? dirSign * (backDef.x - metrics.entry.footX) * metrics.scale
-            : -dirSign * 11;
-          var by = backDef
-            ? (backDef.y - metrics.entry.footY) * metrics.scale
-            : -20;
-          var isOiled = p.oilCharges[p.blade] > 0;
-          var swordAngle = dirSign * (SWORD_REST_RAD + tr.swordAngleOffset);
-          var swordName = S.selectSwordSprite(p.blade);
-
-          ctx.save();
-          ctx.translate(footX + tr.dx, footY + tr.dy);
-          if (tr.rotation) ctx.rotate(tr.rotation);
-          if (tr.scaleX !== 1 || tr.scaleY !== 1) ctx.scale(tr.scaleX, tr.scaleY);
-
-          // 1. Body
-          ctx.drawImage(bodyCanvas, -pivotX, -pivotY, metrics.drawW, metrics.drawH);
-
-          // 2. Overlays before sword (bog_boots, boarhide_vest, silver_medallion, salt_charm)
-          var ovCanvasesBefore = [];
-          for (var ob = 0; ob < overlays.beforeSword.length; ob++) {
-            var bc = S.getScaledSprite(
-              overlays.beforeSword[ob],
-              metrics.drawW,
-              metrics.drawH,
-              backingScale,
-              flipped
-            );
-            if (bc) {
-              ovCanvasesBefore.push(bc);
-              ctx.drawImage(bc, -pivotX, -pivotY, metrics.drawW, metrics.drawH);
-            }
-          }
-
-          // 3. Active weapon at hands.front (crossbow briefly during shot, otherwise sword)
+        var drawActiveWeapon = function () {
           if (tr.showCrossbow) {
             var shootDy = playerAnim.shoot ? playerAnim.shoot.dy : 0;
             var crossAngle = 0;
-            if (shootDy < 0) crossAngle = flipped ? Math.PI * 0.5 : -Math.PI * 0.5;
-            else if (shootDy > 0) crossAngle = flipped ? -Math.PI * 0.5 : Math.PI * 0.5;
+            if (isUp) {
+              crossAngle = -Math.PI * 0.5;
+            } else if (isDown) {
+              crossAngle = Math.PI * 0.5;
+            } else {
+              if (shootDy < 0) crossAngle = flipped ? Math.PI * 0.5 : -Math.PI * 0.5;
+              else if (shootDy > 0) crossAngle = flipped ? -Math.PI * 0.5 : Math.PI * 0.5;
+            }
             var crossName = S.selectCrossbowSprite ? S.selectCrossbowSprite() : null;
             var drewCrossSprite = false;
             if (crossName) {
               var cMetrics = S.getSpriteMetrics(crossName);
+              var cFlipped = isSide ? flipped : false;
               var cCanvas = cMetrics
-                ? S.getScaledSprite(crossName, cMetrics.drawW, cMetrics.drawH, backingScale, flipped)
+                ? S.getScaledSprite(crossName, cMetrics.drawW, cMetrics.drawH, backingScale, cFlipped)
                 : null;
               if (cMetrics && cCanvas) {
                 drewCrossSprite = true;
                 var cgDef = data && data.crossbow;
                 var cgxPx = cgDef && typeof cgDef.gripX === 'number' ? cgDef.gripX : cMetrics.entry.w * 0.42;
                 var cgyPx = cgDef && typeof cgDef.gripY === 'number' ? cgDef.gripY : cMetrics.entry.h * 0.5;
-                var cgx = (flipped ? cMetrics.entry.w - cgxPx : cgxPx) * cMetrics.scale;
+                var cgx = (cFlipped ? cMetrics.entry.w - cgxPx : cgxPx) * cMetrics.scale;
                 var cgy = cgyPx * cMetrics.scale;
                 ctx.save();
                 ctx.translate(fx, fy);
@@ -2973,22 +3344,23 @@
               }
             }
             if (!drewCrossSprite) {
-              drawFallbackCrossbowAtHand(fx, fy, dirSign, crossAngle);
+              drawFallbackCrossbowAtHand(fx, fy, isSide ? dirSign : 1, crossAngle);
             }
           } else if (swordName) {
             var sMetrics = S.getSpriteMetrics(swordName);
+            var sFlipped = isSide ? flipped : false;
             var sCanvas = sMetrics
-              ? S.getScaledSprite(swordName, sMetrics.drawW, sMetrics.drawH, backingScale, flipped)
+              ? S.getScaledSprite(swordName, sMetrics.drawW, sMetrics.drawH, backingScale, sFlipped)
               : null;
             if (sMetrics && sCanvas) {
               var gripDef = data && data.swords && data.swords[p.blade];
               var gxPx = gripDef && typeof gripDef.gripX === 'number' ? gripDef.gripX : sMetrics.entry.w * 0.5;
               var gyPx = gripDef && typeof gripDef.gripY === 'number' ? gripDef.gripY : sMetrics.entry.h * 0.82;
-              var gx = (flipped ? sMetrics.entry.w - gxPx : gxPx) * sMetrics.scale;
+              var gx = (sFlipped ? sMetrics.entry.w - gxPx : gxPx) * sMetrics.scale;
               var gy = gyPx * sMetrics.scale;
 
               if (tr.trailAlpha > 0.02) {
-                drawSwordTrail(fx, fy, dirSign, p.blade, isOiled, tr.trailAlpha, Math.max(18, gy * 0.85));
+                drawSwordTrail(fx, fy, isSide ? dirSign : 1, p.blade, isOiled, tr.trailAlpha, Math.max(18, gy * 0.85), trailMode);
               }
 
               ctx.save();
@@ -3034,31 +3406,68 @@
             }
           } else {
             if (tr.trailAlpha > 0.02) {
-              drawSwordTrail(fx, fy, dirSign, p.blade, isOiled, tr.trailAlpha, 22);
+              drawSwordTrail(fx, fy, isSide ? dirSign : 1, p.blade, isOiled, tr.trailAlpha, 22, trailMode);
             }
-            drawFallbackSwordAtHand(fx, fy, dirSign, swordAngle, p.blade === 'silver', isOiled, now, reduced);
+            drawFallbackSwordAtHand(fx, fy, isSide ? dirSign : 1, swordAngle, p.blade === 'silver', isOiled, now, reduced);
           }
+        };
 
-          // 4. Overlays after sword (whetstone_gloves)
-          var ovCanvasesAfter = [];
-          for (var oa = 0; oa < overlays.afterSword.length; oa++) {
-            var ac = S.getScaledSprite(
-              overlays.afterSword[oa],
-              metrics.drawW,
-              metrics.drawH,
-              backingScale,
-              flipped
-            );
-            if (ac) {
-              ovCanvasesAfter.push(ac);
-              ctx.drawImage(ac, -pivotX, -pivotY, metrics.drawW, metrics.drawH);
-            }
-          }
+        ctx.save();
+        ctx.translate(footX + tr.dx, footY + tr.dy);
+        if (tr.rotation) ctx.rotate(tr.rotation);
+        if (tr.scaleX !== 1 || tr.scaleY !== 1) ctx.scale(tr.scaleX, tr.scaleY);
 
-          // 5. Flint-spark ring glow at hands.back + canvas fallbacks for marsh gear without sprites
-          if (hasGearItem(p, 'flint_ring')) {
-            drawFlintRingSpark(bx, by, now, reduced);
+        // When facing up, weapon (sword or upward shot) is drawn BEHIND the body
+        if (isUp) {
+          drawActiveWeapon();
+        }
+
+        // 1. Body
+        ctx.drawImage(bodyCanvas, -pivotX, -pivotY, metrics.drawW, metrics.drawH);
+
+        // 2. Overlays before sword (same layer order in every direction; missing overlays skipped silently)
+        var ovCanvasesBefore = [];
+        for (var ob = 0; ob < overlays.beforeSword.length; ob++) {
+          var bc = S.getScaledSprite(
+            overlays.beforeSword[ob],
+            metrics.drawW,
+            metrics.drawH,
+            backingScale,
+            flipped
+          );
+          if (bc) {
+            ovCanvasesBefore.push(bc);
+            ctx.drawImage(bc, -pivotX, -pivotY, metrics.drawW, metrics.drawH);
           }
+        }
+
+        // 3. Active weapon in front of body for side & down directions
+        if (!isUp) {
+          drawActiveWeapon();
+        }
+
+        // 4. Overlays after sword (whetstone_gloves)
+        var ovCanvasesAfter = [];
+        for (var oa = 0; oa < overlays.afterSword.length; oa++) {
+          var ac = S.getScaledSprite(
+            overlays.afterSword[oa],
+            metrics.drawW,
+            metrics.drawH,
+            backingScale,
+            flipped
+          );
+          if (ac) {
+            ovCanvasesAfter.push(ac);
+            ctx.drawImage(ac, -pivotX, -pivotY, metrics.drawW, metrics.drawH);
+          }
+        }
+
+        // 5. Flint-spark ring glow at hands.back of that direction
+        if (hasGearItem(p, 'flint_ring')) {
+          drawFlintRingSpark(bx, by, now, reduced);
+        }
+        // Side-only canvas fallbacks for marsh gear when side overlays are absent (never mixed into up/down)
+        if (isSide) {
           if (hasGearItem(p, 'waders') && overlays.beforeSword.indexOf('hunter_waders') === -1) {
             ctx.fillStyle = 'rgba(54, 78, 62, 0.88)';
             ctx.strokeStyle = '#bed4c2';
@@ -3091,41 +3500,41 @@
             ctx.fill();
             ctx.stroke();
           }
-
-          // 6. Sprite-shaped hit flash (source-atop on offscreen scratch canvas)
-          if (tr.flashAlpha > 0.02 && tr.flashColor) {
-            var hScratch = S.getScratchCanvas(bodyCanvas.width, bodyCanvas.height);
-            if (hScratch) {
-              hScratch.ctx.drawImage(bodyCanvas, 0, 0);
-              for (var fb = 0; fb < ovCanvasesBefore.length; fb++) {
-                hScratch.ctx.drawImage(ovCanvasesBefore[fb], 0, 0);
-              }
-              for (var fa = 0; fa < ovCanvasesAfter.length; fa++) {
-                hScratch.ctx.drawImage(ovCanvasesAfter[fa], 0, 0);
-              }
-              hScratch.ctx.globalCompositeOperation = 'source-atop';
-              hScratch.ctx.fillStyle = tr.flashColor;
-              hScratch.ctx.fillRect(0, 0, bodyCanvas.width, bodyCanvas.height);
-              ctx.save();
-              ctx.globalAlpha *= Math.min(1, tr.flashAlpha * 0.72);
-              ctx.drawImage(
-                hScratch.canvas,
-                0,
-                0,
-                bodyCanvas.width,
-                bodyCanvas.height,
-                -pivotX,
-                -pivotY,
-                metrics.drawW,
-                metrics.drawH
-              );
-              ctx.restore();
-            }
-          }
-
-          ctx.restore();
-          headTopY = footY + tr.dy - pivotY * tr.scaleY;
         }
+
+        // 6. Sprite-shaped hit flash (source-atop on offscreen scratch canvas)
+        if (tr.flashAlpha > 0.02 && tr.flashColor) {
+          var hScratch = S.getScratchCanvas(bodyCanvas.width, bodyCanvas.height);
+          if (hScratch) {
+            hScratch.ctx.drawImage(bodyCanvas, 0, 0);
+            for (var fb = 0; fb < ovCanvasesBefore.length; fb++) {
+              hScratch.ctx.drawImage(ovCanvasesBefore[fb], 0, 0);
+            }
+            for (var fa = 0; fa < ovCanvasesAfter.length; fa++) {
+              hScratch.ctx.drawImage(ovCanvasesAfter[fa], 0, 0);
+            }
+            hScratch.ctx.globalCompositeOperation = 'source-atop';
+            hScratch.ctx.fillStyle = tr.flashColor;
+            hScratch.ctx.fillRect(0, 0, bodyCanvas.width, bodyCanvas.height);
+            ctx.save();
+            ctx.globalAlpha *= Math.min(1, tr.flashAlpha * 0.72);
+            ctx.drawImage(
+              hScratch.canvas,
+              0,
+              0,
+              bodyCanvas.width,
+              bodyCanvas.height,
+              -pivotX,
+              -pivotY,
+              metrics.drawW,
+              metrics.drawH
+            );
+            ctx.restore();
+          }
+        }
+
+        ctx.restore();
+        headTopY = footY + tr.dy - pivotY * tr.scaleY;
       }
 
       if (!usedSprite) {
@@ -3134,16 +3543,16 @@
         if (tr.rotation) ctx.rotate(tr.rotation);
         if (tr.scaleX !== 1 || tr.scaleY !== 1) ctx.scale(tr.scaleX, tr.scaleY);
         ctx.translate(-TILE_SIZE * 0.5, -(TILE_SIZE - FOOT_OFFSET_Y));
-        drawPlayerFallback(
-          p,
-          0,
-          0,
-          now,
-          tr.swordAngleOffset,
-          tr.trailAlpha,
-          reduced,
-          tr.showCrossbow ? { showCrossbow: true, dy: playerAnim.shoot ? playerAnim.shoot.dy : 0 } : null
-        );
+        var fbShootInfo = tr.showCrossbow
+          ? { showCrossbow: true, dy: playerAnim.shoot ? playerAnim.shoot.dy : 0 }
+          : null;
+        if (requestedDir === 'up') {
+          drawPlayerFallbackUp(p, 0, 0, now, tr.swordAngleOffset, tr.trailAlpha, reduced, fbShootInfo);
+        } else if (requestedDir === 'down') {
+          drawPlayerFallbackDown(p, 0, 0, now, tr.swordAngleOffset, tr.trailAlpha, reduced, fbShootInfo);
+        } else {
+          drawPlayerFallback(p, 0, 0, now, tr.swordAngleOffset, tr.trailAlpha, reduced, fbShootInfo);
+        }
         ctx.restore();
         headTopY = py + tr.dy;
       }
@@ -3832,48 +4241,116 @@
       effects.projectiles = active;
     }
 
-    function drawBogGas(state, startCol, endCol, startRow, endRow, camX, camY, now) {
+    // Everything a smooth outline can touch is drawn through it as a clip, tile by tile,
+    // so each tile keeps its own light.
+    function insideShape(shape, seenTiles, camX, camY, drawTile) {
+      ctx.save();
+      ctx.translate(-camX, -camY);
+      Shoreline.clip(ctx, shape);
+      ctx.translate(camX, camY);
+      for (var i = 0; i < seenTiles.length; i++) {
+        if (Shoreline.touches(shape, seenTiles[i].x, seenTiles[i].y)) drawTile(seenTiles[i]);
+      }
+      ctx.restore();
+    }
+
+    function strokeShape(shape, camX, camY, style, width) {
+      ctx.save();
+      ctx.translate(-camX, -camY);
+      ctx.strokeStyle = style;
+      ctx.lineWidth = width;
+      ctx.lineJoin = 'round';
+      Shoreline.stroke(ctx, shape);
+      ctx.restore();
+    }
+
+    // Outlines are only drawn over tiles the player has seen.
+    function clipToSeen(seenTiles) {
+      ctx.beginPath();
+      for (var i = 0; i < seenTiles.length; i++) {
+        ctx.rect(seenTiles[i].px, seenTiles[i].py, TILE_SIZE, TILE_SIZE);
+      }
+      ctx.clip();
+    }
+
+    function drawMarshShapes(state, seenTiles, camX, camY, now) {
       var map = state.map;
-      if (!map || !map.gas) return;
-      var w = map.width;
-      var gas = map.gas;
-      var reduced = prefersReducedMotion();
+      var tiles = map.tiles;
+      var T = NS.MapGen.TILE;
+      if (seenTiles.length === 0) return;
+      var water = shapeCache('water', map, state.visible, function (i) { return tiles[i] === T.WATER; }, 5);
+      var reeds = shapeCache('reeds', map, state.visible, function (i) { return tiles[i] === T.WALL; }, 5);
 
       ctx.save();
-      for (var y = startRow; y <= endRow; y++) {
-        for (var x = startCol; x <= endCol; x++) {
-          var i = y * w + x;
-          if (gas[i] !== 1) continue;
-          var vis = state.visible[i] === 1;
-          var exp = map.explored[i] === 1;
-          if (!vis && !exp) continue;
-
-          var px = x * TILE_SIZE - camX;
-          var py = y * TILE_SIZE - camY;
-          var phase = reduced ? 0 : now * 0.0014 + x * 0.8 + y * 1.1;
-          var driftX = reduced ? 0 : Math.sin(phase) * 3.5;
-          var driftY = reduced ? 0 : Math.cos(phase * 0.7) * 2.5;
-          var baseAlpha = vis ? 0.24 : 0.11;
-
-          // Readable sickly-green haze tint + subtle border so gas stands out over mud or water
-          ctx.fillStyle = 'rgba(116, 198, 72, ' + baseAlpha.toFixed(2) + ')';
-          ctx.fillRect(px + 1, py + 1, TILE_SIZE - 2, TILE_SIZE - 2);
-
-          if (vis) {
-            ctx.fillStyle = 'rgba(164, 232, 104, 0.26)';
-            ctx.beginPath();
-            ctx.ellipse(px + 18 + driftX, py + 20 + driftY, 13, 9, 0, 0, Math.PI * 2);
-            ctx.ellipse(px + 31 - driftX * 0.7, py + 31 - driftY * 0.7, 11, 8, 0, 0, Math.PI * 2);
-            ctx.fill();
-
-            ctx.fillStyle = 'rgba(218, 255, 158, 0.42)';
-            ctx.beginPath();
-            ctx.arc(px + 14 + driftX, py + 14 - driftY, 1.8, 0, Math.PI * 2);
-            ctx.arc(px + 33 - driftX, py + 26 + driftY, 1.6, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
+      clipToSeen(seenTiles);
+      if (water.loops.length > 0) {
+        strokeShape(water, camX, camY, 'rgba(14, 17, 9, 0.30)', 17);
+        strokeShape(water, camX, camY, 'rgba(12, 16, 10, 0.50)', 8);
+        insideShape(water, seenTiles, camX, camY, function (t) {
+          drawDeepWater(t.px, t.py, t.x, t.y, t.light, t.dim, now);
+        });
+        // Darker towards the shore, then a thin wet line, both dimmed out of sight
+        [false, true].forEach(function (dim) {
+          var part = seenTiles.filter(function (t) { return t.dim === dim; });
+          if (part.length === 0) return;
+          ctx.save();
+          clipToSeen(part);
+          ctx.translate(-camX, -camY);
+          Shoreline.clip(ctx, water);
+          ctx.translate(camX, camY);
+          strokeShape(water, camX, camY, dim ? 'rgba(4, 12, 14, 0.22)' : 'rgba(4, 14, 17, 0.36)', 18);
+          strokeShape(water, camX, camY, dim ? 'rgba(72, 122, 134, 0.20)' : 'rgba(170, 224, 214, 0.30)', 3);
+          ctx.restore();
+        });
       }
+      if (reeds.loops.length > 0) {
+        strokeShape(reeds, camX, camY, 'rgba(3, 7, 4, 0.26)', 16);
+        strokeShape(reeds, camX, camY, 'rgba(3, 7, 4, 0.34)', 7);
+        insideShape(reeds, seenTiles, camX, camY, function (t) {
+          var open = tiles[t.i] !== T.WALL || (t.y + 1 < map.height && tiles[t.i + map.width] !== T.WALL);
+          if (!drawPaintedTileShaded('t_reeds', t.px, t.py, t.x, t.y, t.light, t.dim, true)) {
+            drawReedsWall(t.px, t.py, t.light, t.dim, t.hash);
+          } else if (!open) {
+            ctx.fillStyle = 'rgba(6, 12, 8, 0.34)';
+            ctx.fillRect(t.px, t.py, TILE_SIZE, TILE_SIZE);
+          }
+        });
+      }
+      ctx.restore();
+    }
+
+    function drawBogGas(state, seenTiles, camX, camY, now) {
+      var map = state.map;
+      if (!map || !map.gas || seenTiles.length === 0) return;
+      var gas = map.gas;
+      var reduced = prefersReducedMotion();
+      var cloud = shapeCache('gas', map, state.visible, function (i) { return gas[i] === 1; }, 3);
+      if (cloud.loops.length === 0) return;
+
+      ctx.save();
+      clipToSeen(seenTiles);
+      insideShape(cloud, seenTiles, camX, camY, function (t) {
+        ctx.fillStyle = t.dim ? 'rgba(116, 198, 72, 0.11)' : 'rgba(116, 198, 72, 0.25)';
+        ctx.fillRect(t.px, t.py, TILE_SIZE, TILE_SIZE);
+      });
+      insideShape(cloud, seenTiles, camX, camY, function (t) {
+        if (t.dim || gas[t.i] !== 1) return;
+        var phase = reduced ? 0 : now * 0.0014 + t.x * 0.8 + t.y * 1.1;
+        var driftX = reduced ? 0 : Math.sin(phase) * 3.5;
+        var driftY = reduced ? 0 : Math.cos(phase * 0.7) * 2.5;
+        ctx.fillStyle = 'rgba(164, 232, 104, 0.24)';
+        ctx.beginPath();
+        ctx.ellipse(t.px + 18 + driftX, t.py + 20 + driftY, 13, 9, 0, 0, Math.PI * 2);
+        ctx.ellipse(t.px + 31 - driftX * 0.7, t.py + 31 - driftY * 0.7, 11, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(218, 255, 158, 0.4)';
+        ctx.beginPath();
+        ctx.arc(t.px + 14 + driftX, t.py + 14 - driftY, 1.8, 0, Math.PI * 2);
+        ctx.arc(t.px + 33 - driftX, t.py + 26 + driftY, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      strokeShape(cloud, camX, camY, 'rgba(170, 238, 114, 0.12)', 7);
+      strokeShape(cloud, camX, camY, 'rgba(170, 238, 114, 0.30)', 2);
       ctx.restore();
     }
 
@@ -4795,8 +5272,10 @@
       var startRow = Math.max(0, Math.floor(camY / TILE_SIZE));
       var endRow = Math.min(h - 1, Math.floor((camY + LOGICAL_H - 1) / TILE_SIZE));
 
-      // 1. Tiles in view (mooring posts draw marsh ground here and timber bollard in Y-sorted pass)
+      // 1. Ground in view (mooring posts draw marsh ground here and timber bollard in Y-sorted pass)
+      var DD = getDecorDrawApi();
       var visiblePosts = [];
+      var seenTiles = [];
       for (var y = startRow; y <= endRow; y++) {
         for (var x = startCol; x <= endCol; x++) {
           var i = y * w + x;
@@ -4815,19 +5294,20 @@
             var minLight = isMarsh ? 0.32 : 0.18;
             light = Math.max(minLight, Math.min(1, (1 - d / (stats.visionRadius + 1.6)) * flicker));
           }
+          if (isMarsh) {
+            seenTiles.push({ x: x, y: y, i: i, px: px, py: py, light: light, dim: !vis, hash: hash });
+          }
 
-          if (tile === MapGen.TILE.WALL) {
+          if (tile === MapGen.TILE.WALL && !isMarsh) {
             var below = y + 1 < h ? map.tiles[i + w] : MapGen.TILE.WALL;
-            if (!drawPaintedWall(px, py, x, y, light, !vis, below !== MapGen.TILE.WALL, isMarsh)) {
-              if (isMarsh) drawReedsWall(px, py, light, !vis, hash);
-              else drawWall(px, py, light, !vis, hash);
+            if (!drawPaintedWall(px, py, x, y, light, !vis, below !== MapGen.TILE.WALL, false)) {
+              drawWall(px, py, light, !vis, hash);
             }
-          } else if (tile === MapGen.TILE.WATER) {
-            drawDeepWater(px, py, x, y, light, !vis, now);
           } else if (tile === MapGen.TILE.STAIRS) {
             if (!drawPaintedStairs(px, py, light, !vis)) drawStairs(px, py, light, !vis);
           } else {
-            var wallAbove = y > 0 && map.tiles[i - w] === MapGen.TILE.WALL;
+            // Marsh water and reeds get plain ground here; their smooth shapes follow below
+            var wallAbove = !isMarsh && y > 0 && map.tiles[i - w] === MapGen.TILE.WALL;
             if (!drawPaintedFloor(px, py, x, y, light, !vis, wallAbove, isMarsh)) {
               if (isMarsh) drawMarshFloor(px, py, light, !vis, hash);
               else drawFloor(px, py, light, !vis, hash);
@@ -4838,9 +5318,21 @@
           }
         }
       }
+      if (isMarsh) drawMarshShapes(state, seenTiles, camX, camY, now);
 
-      // 1b. Bog gas haze over ground tiles (stays readable without hiding characters)
-      drawBogGas(state, startCol, endCol, startRow, endRow, camX, camY, now);
+      // 1a. Scenery & additive glows (directly after ground & water, under gas, items, warnings, creatures)
+      if (DD && DD.drawSceneryAndGlows) {
+        DD.drawSceneryAndGlows(ctx, state, startCol, endCol, startRow, endRow, camX, camY, now, {
+          reducedMotion: prefersReducedMotion(),
+          backingScale: backingScale,
+          isMarsh: isMarsh,
+          flicker: flicker,
+          visionRadius: stats.visionRadius
+        });
+      }
+
+      // 1b. Bog gas clouds over ground & scenery (stay readable without hiding characters)
+      drawBogGas(state, seenTiles, camX, camY, now);
 
       // 2. Items in view
       for (var ii = 0; ii < map.items.length; ii++) {

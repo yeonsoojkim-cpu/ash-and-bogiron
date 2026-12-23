@@ -248,13 +248,36 @@
     return { name: null, fallbackGlow: false };
   }
 
-  function selectHunterSprite(isAvailableFn) {
-    var avail = typeof isAvailableFn === 'function' ? isAvailableFn : isReady;
+  function getHunterDirection(facing) {
+    if (facing && facing.dx === 0 && facing.dy < 0) return 'up';
+    if (facing && facing.dx === 0 && facing.dy > 0) return 'down';
+    return 'side';
+  }
+
+  function selectHunterSprite(dirOrAvailFn, isAvailableFn) {
+    var avail;
+    var dir = 'side';
+    if (typeof dirOrAvailFn === 'function' || dirOrAvailFn === undefined || dirOrAvailFn === null) {
+      avail = typeof dirOrAvailFn === 'function' ? dirOrAvailFn : isReady;
+    } else {
+      dir = typeof dirOrAvailFn === 'string' ? dirOrAvailFn : getHunterDirection(dirOrAvailFn);
+      avail = typeof isAvailableFn === 'function' ? isAvailableFn : isReady;
+    }
+    if (dir === 'up' && avail('hunter_up')) return 'hunter_up';
+    if (dir === 'down' && avail('hunter_down')) return 'hunter_down';
     return avail('hunter') ? 'hunter' : null;
   }
 
-  function selectHunterOverlays(gearList, isAvailableFn) {
-    var avail = typeof isAvailableFn === 'function' ? isAvailableFn : isReady;
+  function selectHunterOverlays(gearList, dirOrAvailFn, isAvailableFn) {
+    var avail;
+    var dir = 'side';
+    if (typeof dirOrAvailFn === 'function' || dirOrAvailFn === undefined || dirOrAvailFn === null) {
+      avail = typeof dirOrAvailFn === 'function' ? dirOrAvailFn : isReady;
+    } else {
+      dir = typeof dirOrAvailFn === 'string' ? dirOrAvailFn : getHunterDirection(dirOrAvailFn);
+      avail = typeof isAvailableFn === 'function' ? isAvailableFn : isReady;
+    }
+    var prefix = dir === 'up' ? 'hunter_up_' : dir === 'down' ? 'hunter_down_' : 'hunter_';
     var owned = {};
     if (gearList && gearList.length) {
       for (var i = 0; i < gearList.length; i++) {
@@ -264,7 +287,7 @@
     var beforeSword = [];
     for (var b = 0; b < HUNTER_OVERLAYS_BEFORE_SWORD.length; b++) {
       var bId = HUNTER_OVERLAYS_BEFORE_SWORD[b];
-      var bName = 'hunter_' + bId;
+      var bName = prefix + bId;
       if (owned[bId] && avail(bName)) {
         beforeSword.push(bName);
       }
@@ -272,7 +295,7 @@
     var afterSword = [];
     for (var a = 0; a < HUNTER_OVERLAYS_AFTER_SWORD.length; a++) {
       var aId = HUNTER_OVERLAYS_AFTER_SWORD[a];
-      var aName = 'hunter_' + aId;
+      var aName = prefix + aId;
       if (owned[aId] && avail(aName)) {
         afterSword.push(aName);
       }
@@ -280,6 +303,78 @@
     return {
       beforeSword: beforeSword,
       afterSword: afterSword
+    };
+  }
+
+  function selectHunterPose(facing, gearList, isAvailableFn) {
+    var avail = typeof isAvailableFn === 'function' ? isAvailableFn : isReady;
+    var requestedDir = typeof facing === 'string' ? facing : getHunterDirection(facing);
+    var spriteName = null;
+    var resolvedDir = requestedDir;
+
+    if (requestedDir === 'up' && avail('hunter_up')) {
+      spriteName = 'hunter_up';
+      resolvedDir = 'up';
+    } else if (requestedDir === 'down' && avail('hunter_down')) {
+      spriteName = 'hunter_down';
+      resolvedDir = 'down';
+    } else if (avail('hunter')) {
+      spriteName = 'hunter';
+      resolvedDir = 'side';
+    } else {
+      spriteName = null;
+      resolvedDir = requestedDir;
+    }
+
+    var overlays = spriteName
+      ? selectHunterOverlays(gearList, resolvedDir, avail)
+      : { beforeSword: [], afterSword: [] };
+
+    return {
+      requestedDir: requestedDir,
+      resolvedDir: resolvedDir,
+      spriteName: spriteName,
+      overlays: overlays
+    };
+  }
+
+  function getHunterHands(resolvedDir, entry, spriteData) {
+    var data = spriteData || getSpriteData();
+    var dir = resolvedDir === 'up' || resolvedDir === 'down' ? resolvedDir : 'side';
+    var handsDef = null;
+    if (dir === 'up' || dir === 'down') {
+      handsDef = data && data.dirs && data.dirs[dir] && data.dirs[dir].hands ? data.dirs[dir].hands : null;
+    } else {
+      handsDef = data && data.hands ? data.hands : null;
+    }
+
+    var w = entry && entry.w > 0 ? entry.w : 165;
+    var h = entry && entry.h > 0 ? entry.h : 230;
+    var footX = entry && typeof entry.footX === 'number' ? entry.footX : w * 0.5;
+    var footY = entry && typeof entry.footY === 'number' ? entry.footY : h;
+
+    var defaultFront =
+      dir === 'up'
+        ? { x: footX + w * 0.30, y: footY - h * 0.35 }
+        : dir === 'down'
+          ? { x: footX + w * 0.30, y: footY - h * 0.32 }
+          : { x: footX + w * 0.37, y: footY - h * 0.31 };
+    var defaultBack =
+      dir === 'up'
+        ? { x: footX - w * 0.30, y: footY - h * 0.32 }
+        : dir === 'down'
+          ? { x: footX - w * 0.30, y: footY - h * 0.32 }
+          : { x: footX - w * 0.30, y: footY - h * 0.30 };
+
+    return {
+      front:
+        handsDef && handsDef.front && typeof handsDef.front.x === 'number' && typeof handsDef.front.y === 'number'
+          ? { x: handsDef.front.x, y: handsDef.front.y }
+          : defaultFront,
+      back:
+        handsDef && handsDef.back && typeof handsDef.back.x === 'number' && typeof handsDef.back.y === 'number'
+          ? { x: handsDef.back.x, y: handsDef.back.y }
+          : defaultBack
     };
   }
 
@@ -534,6 +629,7 @@
     var ny = rawDy / len;
 
     var dist = kind === 'wolf' ? 14 : (kind === 'boss' || kind === 'ferryman') ? 13 : 11;
+    var isVertical = Math.abs(nx) < 0.01 && Math.abs(ny) > 0.01;
     var leanSign = nx !== 0 ? (nx > 0 ? 1 : -1) : (opts.facingSign && opts.facingSign < 0 ? -1 : 1);
 
     // Hunter sword swing: ~100 degree arc (-30 deg windup to +70 deg follow-through), starts & ends at 0
@@ -562,9 +658,9 @@
     return {
       dx: nx * dist * lunge,
       dy: ny * dist * lunge,
-      scaleX: 1 + lunge * 0.06,
-      scaleY: 1 - lunge * 0.04,
-      rotation: leanSign * lunge * 0.08,
+      scaleX: isVertical ? 1 - lunge * 0.03 : 1 + lunge * 0.06,
+      scaleY: isVertical ? 1 + lunge * 0.06 : 1 - lunge * 0.04,
+      rotation: isVertical ? 0 : leanSign * lunge * 0.08,
       alpha: 1,
       pose: 'atk',
       swordAngleOffset: swordAngleOffset,
@@ -623,10 +719,12 @@
 
     var shake = Math.sin(u * Math.PI * 5) * 4.2 * (1 - u);
     var knockDir = dir && typeof dir.dx === 'number' && dir.dx !== 0 ? (dir.dx > 0 ? 1 : -1) : 0;
+    var knockDirY = dir && typeof dir.dy === 'number' && dir.dy !== 0 ? (dir.dy > 0 ? 1 : -1) : 0;
     var knock = knockDir * Math.sin(u * Math.PI) * 2.5;
+    var knockY = knockDirY * Math.sin(u * Math.PI) * 2.5;
     return {
       dx: shake + knock,
-      dy: 0,
+      dy: knockY,
       scaleX: 1,
       scaleY: 1 - Math.sin(u * Math.PI) * 0.04,
       rotation: shake * 0.012,
@@ -746,9 +844,11 @@
     }
     var u = elapsed / durationMs;
     var arc = Math.sin(u * Math.PI);
+    var fdx = opts.dir && typeof opts.dir.dx === 'number' ? opts.dir.dx : 0;
+    var fdy = opts.dir && typeof opts.dir.dy === 'number' ? opts.dir.dy : 0;
     return {
-      dx: 0,
-      dy: -arc * 5,
+      dx: fdx * arc * 3.2,
+      dy: -arc * 4.5 + fdy * arc * 2.5,
       scaleX: 1 - arc * 0.02,
       scaleY: 1 + arc * 0.05,
       rotation: 0,
@@ -818,6 +918,7 @@
     var len = Math.sqrt(rawDx * rawDx + rawDy * rawDy) || 1;
     var nx = rawDx / len;
     var ny = rawDy / len;
+    var isVertical = Math.abs(nx) < 0.01 && Math.abs(ny) > 0.01;
     var leanSign = nx !== 0 ? (nx > 0 ? 1 : -1) : (opts.facingSign && opts.facingSign < 0 ? -1 : 1);
 
     return {
@@ -825,7 +926,7 @@
       dy: -ny * 4.2 * recoil,
       scaleX: 1 - recoil * 0.03,
       scaleY: 1 + recoil * 0.025,
-      rotation: -leanSign * recoil * 0.055,
+      rotation: isVertical ? 0 : -leanSign * recoil * 0.055,
       alpha: 1,
       pose: 'shoot',
       showCrossbow: true,
@@ -1000,8 +1101,11 @@
     getScratchCanvas: getScratchCanvas,
     clearCache: clearCache,
     selectMonsterSprite: selectMonsterSprite,
+    getHunterDirection: getHunterDirection,
     selectHunterSprite: selectHunterSprite,
     selectHunterOverlays: selectHunterOverlays,
+    selectHunterPose: selectHunterPose,
+    getHunterHands: getHunterHands,
     selectSwordSprite: selectSwordSprite,
     selectCrossbowSprite: selectCrossbowSprite,
     selectItemSprite: selectItemSprite,

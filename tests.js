@@ -2,28 +2,38 @@
 
 // CLI test runner (works with `bun tests.js` or `node tests.js`)
 var TestsCore = require('./src/tests-core.js');
+var TestsDecor = require('./src/tests-decor.js');
 
-var summary = TestsCore.runAllTests();
+var suites = [TestsCore.runAllTests(), TestsDecor.runAllTests()];
+var total = 0;
+var passed = 0;
+var failed = 0;
 
-for (var i = 0; i < summary.results.length; i++) {
-  var r = summary.results[i];
-  if (r.ok) {
-    console.log('PASS [' + r.ms + 'ms] ' + r.name);
-  } else {
-    console.error('FAIL [' + r.ms + 'ms] ' + r.name + '\n  -> ' + r.error);
+for (var s = 0; s < suites.length; s++) {
+  var summary = suites[s];
+  total += summary.total;
+  passed += summary.passed;
+  failed += summary.failed;
+  for (var i = 0; i < summary.results.length; i++) {
+    var r = summary.results[i];
+    if (r.ok) {
+      console.log('PASS [' + r.ms + 'ms] ' + r.name);
+    } else {
+      console.error('FAIL [' + r.ms + 'ms] ' + r.name + '\n  -> ' + r.error);
+    }
   }
 }
 
 console.log(
   '\nSummary: ' +
-    summary.passed +
+    passed +
     '/' +
-    summary.total +
+    total +
     ' passed, ' +
-    summary.failed +
+    failed +
     ' failed.'
 );
 
-if (summary.failed > 0) {
+if (failed > 0) {
   process.exit(1);
 }

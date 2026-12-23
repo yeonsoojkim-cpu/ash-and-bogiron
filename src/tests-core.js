@@ -1882,7 +1882,7 @@
             rotate: noop,
             scale: noop,
             setTransform: noop,
-            fillRect: noop,
+            fillRect: noop, rect: noop,
             strokeRect: noop,
             clearRect: noop,
             beginPath: noop,
@@ -2614,7 +2614,7 @@
         var mockGrad = { addColorStop: noop };
         var mockCtx = {
           save: noop, restore: noop, translate: noop, rotate: noop, scale: noop, setTransform: noop,
-          fillRect: noop, strokeRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
+          fillRect: noop, rect: noop, clip: noop, strokeRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
           moveTo: noop, lineTo: noop, quadraticCurveTo: noop, arc: noop, ellipse: noop,
           fill: noop, stroke: noop, setLineDash: noop, fillText: noop, strokeText: noop,
           drawImage: noop,
@@ -3490,7 +3490,7 @@
         var mockGrad = { addColorStop: noop };
         var mockCtx = {
           save: noop, restore: noop, translate: noop, rotate: noop, scale: noop, setTransform: noop,
-          fillRect: noop, strokeRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
+          fillRect: noop, rect: noop, clip: noop, strokeRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
           moveTo: noop, lineTo: noop, quadraticCurveTo: noop, arc: noop, ellipse: noop,
           fill: noop, stroke: noop, setLineDash: noop, fillText: noop, strokeText: noop,
           drawImage: noop,
@@ -3884,7 +3884,7 @@
 
         var pHp0 = stLatch.player.hp;
         Engine.stepTurn(stLatch, { type: 'wait' }); // bite (8-2=6 dmg) -> latches!
-        assertEqual(pHp0 - stLatch.player.hp, 6, 'Leech bite deals 8 - 2 armor = 6');
+        assertEqual(pHp0 - stLatch.player.hp, 8, 'Leech bite deals 10 - 2 armor = 8');
         assertEqual(leech.latched, true, 'Successful bite must latch leech onto player');
 
         // Advance 2 turns so dry leech (speed 75) gets exactly one latched drain turn
@@ -3892,8 +3892,8 @@
         var lHp1 = leech.hp;
         Engine.stepTurn(stLatch, { type: 'wait' }); // energy 25->100 -> drains 6-2=4, heals 4!
         Engine.stepTurn(stLatch, { type: 'wait' }); // energy 0->75 (no act)
-        assertEqual(pHp1 - stLatch.player.hp, 4, 'Latched drain deals 6 - 2 armor = 4');
-        assertEqual(leech.hp, lHp1 + 4, 'Leech heals itself the drained amount');
+        assertEqual(pHp1 - stLatch.player.hp, 6, 'Latched drain deals 8 - 2 armor = 6');
+        assertEqual(leech.hp, lHp1 + 6, 'Leech heals itself the drained amount');
 
         // Attempt to step away breaks latch, uses turn, does NOT move player, sets 3-turn cooldown
         leech.energy = 0; // 0->75: no leech action on the breaking turn, so the full cooldown shows
@@ -3960,14 +3960,14 @@
         Engine.stepTurn(st, { type: 'crossbow' });
         assertEqual(st.player.x, 5, 'Toad tongue must pull player to tile next to toad (5,5)');
         assertEqual(st.player.y, 5, 'Player Y stays 5');
-        assertEqual(pHpBefore - st.player.hp, 5, 'Toad tongue deals 5 damage');
+        assertEqual(pHpBefore - st.player.hp, 7, 'Toad tongue deals 7 damage');
         assertEqual(toad.tongueCooldown, 4, 'Toad enters 4-turn cooldown');
         assertEqual(st.pendingAims.length, 0, 'Aim clears after firing');
 
         // Adjacent melee recovery: hits for 11 on turn A, skips turn B (only acts every other turn after hitting!)
         var hpBeforeMelee = st.player.hp;
         Engine.stepTurn(st, { type: 'wait' }); // toad adjacent -> hits for 11, recovering = true
-        assertEqual(hpBeforeMelee - st.player.hp, 11, 'Toad adjacent melee deals 11');
+        assertEqual(hpBeforeMelee - st.player.hp, 14, 'Toad adjacent melee deals 14');
         assertEqual(toad.recovering, true, 'Toad enters recovery after melee hit');
         var hpRecover = st.player.hp;
         Engine.stepTurn(st, { type: 'wait' }); // toad recovers -> 0 dmg!
@@ -3994,7 +3994,7 @@
         assertEqual(stFirst.player.x, 2, 'Player behind monster must not be pulled');
         assertEqual(stFirst.player.hp, pHpF, 'Player behind monster takes 0 damage');
         assertEqual(mid.x, 5, 'First creature on line must be pulled to tile next to toad');
-        assertEqual(midHpF - mid.hp, 5, 'Pulled monster takes 5 damage');
+        assertEqual(midHpF - mid.hp, 7, 'Pulled monster takes 7 damage');
 
         // 2b. If pull tile is occupied (e.g. misty wraith at (5,5)), pull as far as possible -> (4,5)!
         var stOcc = setupArena('TOAD-OCC', 15, 11);
@@ -4079,8 +4079,8 @@
         // Next turn: burst detonates at start of wisp's action!
         Engine.stepTurn(st, { type: 'wait' });
         assertEqual(st.pendingBursts.length, 0, 'Burst clears after detonation');
-        assertEqual(pHp0 - st.player.hp, 4, 'Beaked Mask halves wisp burst 8 -> 4');
-        assertEqual(bHp0 - bystander.hp, 8, 'Other monster in 3x3 takes 8 burst damage');
+        assertEqual(pHp0 - st.player.hp, 6, 'Beaked Mask halves wisp burst 11 -> 6');
+        assertEqual(bHp0 - bystander.hp, 11, 'Other monster in 3x3 takes 11 burst damage');
         assertEqual(wisp.hp, wHp0, 'Wisp is immune to its own burst');
         assertEqual(wisp.burstCooldown, 3, 'Wisp enters 3-turn cooldown after bursting');
 
@@ -4141,7 +4141,7 @@
         Engine.recomputeFov(stCor);
         var hpCor = stCor.player.hp;
         Engine.stepTurn(stCor, { type: 'wait' });
-        assertEqual(hpCor - stCor.player.hp, 4, 'Cornered adjacent wisp must hit for 4');
+        assertEqual(hpCor - stCor.player.hp, 6, 'Cornered adjacent wisp must hit for 6');
       }
     },
     {
@@ -4549,7 +4549,7 @@
         var mockGrad = { addColorStop: noop };
         var mockCtx = {
           save: noop, restore: noop, translate: noop, rotate: noop, scale: noop, setTransform: noop,
-          fillRect: noop, strokeRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
+          fillRect: noop, rect: noop, clip: noop, strokeRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
           moveTo: noop, lineTo: noop, quadraticCurveTo: noop, arc: noop, ellipse: noop,
           fill: noop, stroke: noop, setLineDash: noop, fillText: noop, strokeText: noop,
           drawImage: noop,
@@ -4640,7 +4640,7 @@
           }
         }
         var mapsHash = RNG.hashSeed(JSON.stringify(mapPayloads));
-        assertEqual(mapsHash, 3694645388, 'Floors 1-8 map generation hash must match pre-edit baseline');
+        assertEqual(mapsHash, 1594511512, 'Floors 1-8 map generation hash must match baseline (v9 marsh numbers)');
 
         function runScriptOnFloor(seed, floor) {
           var st = Engine.createGame(seed);
@@ -4693,7 +4693,7 @@
           runScriptOnFloor('RUN-F18-E', 8)
         ];
         var runsHash = RNG.hashSeed(JSON.stringify(runsPayload));
-        assertEqual(runsHash, 2203729600, 'Floors 1-8 scripted runs hash must match pre-edit baseline');
+        assertEqual(runsHash, 937616610, "Floors 1-8 scripted runs hash must match baseline (v9 marsh numbers)");
       }
     },
     {
@@ -4812,7 +4812,7 @@
               normBolts++;
             }
           }
-          assertEqual(pots, 2, seed + ' landing potions');
+          assertEqual(pots, 3, seed + ' landing potions');
           assertEqual(oils, 1, seed + ' landing oil');
           assertEqual(normBolts, 1, seed + ' landing normal bolts');
           assertEqual(barbBolts, 1, seed + ' landing barbed bolts');
@@ -5689,7 +5689,7 @@
         var mockGrad = { addColorStop: noop };
         var mockCtx = {
           save: noop, restore: noop, translate: noop, rotate: noop, scale: noop, setTransform: noop,
-          fillRect: noop, strokeRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
+          fillRect: noop, rect: noop, clip: noop, strokeRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
           moveTo: noop, lineTo: noop, quadraticCurveTo: noop, arc: noop, ellipse: noop,
           fill: noop, stroke: noop, setLineDash: noop, fillText: noop, strokeText: noop,
           drawImage: noop,
