@@ -499,6 +499,9 @@
     var p = state.player;
     var map = state.map;
 
+    // Class skills start with the real contract
+    if (action.type === 'skill') return { acted: false, events: [], completed: false };
+
     // Room 6 (Stairs): standing on stairs and pressing E completes the tutorial
     if (action.type === 'stairs') {
       if (

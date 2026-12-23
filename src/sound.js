@@ -79,7 +79,7 @@ function create(ctx,dest){
   h:(t,d,f,v)=>voice(music,{type:'noise',t,d:.03,v:v*.18,pluck:1,cut:['highpass',6000]}),
   b:(t,d,f,v)=>voice(music,{type:'sine',f:190,f2:520,t,d:.09,v:v*.45,pluck:1})};
  const note=(e,t)=>INST[e.i](t,e.d,hz(e.n),e.v);
- let k=1;const BOOST={sword:1.8,crossbow:3.2,fire:1.7,hurt:2.8,kill:2.6,item:1.7,silver:2.2,stairs:2.2,clank:5,reload:1.6,swap:5,boom:1.5,aim:1.6,click:2.5};const V=o=>voice(fx,{...o,v:o.v*k});const hit=(n,t)=>{k=BOOST[n]||1;FX[n](t);};
+ let k=1;const BOOST={sword:1.8,crossbow:3.2,fire:1.7,hurt:2.8,kill:2.6,item:1.7,silver:2.2,stairs:2.2,clank:5,slash:1.6,chain:2.4,volley:2.6,ring:1.5,reload:1.6,swap:5,boom:1.5,aim:1.6,click:2.5};const V=o=>voice(fx,{...o,v:o.v*k});const hit=(n,t)=>{k=BOOST[n]||1;FX[n](t);};
  const FX={
   sword:t=>{V({type:'noise',t,d:.07,v:.35,pluck:1,cut:['bandpass',4500,900]});V({f:210,f2:70,t:t+.05,d:.08,v:.3,pluck:1});},
   crossbow:t=>{V({f:900,f2:160,t,d:.06,v:.25,pluck:1});V({type:'noise',t:t+.02,d:.16,v:.25,pluck:1,cut:['bandpass',2500,700]});},
@@ -92,6 +92,10 @@ function create(ctx,dest){
   stairs:t=>[0,1,2,3].forEach(i=>V({type:'noise',t:t+i*.13,d:.05,v:.4-i*.07,pluck:1,cut:['lowpass',900-i*150]})),
   warning:t=>[0,.18].forEach(x=>[57,63].forEach(n=>V({type:'sawtooth',f:hz(n),t:t+x,d:.12,v:.17,cut:['lowpass',1800]}))),
   clank:t=>{V({f:620,f2:560,t,d:.05,v:.12,pluck:1});V({f:930,f2:900,t,d:.1,v:.09,pluck:1});},
+  slash:t=>{V({type:'noise',t,d:.2,v:.42,a:.03,pluck:1,cut:['bandpass',900,5200]});V({f:300,f2:70,t:t+.1,d:.14,v:.26,pluck:1});},
+  chain:t=>{[0,.05,.1,.15].forEach((x,i)=>V({f:1500+i*170,f2:1100,t:t+x,d:.03,v:.09,pluck:1}));V({f:180,f2:60,t:t+.2,d:.12,v:.24,pluck:1});},
+  volley:t=>[0,.055,.11].forEach(x=>{V({f:950,f2:170,t:t+x,d:.06,v:.2,pluck:1});V({type:'noise',t:t+x+.02,d:.1,v:.16,pluck:1,cut:['bandpass',2600,800]});}),
+  ring:t=>{V({type:'noise',t,d:.7,v:.55,a:.03,pluck:1,cut:['lowpass',500,3800]});V({type:'sawtooth',f:70,f2:240,t,d:.35,v:.24,a:.03,pluck:1,cut:['lowpass',900]});},
   reload:t=>[0,.09].forEach((x,i)=>V({type:'noise',t:t+x,d:.03,v:.3,pluck:1,cut:['bandpass',1500+i*900]})),
   swap:t=>V({type:'triangle',f:900,f2:1900,t,d:.12,v:.16,pluck:1}),
   boom:t=>{V({type:'noise',t,d:.45,v:.5,pluck:1,cut:['lowpass',1500,120]});V({type:'sine',f:120,f2:35,t,d:.35,v:.45,pluck:1});},
@@ -121,7 +125,7 @@ const EVENT_SFX = {
 // What the player did sounds at once; what the monsters answer comes a moment later.
 const DELAY = {hurt:.12, aim:.2, warning:.2, boom:.1, bell:.15, roar:.25, kill:.06, relic:.3, item:.05, levelup:.25, death:.2};
 // Quiet things give way when a lot happens in one turn.
-const ORDER = ['death','relic','warning','roar','hurt','boom','bell','levelup','kill','fire','crossbow','clank','sword','stairs','aim','potion','item','reload','swap'];
+const ORDER = ['death','relic','warning','roar','hurt','boom','bell','levelup','kill','ring','slash','volley','chain','fire','crossbow','clank','sword','stairs','aim','potion','item','reload','swap'];
 const MAX_PER_TURN = 5;
 function soundsForTurn(events, action, acted) {
  const got = new Set(), list = events || [];
@@ -131,6 +135,7 @@ function soundsForTurn(events, action, acted) {
    const hit = list.slice(i + 1).find(x => x.type === 'monster_hit' && x.monsterId === e.monsterId);
    got.add(hit && hit.effective !== false ? 'sword' : 'clank');
   }
+  else if (e.type === 'skill_used') got.add(e.skill);
   else if (e.type === 'player_hit') got.add('hurt');
   else if (e.type === 'monster_die') { got.add('kill'); if (e.isBoss) got.add('relic'); }
   else if (e.type === 'pickup') got.add(e.itemType === 'gear' ? 'relic' : 'item');
@@ -141,6 +146,7 @@ function soundsForTurn(events, action, acted) {
   if (action.type === 'crossbow' && !got.has('crossbow')) got.add('reload');
  }
  if (got.has('death')) got.delete('hurt');
+ if (got.has('volley')) got.delete('crossbow');
  return ORDER.filter(n => got.has(n)).slice(0, MAX_PER_TURN).map(name => ({name, wait: DELAY[name] || 0}));
 }
 const AREA_TRACK = {drowned_marsh:'marsh', ash_forest:'forest'};

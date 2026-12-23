@@ -8,6 +8,7 @@
   var ForestRules = NS.ForestRules || (typeof require === 'function' ? require('./forest-rules.js') : null);
   var Smith = NS.Smith || (typeof require === 'function' ? require('./smith.js') : null);
   var Engine = NS.Engine || (typeof require === 'function' ? require('./engine.js') : null);
+  var Skills = NS.Skills || (typeof require === 'function' ? require('./skills.js') : null);
   var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
 
   /**
@@ -184,6 +185,19 @@
           key: 'hint.pill_fire',
           params: { count: hits }
         };
+      }
+    }
+
+    // 3. Class skill pill (floors 1-3): several enemies in reach, or one the chain can drag in
+    if (Skills && state.floor >= 1 && state.floor <= 3) {
+      var sk = Skills.getStatus(state, Engine);
+      if (sk && !sk.reason) {
+        var far =
+          sk.id === 'chain' &&
+          Math.abs(sk.aim.targets[0].x - p.x) + Math.abs(sk.aim.targets[0].y - p.y) > 1;
+        if (far || sk.targets >= 2) {
+          return { id: 'skill', key: 'hint.pill_skill_' + sk.id, params: { count: sk.targets } };
+        }
       }
     }
 

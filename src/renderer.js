@@ -76,6 +76,7 @@
       gasBlasts: [],
       wispBursts: [],
       slamBursts: [],
+      slashes: [],
       bellWaves: [],
       floodSplashes: [],
       doorFlashes: [],
@@ -360,6 +361,7 @@
 
         if (ev.type === 'descend') {
           effects.cones = [];
+          effects.slashes = [];
           effects.snaps = [];
           effects.projectiles = [];
           effects.corpses = [];
@@ -611,6 +613,36 @@
             blade: ev.blade || (state ? state.player.blade : 'steel'),
             oiled: !!ev.oiled
           };
+        } else if (ev.type === 'skill_used') {
+          if (ev.dx !== 0 && ev.skill !== 'ring') cam.lastHoriz = ev.dx > 0 ? 1 : -1;
+          if (ev.skill === 'slash' || ev.skill === 'chain') {
+            playerAnim.shoot = null;
+            playerAnim.attack = {
+              start: now, duration: S ? S.ATTACK_MS : 180, dx: ev.dx, dy: ev.dy, blade: ev.blade, oiled: false
+            };
+          }
+          if (ev.skill === 'ring') {
+            playerAnim.cast = { start: now, duration: S ? S.CAST_MS : 260, dx: cam.lastHoriz, dy: 0 };
+            effects.cones.push({
+              tiles: ev.tiles, originX: ev.x, originY: ev.y, dx: 0, dy: 0, start: now, duration: 420
+            });
+          }
+          if (ev.skill === 'slash' || ev.skill === 'ring') {
+            effects.slashes.push({
+              x: ev.x, y: ev.y, ang: Math.atan2(ev.dy, ev.dx), ring: ev.skill === 'ring', silver: ev.blade === 'silver',
+              start: now, duration: ev.skill === 'ring' ? 420 : 260
+            });
+          }
+          if (!reduced) {
+            for (var sk = 0; ev.skill === 'ring' && sk < 28; sk++) {
+              var ra = (sk / 28) * Math.PI * 2;
+              spawnBurstParticles((ev.x + 0.5) * TILE_SIZE, (ev.y + 0.5) * TILE_SIZE, 1, now, {
+                angleMin: ra - 0.1, angleMax: ra + 0.1, speedMin: 110, speedMax: 190, gravity: -20,
+                sizeMin: 2.2, sizeMax: 4.5, durMin: 260, durMax: 440, spreadX: 6, spreadY: 6,
+                colors: ['#ff7b24', '#ffc74d', '#fff0a8'], shape: 'circle'
+              });
+            }
+          }
         } else if (ev.type === 'player_shoot') {
           if (ev.dx !== 0) {
             cam.lastHoriz = ev.dx > 0 ? 1 : -1;
@@ -1096,6 +1128,7 @@
       effects.floats = [];
       effects.flashes = [];
       effects.cones = [];
+      effects.slashes = [];
       effects.snaps = [];
       effects.projectiles = [];
       effects.particles = [];
@@ -5905,6 +5938,43 @@
       ctx.restore();
     }
 
+    // Wide Slash: a crescent sweeping across three tiles. Fire Ring: a circle racing outward.
+    function drawSlashes(camX, camY, now) {
+      if (effects.slashes.length === 0) return;
+      var reduced = prefersReducedMotion();
+      effects.slashes = effects.slashes.filter(function (s) {
+        return now - s.start < s.duration;
+      });
+      effects.slashes.forEach(function (s) {
+        var age = Math.max(0, (now - s.start) / s.duration);
+        var grow = reduced ? 1 : 1 - Math.pow(1 - age, 3);
+        ctx.save();
+        ctx.translate((s.x + 0.5) * TILE_SIZE - camX, (s.y + 0.5) * TILE_SIZE - camY);
+        ctx.globalAlpha = 1 - age * age;
+        if (s.ring) {
+          ctx.strokeStyle = '#ffb347';
+          ctx.lineWidth = 9 * (1 - age) + 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, TILE_SIZE * (0.3 + 1.25 * grow), 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          ctx.rotate(s.ang);
+          var from = -1.15;
+          var to = from + 2.3 * grow;
+          var r = TILE_SIZE * 1.45;
+          ctx.fillStyle = s.silver ? '#cfeaff' : '#fff1cc';
+          ctx.shadowColor = s.silver ? '#7cc4ff' : '#ffb648';
+          ctx.shadowBlur = 10;
+          ctx.beginPath();
+          ctx.arc(0, 0, r, from, to);
+          ctx.arc(-TILE_SIZE * 0.32, 0, r * 0.98, to * 0.94, from * 0.94, true);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      });
+    }
+
     function drawFireCones(camX, camY, now) {
       var reduced = prefersReducedMotion();
       var activeCones = [];
@@ -6837,6 +6907,7 @@
       drawFerrymanStuckChains(state, camX, camY);
       drawBellEffectsAndWarnings(state, startCol, endCol, startRow, endRow, camX, camY, now, lang);
       drawRootSnaps(camX, camY, now);
+      drawSlashes(camX, camY, now);
       drawProjectiles(camX, camY, now);
 
       // 8. Flying picked-up items

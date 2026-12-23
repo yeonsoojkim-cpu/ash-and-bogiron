@@ -79,6 +79,10 @@
       btnPotion: document.getElementById('btn-potion'),
       btnOil: document.getElementById('btn-oil'),
       btnFire: document.getElementById('btn-fire'),
+      btnSkill: document.getElementById('btn-skill'),
+      skillName: document.getElementById('skill-name'),
+      skillCost: document.getElementById('skill-cost'),
+      kitSkill: document.getElementById('kit-skill'),
       btnStairs: document.getElementById('btn-stairs'),
       potionCount: document.getElementById('potion-count'),
       oilCount: document.getElementById('oil-count'),
@@ -425,6 +429,14 @@
           els.kitDesc.textContent = t('kit.' + selectedKit + '.desc') + ' ' + t('kit.' + selectedKit + '.story');
           els.kitDesc.classList.remove('kit-desc-locked');
         }
+      }
+      if (els.kitSkill) {
+        // A locked class still shows what its skill would do
+        var skillId = NS.Skills.SKILLS[lockedKitHintId || selectedKit].id;
+        els.kitSkill.textContent = t('title.kit_skill', {
+          name: t('skill.' + skillId + '.name'),
+          desc: t('skill.' + skillId + '.desc', { cost: 7 })
+        });
       }
     }
 
@@ -1565,6 +1577,17 @@
       els.btnPotion.disabled = p.potions <= 0 || state.status !== 'playing';
       els.btnOil.disabled = p.oils <= 0 || state.status !== 'playing';
       els.btnFire.disabled = p.stamina < stats.fireCost || state.status !== 'playing';
+      if (els.btnSkill) {
+        var skill = NS.Skills.getStatus(state, NS.Engine);
+        els.btnSkill.classList.toggle('hidden', !skill);
+        if (skill) {
+          els.skillName.textContent = t('hud.btn_skill', { name: t('skill.' + skill.id + '.name') });
+          els.skillCost.textContent = t('hud.fire_cost', { cost: skill.cost });
+          els.btnSkill.title = t('skill.' + skill.id + '.desc', { cost: skill.cost });
+          els.btnSkill.disabled = state.status !== 'playing' || (!!skill.reason && skill.reason !== 'no_target');
+          els.btnSkill.classList.toggle('skill-ready', !skill.reason && state.status === 'playing');
+        }
+      }
       var onStairs =
         state.map.tiles[NS.MapGen.idx(p.x, p.y, state.map.width)] === NS.MapGen.TILE.STAIRS;
       els.btnStairs.disabled = !onStairs || state.status !== 'playing';
@@ -2544,6 +2567,9 @@
     });
     els.btnOil.addEventListener('click', function () {
       dispatchAction({ type: 'oil' });
+    });
+    els.btnSkill.addEventListener('click', function () {
+      dispatchAction({ type: 'skill' });
     });
     els.btnFire.addEventListener('click', function () {
       dispatchAction({ type: 'fire' });

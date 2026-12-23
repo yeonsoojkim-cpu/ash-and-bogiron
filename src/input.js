@@ -221,6 +221,8 @@
         return { type: 'action', action: { type: 'oil' }, preventDefault: true };
       case 'KeyF':
         return { type: 'action', action: { type: 'fire' }, preventDefault: true };
+      case 'KeyZ':
+        return { type: 'action', action: { type: 'skill' }, preventDefault: true };
       case 'KeyX':
         return { type: 'action', action: { type: 'crossbow' }, preventDefault: true };
       case 'KeyC':
@@ -265,6 +267,9 @@
     }
     if (key === 'f' || key === 'F') {
       return { type: 'action', action: { type: 'fire' }, preventDefault: true };
+    }
+    if (key === 'z' || key === 'Z') {
+      return { type: 'action', action: { type: 'skill' }, preventDefault: true };
     }
     if (key === 'x' || key === 'X') {
       return { type: 'action', action: { type: 'crossbow' }, preventDefault: true };

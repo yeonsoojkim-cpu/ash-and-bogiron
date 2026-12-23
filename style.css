@@ -498,6 +498,20 @@ html[lang='ko'] .summary-val {
   color: #f0cc80;
 }
 
+.skill-btn.skill-ready {
+  border-color: #ffb648;
+  background: #4a2f12;
+  color: #fff0c2;
+}
+
+.kit-desc.kit-skill {
+  color: #f0c674;
+}
+
+.kit-desc:has(+ .kit-skill) {
+  margin-bottom: 2px;
+}
+
 .crossbow-btn.crossbow-loaded {
   border-color: var(--gold);
   background: #2f2518;

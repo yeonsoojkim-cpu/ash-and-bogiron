@@ -15,6 +15,7 @@
   var Progress = NS.Progress || (typeof require === 'function' ? require('./progress.js') : null);
   var Waypoint = NS.Waypoint || (typeof require === 'function' ? require('./waypoint.js') : null);
   var Route = NS.Route || (typeof require === 'function' ? require('./route.js') : null);
+  var Skills = NS.Skills || (typeof require === 'function' ? require('./skills.js') : null);
   var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
 
   var MAX_FLOOR = 5;
@@ -829,6 +830,12 @@
     var xpGain = grantXp ? (monster.xp || 0) : 0;
     if (xpGain > 0) {
       state.player.xp += xpGain;
+      if (Skills) {
+        state.player.stamina = Math.min(
+          state.player.maxStamina,
+          state.player.stamina + Skills.STAMINA_PER_KILL
+        );
+      }
     }
     pushEvent(events, 'monster_die', {
       monsterId: monster.id,
@@ -1047,10 +1054,11 @@
     }
   }
 
-  function attackMonster(state, monster, events) {
+  // opts (skills only): { skill, damageMult } — same blade, oil and perk rules as a normal hit
+  function attackMonster(state, monster, events, opts) {
     var player = state.player;
     var targetSize = MapGen.getMonsterSize(monster);
-    pushEvent(events, 'player_attack', {
+    if (!opts) pushEvent(events, 'player_attack', {
       x: player.x,
       y: player.y,
       targetX: monster.x,
@@ -1075,6 +1083,9 @@
     }
 
     var calc = computePlayerMeleeDamage(state, monster);
+    if (opts && opts.damageMult) {
+      calc.damage = Math.max(1, Math.round(calc.damage * opts.damageMult));
+    }
     if (calc.emberMarkActive) {
       monster.emberMarkTurns = 0;
     }
@@ -1449,7 +1460,29 @@
       return true;
     }
 
+    var hitCount = burnTiles(state, events, cone, { source: 'fire_spell' });
+
+    if (hitCount === 0) {
+      addLog(state, 'log.fire_empty', {}, 'fire');
+    }
+    if (MarshRules) {
+      MarshRules.processFireAtEvents(state, events, evStart, getMarshHooks());
+    }
+    if (ForestRules) {
+      ForestRules.processFireAtEvents(state, events, evStart, getMarshHooks());
+    }
+    return true;
+  }
+
+  // Fire damage to every monster on these tiles (fire cone and Fire Ring). Returns how many were touched.
+  function burnTiles(state, events, cone, opts) {
+    var player = state.player;
+    var stats = getStats(player);
     var hasPitchHeart = hasPerk(player, 'pitch_heart');
+    var burnTurns = Math.max(
+      opts.burnTurns || 0,
+      hasPitchHeart ? (MarshRules ? MarshRules.PITCH_HEART_BURN_TURNS : 2) : 0
+    );
     var hasEmberMark = hasPerk(player, 'ember_mark');
     var hitCount = 0;
     var hitIds = {};
@@ -1481,7 +1514,8 @@
         });
         continue;
       }
-      var fireDmg = Ferryman ? Ferryman.applyStuckBonus(stats.fireDamage, m) : stats.fireDamage;
+      var fireRaw = Math.max(1, Math.round(stats.fireDamage * (opts.damageMult || 1)));
+      var fireDmg = Ferryman ? Ferryman.applyStuckBonus(fireRaw, m) : fireRaw;
       if (Smith && m.kind === 'smith') {
         fireDmg = Smith.modifySmithDamage(fireDmg, m, { isFire: true });
       }
@@ -1503,15 +1537,15 @@
         fromY: player.y
       });
       if (m.hp <= 0) {
-        handleMonsterDeath(state, m, events, { source: 'fire_spell' });
+        handleMonsterDeath(state, m, events, { source: opts.source });
       } else {
         cancelSlingerAimOnDamage(state, m, events);
         checkBossPhase2(state, m, events);
         if (MarshRules) {
           MarshRules.breakLeechLatchOnDamage(state, m, events, getMarshHooks());
         }
-        if (hasPitchHeart) {
-          m.burnTurns = Math.max(m.burnTurns || 0, MarshRules ? MarshRules.PITCH_HEART_BURN_TURNS : 2);
+        if (burnTurns > 0) {
+          m.burnTurns = Math.max(m.burnTurns || 0, burnTurns);
           addLog(state, 'log.monster_burning', monsterParams(m), 'fire');
           pushEvent(events, 'float_text', {
             x: m.x,
@@ -1545,17 +1579,7 @@
         }
       }
     }
-
-    if (hitCount === 0) {
-      addLog(state, 'log.fire_empty', {}, 'fire');
-    }
-    if (MarshRules) {
-      MarshRules.processFireAtEvents(state, events, evStart, getMarshHooks());
-    }
-    if (ForestRules) {
-      ForestRules.processFireAtEvents(state, events, evStart, getMarshHooks());
-    }
-    return true;
+    return hitCount;
   }
 
   function useCrossbow(state, events) {
@@ -1601,7 +1625,6 @@
     }
 
     // Firing when loaded
-    var evStart = events.length;
     var firedBolt = player.loadedBolt || 'normal';
     var dx = player.facing && player.facing.dx ? player.facing.dx : 0;
     var dy = player.facing && player.facing.dy ? player.facing.dy : 0;
@@ -1616,7 +1639,54 @@
       dy: dy,
       boltType: firedBolt
     });
+    shootBolt(state, events, stats, firedBolt, dx, dy, stats.crossbowRange, null, 1);
+    return true;
+  }
 
+  // Crossbowman's fan: spare bolts first, the loaded one only when those run short
+  function shootVolley(state, events, lines, damageMult) {
+    var player = state.player;
+    var stats = getStats(player);
+    var dx = player.facing.dx;
+    var dy = player.facing.dy;
+    var bolts = [];
+    var open = lines.filter(function (l) {
+      return l.length > 0;
+    });
+    var order = [player.selectedBolt || 'normal', 'normal', 'barbed', 'fire'];
+    for (var o = 0; o < order.length; o++) {
+      while (bolts.length < open.length && getBoltCount(player, order[o]) > 0) {
+        setBoltCount(player, order[o], getBoltCount(player, order[o]) - 1);
+        bolts.push(order[o]);
+      }
+    }
+    if (bolts.length < open.length && player.crossbowLoaded) {
+      bolts.push(player.loadedBolt || 'normal');
+      player.crossbowLoaded = false;
+      player.loadedBolt = null;
+    }
+    if (getBoltCount(player, player.selectedBolt || 'normal') <= 0) player.selectedBolt = 'normal';
+    // Lines with an enemy come first, so a short supply is not wasted
+    var busy = open.filter(function (l) {
+      return l.some(function (c) {
+        return !!monsterAt(state, c.x, c.y);
+      });
+    });
+    var idle = open.filter(function (l) {
+      return busy.indexOf(l) === -1;
+    });
+    var use = busy.concat(idle).slice(0, bolts.length);
+    pushEvent(events, 'player_shoot', { x: player.x, y: player.y, dx: dx, dy: dy, boltType: bolts[0] });
+    for (var i = 0; i < use.length; i++) {
+      if (state.status !== 'playing' && state.status !== 'levelup') break;
+      shootBolt(state, events, stats, bolts[i], dx, dy, use[i].length, use[i], damageMult);
+    }
+  }
+
+  // One bolt in flight. `line` (tiles) replaces the straight path for fan bolts.
+  function shootBolt(state, events, stats, firedBolt, dx, dy, range, line, damageMult) {
+    var player = state.player;
+    var evStart = events.length;
     var map = state.map;
     var pathTiles = [];
     var lastOpenTile = null;
@@ -1624,9 +1694,9 @@
     var hitTile = null;
     var passedMist = {};
 
-    for (var step = 1; step <= stats.crossbowRange; step++) {
-      var tx = player.x + dx * step;
-      var ty = player.y + dy * step;
+    for (var step = 1; step <= range; step++) {
+      var tx = line ? line[step - 1].x : player.x + dx * step;
+      var ty = line ? line[step - 1].y : player.y + dy * step;
       if (!MapGen.inBounds(tx, ty, map.width, map.height)) break;
       var bTile = map.tiles[MapGen.idx(tx, ty, map.width)];
       if (bTile === MapGen.TILE.WALL || bTile === MapGen.TILE.POST || bTile === MapGen.TILE.TROUGH) break;
@@ -1721,7 +1791,7 @@
       return true;
     }
 
-    var boltRaw = stats.crossbowDamage;
+    var boltRaw = Math.max(1, Math.round(stats.crossbowDamage * damageMult));
     if ((hitMonster.emberMarkTurns || 0) > 0) {
       boltRaw += EMBER_MARK_BONUS;
       hitMonster.emberMarkTurns = 0;
@@ -1918,8 +1988,8 @@
     var player = state.player;
     var stats = getStats(player);
 
-    // Stamina regeneration (skip regen on the turn fire was cast)
-    if (actionType !== 'fire') {
+    // Stamina regeneration (none on the turn fire or a class skill was used)
+    if (actionType !== 'fire' && actionType !== 'skill') {
       var gain = actionType === 'wait' ? stats.waitStaminaBonus : 1;
       player.stamina = Math.min(player.maxStamina, player.stamina + gain);
     }
@@ -2952,6 +3022,24 @@
     return cachedMarshHooks;
   }
 
+  var cachedSkillHooks = null;
+  function getSkillHooks() {
+    if (!cachedSkillHooks) {
+      var h = getMarshHooks();
+      cachedSkillHooks = {
+        addLog: addLog,
+        pushEvent: pushEvent,
+        canMonsterEnter: canMonsterEnter,
+        clearAim: h.clearAim,
+        attackMonster: attackMonster,
+        burnTiles: burnTiles,
+        shootVolley: shootVolley,
+        engine: NS.Engine
+      };
+    }
+    return cachedSkillHooks;
+  }
+
   function singleMonsterAction(state, monster, events) {
     if (state.status !== 'playing' || monster.hp <= 0) return;
 
@@ -3238,6 +3326,9 @@
       });
     } else if (action.type === 'fire') {
       acted = castFire(state, events);
+      if (!acted) return { acted: false, events: events };
+    } else if (action.type === 'skill') {
+      acted = Skills ? Skills.useSkill(state, events, getSkillHooks()) : false;
       if (!acted) return { acted: false, events: events };
     } else if (action.type === 'crossbow') {
       acted = useCrossbow(state, events);
