@@ -330,6 +330,11 @@
       ? selectHunterOverlays(gearList, resolvedDir, avail)
       : { beforeSword: [], afterSword: [] };
 
+    // Gauntlets replace the prisoner's shackles: same body without the dangling chains
+    if (spriteName && overlays.afterSword.length > 0 && avail(spriteName + '_unchained')) {
+      spriteName += '_unchained';
+    }
+
     return {
       requestedDir: requestedDir,
       resolvedDir: resolvedDir,

@@ -486,6 +486,14 @@
         assertEqual(poseDfb.resolvedDir, 'side');
 
         // Without any hunter sprite: null (canvas fallback uses requestedDir up/down/side)
+        // Gauntlets take the shackles off in every direction, other gear keeps them on
+        var always = function () { return true; };
+        [['side', 'hunter'], ['up', 'hunter_up'], ['down', 'hunter_down']].forEach(function (v) {
+          assertEqual(Sprites.selectHunterPose(v[0], [], always).spriteName, v[1], v[0] + ' starts shackled');
+          assertEqual(Sprites.selectHunterPose(v[0], ['bog_boots'], always).spriteName, v[1], v[0] + ' boots keep shackles');
+          assertEqual(Sprites.selectHunterPose(v[0], ['whetstone_gloves'], always).spriteName, v[1] + '_unchained', v[0] + ' gauntlets remove shackles');
+        });
+
         var poseNone = Sprites.selectHunterPose({ dx: 0, dy: -1 }, allGear, makeAvail([]));
         assertEqual(poseNone.spriteName, null);
         assertEqual(poseNone.resolvedDir, 'up');
