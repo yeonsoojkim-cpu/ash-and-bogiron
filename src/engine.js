@@ -394,10 +394,13 @@
       floorSeeds.push(seedStr + ':floor:' + (f + 1) + ':' + rng.nextUint32());
     }
     var unlocked = Array.isArray(options.unlocked) ? options.unlocked.slice() : [];
+    var difficulty = options.difficulty === 'easy' ? 'easy' : 'normal';
+    var startHp = difficulty === 'easy' ? 63 : 42;
 
     var state = {
       seed: seedStr,
       rng: rng,
+      difficulty: difficulty,
       floorSeeds: floorSeeds,
       contract: contract,
       areaIndex: 0,
@@ -408,6 +411,14 @@
       status: 'playing', // 'playing' | 'levelup' | 'village' | 'dead' | 'victory'
       causeOfDeath: null,
       causeOfDeathInfo: null,
+      hintFlags: {
+        wrongBladeExplained: false
+      },
+      runStats: {
+        wrongHitsByKind: {},
+        rightHitsByKind: {},
+        adjacentAtDeath: 0
+      },
       spawnedGearIds: {},
       unlocked: unlocked,
       village: null,
@@ -421,8 +432,8 @@
       player: {
         x: 0,
         y: 0,
-        hp: 42,
-        maxHp: 42,
+        hp: startHp,
+        maxHp: startHp,
         stamina: 10,
         maxStamina: 10,
         toxicity: 0,
@@ -486,6 +497,9 @@
     if (options.marshBlast && stats.marshBlastHalf) {
       amount = Math.ceil(amount / 2);
     }
+    if (state.difficulty === 'easy' && options.kind !== 'toxic') {
+      amount = Math.max(1, Math.ceil(amount * 0.7));
+    }
     player.hp = Math.max(0, player.hp - amount);
     pushEvent(events, 'player_hit', {
       x: player.x,
@@ -518,6 +532,19 @@
       state.causeOfDeath = I18n
         ? I18n.resolveCauseOfDeath('en', causeInfo)
         : causeInfo.key;
+      if (!state.runStats) {
+        state.runStats = { wrongHitsByKind: {}, rightHitsByKind: {}, adjacentAtDeath: 0 };
+      }
+      var adjCount = 0;
+      if (state.map && Array.isArray(state.map.monsters)) {
+        for (var ai = 0; ai < state.map.monsters.length; ai++) {
+          var am = state.map.monsters[ai];
+          if (am.hp > 0 && MapGen.distanceToMonster(am, player.x, player.y) === 1) {
+            adjCount++;
+          }
+        }
+      }
+      state.runStats.adjacentAtDeath = adjCount;
       addLog(state, 'log.fall_dark', { causeInfo: causeInfo }, 'danger');
       pushEvent(events, 'death', { causeInfo: causeInfo });
     }
@@ -912,6 +939,17 @@
     monster.hp = Math.max(0, monster.hp - calc.damage);
     monster.awake = true;
 
+    if (!state.runStats) {
+      state.runStats = { wrongHitsByKind: {}, rightHitsByKind: {}, adjacentAtDeath: 0 };
+    }
+    if (calc.effective) {
+      state.runStats.rightHitsByKind[monster.kind] =
+        (state.runStats.rightHitsByKind[monster.kind] || 0) + 1;
+    } else {
+      state.runStats.wrongHitsByKind[monster.kind] =
+        (state.runStats.wrongHitsByKind[monster.kind] || 0) + 1;
+    }
+
     if (calc.oilActive) {
       player.oilCharges[player.blade] = Math.max(0, player.oilCharges[player.blade] - 1);
       if (player.oilCharges[player.blade] === 0) {
@@ -919,6 +957,8 @@
       }
     }
 
+    var recBlade = monster.category === 'cursed' ? 'silver' : 'steel';
+    var recKey = recBlade === 'silver' ? '2' : '1';
     var hitParams = monsterParams(monster);
     hitParams.bladeKey = player.blade;
     hitParams.amount = calc.damage;
@@ -931,6 +971,16 @@
       );
     } else {
       addLog(state, 'log.melee_wrong_blade', hitParams, 'warn');
+      if (!state.isTutorial) {
+        if (!state.hintFlags) state.hintFlags = { wrongBladeExplained: false };
+        if (!state.hintFlags.wrongBladeExplained) {
+          state.hintFlags.wrongBladeExplained = true;
+          var tipParams = monsterParams(monster);
+          tipParams.bladeKey = recBlade;
+          tipParams.key = recKey;
+          addLog(state, 'log.wrong_blade_tip', tipParams, 'warn');
+        }
+      }
     }
 
     pushEvent(events, 'monster_hit', {
@@ -941,6 +991,7 @@
       size: MapGen.getMonsterSize(monster),
       amount: calc.damage,
       effective: calc.effective,
+      recommendedKey: recKey,
       oiled: calc.oilActive,
       fromX: player.x,
       fromY: player.y
@@ -970,7 +1021,7 @@
     }
 
     // Wolf switches to fleeing when badly hurt
-    if (monster.kind === 'wolf') {
+    if (monster.kind === 'wolf' && !monster.noFlee) {
       var threshold = Math.ceil(monster.maxHp * Content.MONSTERS.wolf.fleeThreshold);
       if (monster.hp <= threshold && !monster.fleeing) {
         monster.fleeing = true;
@@ -1312,7 +1363,7 @@
         if (m.kind === 'wraith') {
           m.intangibleTurns = Content.MONSTERS.wraith.intangibleTurns;
           addLog(state, 'log.wraith_fire_mist', monsterParams(m), 'warn');
-        } else if (m.kind === 'wolf') {
+        } else if (m.kind === 'wolf' && !m.noFlee) {
           var fleeHp = Math.ceil(m.maxHp * Content.MONSTERS.wolf.fleeThreshold);
           if (m.hp <= fleeHp && !m.fleeing) {
             m.fleeing = true;
@@ -2712,9 +2763,11 @@
       MarshRules.wispAct(state, monster, events, isPinned, getMarshHooks());
     } else if (monster.kind === 'wolf') {
       // Wolf fleeing behaviour when badly hurt
-      var fleeHp = Math.ceil(monster.maxHp * Content.MONSTERS.wolf.fleeThreshold);
-      if (monster.hp <= fleeHp) {
-        monster.fleeing = true;
+      if (!monster.noFlee) {
+        var fleeHp = Math.ceil(monster.maxHp * Content.MONSTERS.wolf.fleeThreshold);
+        if (monster.hp <= fleeHp) {
+          monster.fleeing = true;
+        }
       }
       if (monster.fleeing) {
         if (!isPinned) {

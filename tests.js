@@ -3,8 +3,9 @@
 // CLI test runner (works with `bun tests.js` or `node tests.js`)
 var TestsCore = require('./src/tests-core.js');
 var TestsDecor = require('./src/tests-decor.js');
+var TestsTutorial = require('./src/tests-tutorial.js');
 
-var suites = [TestsCore.runAllTests(), TestsDecor.runAllTests()];
+var suites = [TestsCore.runAllTests(), TestsDecor.runAllTests(), TestsTutorial.runAllTests()];
 var total = 0;
 var passed = 0;
 var failed = 0;

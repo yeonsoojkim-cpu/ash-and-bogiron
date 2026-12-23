@@ -1,0 +1,248 @@
+(function (root) {
+  'use strict';
+
+  var NS = (root.AshBogiron = root.AshBogiron || {});
+  var Content = NS.Content || (typeof require === 'function' ? require('./content.js') : null);
+  var MapGen = NS.MapGen || (typeof require === 'function' ? require('./mapgen.js') : null);
+  var MarshRules = NS.MarshRules || (typeof require === 'function' ? require('./marsh-rules.js') : null);
+  var Engine = NS.Engine || (typeof require === 'function' ? require('./engine.js') : null);
+  var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
+
+  /**
+   * Returns a sword key-cap hint ({ key: '1'|'2', blade: 'steel'|'silver' })
+   * for an awake enemy within 2 tiles when the held sword is the wrong one.
+   * Returns null when hints are disabled, in tutorial, enemy is asleep/far,
+   * or the held blade is already effective.
+   */
+  function getEnemySwordHint(state, monster, hintsEnabled) {
+    if (hintsEnabled === false) return null;
+    if (!state || !state.player || state.isTutorial) return null;
+    if (!monster || monster.hp <= 0 || !monster.awake) return null;
+
+    var dist = MapGen.distanceToMonster(monster, state.player.x, state.player.y);
+    if (dist > 2) return null;
+
+    if (Engine.isBladeEffective(state.player.blade, monster.category)) {
+      return null;
+    }
+
+    if (monster.category === 'cursed') {
+      return { key: '2', blade: 'silver' };
+    }
+    return { key: '1', blade: 'steel' };
+  }
+
+  /**
+   * Counts distinct visible living non-mist monsters that would be hit by
+   * Hearthspark fire right now.
+   */
+  function countVisibleEnemiesInFireCone(state) {
+    if (!state || !state.map || !state.player) return 0;
+    var cone = Engine.getFireConeTiles(state);
+    if (!cone || cone.length === 0) return 0;
+
+    var seen = {};
+    var count = 0;
+    for (var i = 0; i < cone.length; i++) {
+      var m = Engine.monsterAt(state, cone[i].x, cone[i].y);
+      if (!m || m.hp <= 0 || seen[m.id]) continue;
+      if ((m.intangibleTurns || 0) > 0) continue;
+      if (!Engine.isMonsterVisible(state, m)) continue;
+      seen[m.id] = true;
+      count++;
+    }
+    return count;
+  }
+
+  /**
+   * Picks at most one contextual HUD hint pill for the real game:
+   * 1. Low health (<= 35%) with potions and safe toxicity -> Press Q to heal
+   * 2. Fire (floors 1-3 only): >= 2 visible enemies in fire cone & enough stamina -> F: burn N enemies
+   */
+  function getHudHintPill(state, hintsEnabled) {
+    if (hintsEnabled === false) return null;
+    if (!state || state.status !== 'playing' || state.isTutorial || !state.player) {
+      return null;
+    }
+
+    var p = state.player;
+    var stats = Engine.getStats(p);
+
+    // 1. Low health pill (at 35% or less, with potions and safe toxicity)
+    if (
+      p.hp > 0 &&
+      p.hp <= p.maxHp * 0.35 &&
+      (p.potions || 0) > 0 &&
+      p.toxicity <= stats.toxThreshold &&
+      p.toxicity + stats.potionTox <= stats.toxThreshold
+    ) {
+      return {
+        id: 'low_hp',
+        key: 'hint.pill_heal',
+        params: {}
+      };
+    }
+
+    // 2. Fire pill (floors 1-3 only, >= 2 visible enemies in cone right now, enough stamina, safe)
+    if (
+      state.floor >= 1 &&
+      state.floor <= 3 &&
+      p.stamina >= stats.fireCost &&
+      (!MarshRules || MarshRules.canCastFireHere(state)) &&
+      (!MarshRules || !MarshRules.wouldFireHurtPlayerWithGas(state))
+    ) {
+      var hits = countVisibleEnemiesInFireCone(state);
+      if (hits >= 2) {
+        return {
+          id: 'fire_multi',
+          key: 'hint.pill_fire',
+          params: { count: hits }
+        };
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Picks one concrete death tip based on what happened in the run.
+   * Covers: toxicity, marked tile (root), gas, slinger shot, Ferryman, boss,
+   * leech, toad, wisp, wrong sword mostly used vs killer, unused potions,
+   * surrounded (fight in corridor), plus killer-specific fallback.
+   */
+  function pickDeathTip(state) {
+    if (!state) {
+      return { id: 'generic', key: 'tip.death_generic', params: {} };
+    }
+    var causeInfo = state.causeOfDeathInfo || null;
+    var causeKey = causeInfo && causeInfo.key ? causeInfo.key : '';
+    var causeParams = causeInfo && causeInfo.params ? causeInfo.params : {};
+    var killerKind = causeParams.monsterKind || null;
+    var runStats = state.runStats || {};
+    var wrongMap = runStats.wrongHitsByKind || {};
+    var rightMap = runStats.rightHitsByKind || {};
+    var adjAtDeath = runStats.adjacentAtDeath || 0;
+
+    // 1. Direct hazard / special-attack causes
+    if (causeKey === 'death.toxicity') {
+      return { id: 'toxicity', key: 'tip.death_toxicity', params: {} };
+    }
+    if (causeKey === 'death.root') {
+      return { id: 'marked_tile', key: 'tip.death_marked_tile', params: {} };
+    }
+    if (causeKey === 'death.gas') {
+      return { id: 'gas', key: 'tip.death_gas', params: {} };
+    }
+    if (causeKey === 'death.wisp_burst') {
+      return { id: 'wisp', key: 'tip.death_wisp', params: {} };
+    }
+    if (causeKey === 'death.slinger_shot') {
+      return { id: 'slinger', key: 'tip.death_slinger', params: {} };
+    }
+    if (
+      causeKey === 'death.ferryman_hook' ||
+      causeKey === 'death.ferryman_melee' ||
+      causeKey === 'death.ferryman_drowned' ||
+      killerKind === 'ferryman'
+    ) {
+      return { id: 'ferryman', key: 'tip.death_ferryman', params: {} };
+    }
+    if (causeKey === 'death.leech_drain' || killerKind === 'leech') {
+      return { id: 'leech', key: 'tip.death_leech', params: {} };
+    }
+    if (causeKey === 'death.toad_tongue' || killerKind === 'toad') {
+      return { id: 'toad', key: 'tip.death_toad', params: {} };
+    }
+    if (killerKind === 'boss') {
+      return { id: 'boss', key: 'tip.death_boss', params: {} };
+    }
+    if (killerKind === 'wisp') {
+      return { id: 'wisp', key: 'tip.death_wisp', params: {} };
+    }
+
+    // 2. Killer was mostly hit with the wrong sword
+    if (killerKind) {
+      var wrongHits = wrongMap[killerKind] || 0;
+      var rightHits = rightMap[killerKind] || 0;
+      if (wrongHits > 0 && wrongHits >= rightHits) {
+        var mSpec = Content && Content.MONSTERS ? Content.MONSTERS[killerKind] : null;
+        var isCursed = mSpec ? mSpec.category === 'cursed' : false;
+        return {
+          id: isCursed ? 'wrong_sword_silver' : 'wrong_sword_steel',
+          key: isCursed ? 'tip.death_wrong_sword_silver' : 'tip.death_wrong_sword_steel',
+          params: {
+            monsterKind: killerKind,
+            bossIndex: typeof causeParams.bossIndex === 'number' ? causeParams.bossIndex : null,
+            monsterFallback: causeParams.monsterFallback || null
+          }
+        };
+      }
+    }
+
+    // 3. Died with unused potions (while not already over toxicity threshold)
+    var p = state.player || null;
+    if (p && (p.potions || 0) > 0) {
+      var stats = Engine.getStats(p);
+      if (p.toxicity <= stats.toxThreshold) {
+        return {
+          id: 'unused_potions',
+          key: 'tip.death_unused_potions',
+          params: { count: p.potions }
+        };
+      }
+    }
+
+    // 4. Surrounded by 2+ enemies at death
+    if (adjAtDeath >= 2) {
+      return { id: 'surrounded', key: 'tip.death_surrounded', params: {} };
+    }
+
+    // 5. Killer-type specific tips
+    if (killerKind === 'wraith') {
+      return { id: 'wraith', key: 'tip.death_wraith', params: {} };
+    }
+    if (killerKind === 'drowned') {
+      return { id: 'drowned', key: 'tip.death_drowned', params: {} };
+    }
+    if (killerKind === 'wolf') {
+      return { id: 'wolf', key: 'tip.death_wolf', params: {} };
+    }
+    if (killerKind === 'slinger') {
+      return { id: 'slinger', key: 'tip.death_slinger', params: {} };
+    }
+
+    return { id: 'generic', key: 'tip.death_generic', params: {} };
+  }
+
+  function formatDeathTip(lang, tip) {
+    if (!tip || !I18n) return '';
+    var p = tip.params || {};
+    var resolved = {};
+    for (var k in p) {
+      if (Object.prototype.hasOwnProperty.call(p, k)) {
+        resolved[k] = p[k];
+      }
+    }
+    if (p.monsterKind) {
+      resolved.monster = I18n.resolveMonsterName(
+        lang,
+        p.monsterKind,
+        p.bossIndex,
+        p.monsterFallback
+      );
+    }
+    return I18n.t(lang, tip.key, resolved);
+  }
+
+  NS.Hints = {
+    getEnemySwordHint: getEnemySwordHint,
+    countVisibleEnemiesInFireCone: countVisibleEnemiesInFireCone,
+    getHudHintPill: getHudHintPill,
+    pickDeathTip: pickDeathTip,
+    formatDeathTip: formatDeathTip
+  };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = NS.Hints;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : window);

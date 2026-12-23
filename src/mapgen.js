@@ -628,6 +628,10 @@
       monsters[pickIdx] = makeMonster('slinger', oldM.id, oldM.x, oldM.y, floor);
     }
 
+    if (floor === 1) {
+      monsters = pruneFloor1Monsters(monsters, monsterGroupIds, dist, w);
+    }
+
     return {
       floor: floor,
       width: w,
@@ -641,6 +645,170 @@
       items: items,
       monsters: monsters
     };
+  }
+
+  // Pure, zero-RNG post-pass for Floor 1 only:
+  // - no monster closer than 7 walking steps to startPos
+  // - at most 1 wraith
+  // - no group (same room or nearby spatial cluster) larger than 2
+  // - at most 6 monsters left
+  // - keep a mix of beasts and cursed
+  function pruneFloor1Monsters(monsters, monsterGroupIds, dist, w) {
+    var entries = [];
+    for (var i = 0; i < monsters.length; i++) {
+      var m = monsters[i];
+      var d = dist[idx(m.x, m.y, w)];
+      if (d < 7) continue;
+      entries.push({
+        monster: m,
+        groupId: monsterGroupIds[i],
+        walkDist: d,
+        order: i
+      });
+    }
+
+    // 1. At most 1 wraith (keep the farthest from start)
+    var wraiths = [];
+    for (var wi = 0; wi < entries.length; wi++) {
+      if (entries[wi].monster.kind === 'wraith') wraiths.push(entries[wi]);
+    }
+    if (wraiths.length > 1) {
+      wraiths.sort(function (a, b) {
+        return b.walkDist - a.walkDist || a.order - b.order;
+      });
+      var keepWraithId = wraiths[0].monster.id;
+      entries = entries.filter(function (e) {
+        return e.monster.kind !== 'wraith' || e.monster.id === keepWraithId;
+      });
+    }
+
+    // 2. No room group larger than 2 (keep the 2 farthest from start per group)
+    var byGroup = {};
+    for (var gi = 0; gi < entries.length; gi++) {
+      var gid = entries[gi].groupId;
+      if (!byGroup[gid]) byGroup[gid] = [];
+      byGroup[gid].push(entries[gi]);
+    }
+    var droppedIds = {};
+    for (var gk in byGroup) {
+      if (!Object.prototype.hasOwnProperty.call(byGroup, gk)) continue;
+      var grp = byGroup[gk];
+      if (grp.length > 2) {
+        grp.sort(function (a, b) {
+          return b.walkDist - a.walkDist || a.order - b.order;
+        });
+        for (var drop = 2; drop < grp.length; drop++) {
+          droppedIds[grp[drop].monster.id] = true;
+        }
+      }
+    }
+    entries = entries.filter(function (e) {
+      return !droppedIds[e.monster.id];
+    });
+
+    // 2b. No spatial cluster (Manhattan <= 3) larger than 2
+    while (entries.length > 2) {
+      var visited = {};
+      var oversized = null;
+      for (var ci = 0; ci < entries.length; ci++) {
+        if (visited[ci]) continue;
+        var comp = [];
+        var queue = [ci];
+        visited[ci] = true;
+        while (queue.length > 0) {
+          var cur = queue.shift();
+          comp.push(entries[cur]);
+          for (var nj = 0; nj < entries.length; nj++) {
+            if (visited[nj]) continue;
+            var md =
+              Math.abs(entries[cur].monster.x - entries[nj].monster.x) +
+              Math.abs(entries[cur].monster.y - entries[nj].monster.y);
+            if (md <= 3) {
+              visited[nj] = true;
+              queue.push(nj);
+            }
+          }
+        }
+        if (comp.length > 2) {
+          oversized = comp;
+          break;
+        }
+      }
+      if (!oversized) break;
+      // Drop the closest-to-start member of the oversized cluster (preferring the majority category)
+      var cBeast = 0;
+      var cCursed = 0;
+      for (var k = 0; k < entries.length; k++) {
+        if (entries[k].monster.category === 'beast') cBeast++;
+        else cCursed++;
+      }
+      oversized.sort(function (a, b) {
+        var aProt = (a.monster.category === 'beast' && cBeast <= 1) || (a.monster.category !== 'beast' && cCursed <= 1) ? 1 : 0;
+        var bProt = (b.monster.category === 'beast' && cBeast <= 1) || (b.monster.category !== 'beast' && cCursed <= 1) ? 1 : 0;
+        if (aProt !== bProt) return aProt - bProt;
+        return a.walkDist - b.walkDist || a.order - b.order;
+      });
+      var rmId = oversized[0].monster.id;
+      entries = entries.filter(function (e) {
+        return e.monster.id !== rmId;
+      });
+    }
+
+    // 3. Cap at 6 monsters while preserving a mix of beasts and cursed
+    while (entries.length > 6) {
+      var beastCount = 0;
+      var cursedCount = 0;
+      var gCounts = {};
+      for (var ei = 0; ei < entries.length; ei++) {
+        if (entries[ei].monster.category === 'beast') beastCount++;
+        else cursedCount++;
+        gCounts[entries[ei].groupId] = (gCounts[entries[ei].groupId] || 0) + 1;
+      }
+
+      var targetCat = beastCount > cursedCount ? 'beast' : 'cursed';
+      var pool = [];
+      for (var pi = 0; pi < entries.length; pi++) {
+        var cat = entries[pi].monster.category === 'beast' ? 'beast' : 'cursed';
+        if (cat === targetCat) pool.push(entries[pi]);
+      }
+      if (pool.length === 0) pool = entries.slice();
+
+      // Remove closest-to-start first (keeping groups balanced)
+      pool.sort(function (a, b) {
+        return a.walkDist - b.walkDist || (gCounts[b.groupId] || 0) - (gCounts[a.groupId] || 0) || a.order - b.order;
+      });
+      var cutId = pool[0].monster.id;
+      entries = entries.filter(function (e) {
+        return e.monster.id !== cutId;
+      });
+    }
+
+    // 4. Guarantee a mix of beasts and cursed if >= 2 monsters remain
+    if (entries.length >= 2) {
+      var hasBeast = false;
+      var hasCursed = false;
+      for (var mi = 0; mi < entries.length; mi++) {
+        if (entries[mi].monster.category === 'beast') hasBeast = true;
+        else hasCursed = true;
+      }
+      if (!hasBeast || !hasCursed) {
+        var swapTarget = entries[entries.length - 1];
+        var newKind = !hasBeast ? 'wolf' : 'drowned';
+        swapTarget.monster = makeMonster(
+          newKind,
+          swapTarget.monster.id,
+          swapTarget.monster.x,
+          swapTarget.monster.y,
+          1
+        );
+      }
+    }
+
+    var out = [];
+    for (var oi = 0; oi < entries.length; oi++) {
+      out.push(entries[oi].monster);
+    }
+    return out;
   }
 
   NS.MapGen = {

@@ -78,6 +78,8 @@
   <script src="src/village.js"></script>
   <script src="src/storage.js"></script>
   <script src="src/save.js"></script>
+  <script src="src/hints.js"></script>
+  <script src="src/tutorial.js"></script>
   <script src="src/sprite-data.js"></script>
   <script src="src/sprites.js"></script>
   <script src="src/shoreline.js"></script>
@@ -86,15 +88,17 @@
   <script src="src/renderer.js"></script>
   <script src="src/tests-core.js"></script>
   <script src="src/tests-decor.js"></script>
+  <script src="src/tests-tutorial.js"></script>
   <script>
     (function () {
       var coreSummary = window.AshBogiron.TestsCore.runAllTests();
       var decorSummary = window.AshBogiron.TestsDecor.runAllTests();
+      var tutorialSummary = window.AshBogiron.TestsTutorial.runAllTests();
       var summary = {
-        total: coreSummary.total + decorSummary.total,
-        passed: coreSummary.passed + decorSummary.passed,
-        failed: coreSummary.failed + decorSummary.failed,
-        results: coreSummary.results.concat(decorSummary.results)
+        total: coreSummary.total + decorSummary.total + tutorialSummary.total,
+        passed: coreSummary.passed + decorSummary.passed + tutorialSummary.passed,
+        failed: coreSummary.failed + decorSummary.failed + tutorialSummary.failed,
+        results: coreSummary.results.concat(decorSummary.results, tutorialSummary.results)
       };
       var summaryEl = document.getElementById('summary');
       var resultsEl = document.getElementById('results');

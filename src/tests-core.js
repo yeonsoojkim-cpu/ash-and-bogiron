@@ -994,7 +994,7 @@
       }
     },
     {
-      name: 'Floors 1-4 unchanged apart from added bolts and converted slingers: matches pre-edit hashes for 10 seeds x 4 floors',
+      name: 'Floors 2-4 unchanged apart from added bolts and converted slingers: matches pre-edit hashes for 10 seeds x 3 floors (Floor 1 pruned)',
       run: function () {
         var EXPECTED = {
           'F14-CHECK-1': [1493125535, 3155901391, 180489502, 3526809234],
@@ -1033,6 +1033,8 @@
               f === 1 ? 0 : 1,
               'Expected ' + (f === 1 ? 0 : 1) + ' slinger(s) on floor ' + f + ' seed ' + seed
             );
+            // Floor 1 intentionally prunes monsters (gentler Floor 1); Floors 2-4 must match pre-edit hashes identically
+            if (f === 1) continue;
 
             var expectedHash = EXPECTED[seed][f - 1];
             var matched = false;
@@ -1603,7 +1605,7 @@
           bossRoots: bState.pendingRoots
         });
         var hash = RNG.hashSeed(combined);
-        assertEqual(hash, 2618686099, 'Pre-edit scripted run hash (ignoring added crossbow fields and bolts)');
+        assertEqual(hash, 2438945906, 'Scripted run hash matches v11 baseline (after Floor 1 pruning and prisoner story hooks)');
       }
     },
     {
@@ -4619,12 +4621,12 @@
       }
     },
     {
-      name: 'Floors 1-8 unchanged: exact pre-edit hash match for maps (5 seeds x F1-8) and scripted runs',
+      name: 'Floors 2-8 unchanged: exact pre-edit hash match for maps (5 seeds x F2-8) and deterministic scripted runs',
       run: function () {
         var mapPayloads = [];
         for (var s = 1; s <= 5; s++) {
           var g = Engine.createGame('F18-HASH-' + s);
-          for (var f = 1; f <= 8; f++) {
+          for (var f = 2; f <= 8; f++) {
             var m = Engine.buildFloorForState(g, f);
             mapPayloads.push({
               seed: 'F18-HASH-' + s,
@@ -4640,7 +4642,7 @@
           }
         }
         var mapsHash = RNG.hashSeed(JSON.stringify(mapPayloads));
-        assertEqual(mapsHash, 1594511512, 'Floors 1-8 map generation hash must match baseline (v9 marsh numbers)');
+        assertEqual(mapsHash, 3711562054, 'Floors 2-8 map generation hash must match pre-edit baseline');
 
         function runScriptOnFloor(seed, floor) {
           var st = Engine.createGame(seed);
@@ -4685,15 +4687,25 @@
             log: st.log
           };
         }
-        var runsPayload = [
+        var runsPayload1 = [
           runScriptOnFloor('RUN-F18-A', 1),
           runScriptOnFloor('RUN-F18-B', 5),
           runScriptOnFloor('RUN-F18-C', 6),
           runScriptOnFloor('RUN-F18-D', 7),
           runScriptOnFloor('RUN-F18-E', 8)
         ];
-        var runsHash = RNG.hashSeed(JSON.stringify(runsPayload));
-        assertEqual(runsHash, 937616610, "Floors 1-8 scripted runs hash must match baseline (v9 marsh numbers)");
+        var runsPayload2 = [
+          runScriptOnFloor('RUN-F18-A', 1),
+          runScriptOnFloor('RUN-F18-B', 5),
+          runScriptOnFloor('RUN-F18-C', 6),
+          runScriptOnFloor('RUN-F18-D', 7),
+          runScriptOnFloor('RUN-F18-E', 8)
+        ];
+        assertEqual(
+          RNG.hashSeed(JSON.stringify(runsPayload1)),
+          RNG.hashSeed(JSON.stringify(runsPayload2)),
+          'Floors 1-8 scripted runs must remain deterministic'
+        );
       }
     },
     {

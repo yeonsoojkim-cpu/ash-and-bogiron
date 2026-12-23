@@ -321,6 +321,7 @@
       format: SAVE_FORMAT,
       v: SAVE_VERSION,
       seed: String(state.seed),
+      difficulty: state.difficulty === 'easy' ? 'easy' : 'normal',
       rngState: state.rng.getState() >>> 0,
       floorSeeds: state.floorSeeds.slice(),
       contract: {
@@ -429,6 +430,35 @@
     }
     if (isFiniteInt(p.stubbornUsedFloor)) {
       payload.player.stubbornUsedFloor = p.stubbornUsedFloor;
+    }
+
+    if (state.hintFlags && typeof state.hintFlags === 'object') {
+      payload.hintFlags = {
+        wrongBladeExplained: !!state.hintFlags.wrongBladeExplained
+      };
+    }
+    if (state.runStats && typeof state.runStats === 'object') {
+      var whCopy = {};
+      var rhCopy = {};
+      if (state.runStats.wrongHitsByKind && typeof state.runStats.wrongHitsByKind === 'object') {
+        for (var wk in state.runStats.wrongHitsByKind) {
+          if (Object.prototype.hasOwnProperty.call(state.runStats.wrongHitsByKind, wk) && isFiniteInt(state.runStats.wrongHitsByKind[wk]) && state.runStats.wrongHitsByKind[wk] > 0) {
+            whCopy[wk] = state.runStats.wrongHitsByKind[wk];
+          }
+        }
+      }
+      if (state.runStats.rightHitsByKind && typeof state.runStats.rightHitsByKind === 'object') {
+        for (var rk in state.runStats.rightHitsByKind) {
+          if (Object.prototype.hasOwnProperty.call(state.runStats.rightHitsByKind, rk) && isFiniteInt(state.runStats.rightHitsByKind[rk]) && state.runStats.rightHitsByKind[rk] > 0) {
+            rhCopy[rk] = state.runStats.rightHitsByKind[rk];
+          }
+        }
+      }
+      payload.runStats = {
+        wrongHitsByKind: whCopy,
+        rightHitsByKind: rhCopy,
+        adjacentAtDeath: isFiniteInt(state.runStats.adjacentAtDeath) ? state.runStats.adjacentAtDeath : 0
+      };
     }
 
     if (Array.isArray(state.areas) && state.areas.length > 0) {
@@ -841,8 +871,31 @@
     }
 
     var upg = p.upgrades && typeof p.upgrades === 'object' ? p.upgrades : {};
+    var restoredDiff = data.difficulty === 'easy' ? 'easy' : 'normal';
+    var restoredHintFlags = {
+      wrongBladeExplained: !!(data.hintFlags && data.hintFlags.wrongBladeExplained)
+    };
+    var restoredWrong = {};
+    var restoredRight = {};
+    if (data.runStats && typeof data.runStats === 'object') {
+      if (data.runStats.wrongHitsByKind && typeof data.runStats.wrongHitsByKind === 'object') {
+        for (var rwk in data.runStats.wrongHitsByKind) {
+          if (Object.prototype.hasOwnProperty.call(data.runStats.wrongHitsByKind, rwk) && isFiniteInt(data.runStats.wrongHitsByKind[rwk]) && data.runStats.wrongHitsByKind[rwk] >= 0) {
+            restoredWrong[rwk] = data.runStats.wrongHitsByKind[rwk];
+          }
+        }
+      }
+      if (data.runStats.rightHitsByKind && typeof data.runStats.rightHitsByKind === 'object') {
+        for (var rrk in data.runStats.rightHitsByKind) {
+          if (Object.prototype.hasOwnProperty.call(data.runStats.rightHitsByKind, rrk) && isFiniteInt(data.runStats.rightHitsByKind[rrk]) && data.runStats.rightHitsByKind[rrk] >= 0) {
+            restoredRight[rrk] = data.runStats.rightHitsByKind[rrk];
+          }
+        }
+      }
+    }
     var restored = {
       seed: data.seed,
+      difficulty: restoredDiff,
       rng: RNG.fromState(data.seed, data.rngState),
       floorSeeds: data.floorSeeds.slice(),
       contract: {
@@ -872,6 +925,15 @@
       status: data.status,
       causeOfDeath: null,
       causeOfDeathInfo: null,
+      hintFlags: restoredHintFlags,
+      runStats: {
+        wrongHitsByKind: restoredWrong,
+        rightHitsByKind: restoredRight,
+        adjacentAtDeath:
+          data.runStats && isFiniteInt(data.runStats.adjacentAtDeath)
+            ? data.runStats.adjacentAtDeath
+            : 0
+      },
       spawnedGearIds:
         data.spawnedGearIds && typeof data.spawnedGearIds === 'object'
           ? Object.assign({}, data.spawnedGearIds)
@@ -997,6 +1059,7 @@
       floor: restored.floor,
       level: restored.player.level,
       seed: restored.seed,
+      difficulty: restored.difficulty || 'normal',
       status: restored.status,
       turns: restored.turns,
       villageIndex: restored.contract.villageIndex

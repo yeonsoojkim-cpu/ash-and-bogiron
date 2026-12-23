@@ -87,6 +87,16 @@
       return null;
     }
 
+    if (ctx.screen === 'tutorial_complete') {
+      if (!composing && (code === 'Enter' || code === 'NumpadEnter' || key === 'Enter')) {
+        return { type: 'tutorial_begin_game', preventDefault: true };
+      }
+      if (code === 'Escape' || key === 'Escape') {
+        return { type: 'tutorial_to_title', preventDefault: true };
+      }
+      return scroll ? { type: 'noop', preventDefault: true } : null;
+    }
+
     if (ctx.screen === 'end') {
       if (code === 'KeyR' || (!code && (key === 'r' || key === 'R'))) {
         return { type: 'restart', preventDefault: true };
@@ -116,6 +126,10 @@
 
     if (ctx.screen !== 'playing') {
       return null;
+    }
+
+    if (ctx.isTutorial && (code === 'Escape' || key === 'Escape')) {
+      return { type: 'tutorial_escape', preventDefault: true };
     }
 
     // Physical ev.code mapping first (immune to Hangul IME ev.key = 'ㅈ' / 'Process')

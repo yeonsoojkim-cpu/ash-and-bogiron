@@ -4,7 +4,7 @@
   var NS = (root.AshBogiron = root.AshBogiron || {});
 
   var GAME_TITLE = 'ASH & BOGIRON';
-  var GAME_SUBTITLE = 'A Contract Hunter\'s Ledger';
+  var GAME_SUBTITLE = 'A Condemned Prisoner\'s Pardon Deal';
 
   var VILLAGES = [
     'Siltford',
@@ -50,11 +50,11 @@
   ];
 
   var HOOKS = [
-    'Three tax-collectors went into {ruin} and returned as mulch. The village is split on whether this is a tragedy, but the turnips now taste of bogiron.',
-    'The millwheel jammed on a drowned choir and the fog knocks politely at dusk. Someone with antlers beneath {ruin} needs an eviction notice in silver.',
-    'Cattle refuse the pasture, the sexton refuses to bless the well, and {employer} refuses to pay upfront. Five floors down, {boss} is collecting rent.',
-    'Every candle in {village} burns green whenever the wind blows from {ruin}. Kill {boss} before the parish runs out of tallow and patience.',
-    '{employer} offered silver, dry socks, and a loaf that does not move on its own. You saw the bread. You are mostly here for the silver.'
+    'Three tax-collectors went into {ruin} and returned as mulch. The village offers a pardon and coin to whatever wretch crawls out of the cells below and clears the mess.',
+    'The millwheel jammed on a drowned choir and the fog knocks politely at dusk. Since you already broke your shackles beneath {ruin}, deliver an eviction notice in silver and earn your pardon.',
+    'Cattle refuse the pasture, the sexton refuses to bless the well, and {employer} refuses to unseal a pardon upfront. Five floors down, {boss} is collecting rent—go settle it.',
+    'Every candle in {village} burns green whenever the wind blows from {ruin}. The gallows can wait if you slay {boss} before the parish runs out of tallow and patience.',
+    '{employer} offered a pardon, silver, dry socks, and a loaf that does not move on its own. You broke out in sackcloth and broken iron—you are here for the pardon and the silver.'
   ];
 
   var REWARDS = [

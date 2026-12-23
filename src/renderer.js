@@ -70,6 +70,7 @@
       wispBursts: [],
       bellWaves: [],
       floodSplashes: [],
+      doorFlashes: [],
       shake: null
     };
 
@@ -314,6 +315,7 @@
           effects.wispBursts = [];
           effects.bellWaves = [];
           effects.floodSplashes = [];
+          effects.doorFlashes = [];
           if (state) snapCamera(state);
         } else if (ev.type === 'entity_slide') {
           if (!reduced && state && state.map) {
@@ -554,9 +556,10 @@
             kind: 'monster_hit',
             amount: ev.amount,
             effective: ev.effective,
-            color: ev.fire ? '#ff9f4d' : ev.effective ? '#fff0c4' : '#b2bcc7',
+            recommendedKey: ev.recommendedKey || null,
+            color: ev.fire ? '#ff9f4d' : ev.effective ? '#fff0c4' : '#f2c15b',
             start: now + mHitDelay,
-            duration: 720
+            duration: 780
           });
         } else if (ev.type === 'monster_die') {
           var dieSz = ev.size || (ev.isBoss ? 2 : 1);
@@ -844,6 +847,30 @@
             start: now,
             duration: reduced ? 320 : 680
           });
+        } else if (ev.type === 'tutorial_door_open') {
+          effects.doorFlashes.push({
+            x: ev.x,
+            y: ev.y,
+            start: now,
+            duration: reduced ? 320 : 620
+          });
+          if (!reduced) {
+            spawnBurstParticles(ev.x * TILE_SIZE + 24, ev.y * TILE_SIZE + 24, 16, now, {
+              angleMin: -Math.PI,
+              angleMax: Math.PI,
+              speedMin: 24,
+              speedMax: 80,
+              gravity: -14,
+              sizeMin: 2.2,
+              sizeMax: 4.5,
+              durMin: 260,
+              durMax: 540,
+              spreadX: 18,
+              spreadY: 18,
+              colors: ['#ffe88a', '#f5c249', '#fff8d4', '#8ce399'],
+              shape: 'sparkle'
+            });
+          }
         } else if (ev.type === 'flood_resolve') {
           effects.floodSplashes.push({
             tiles: ev.tiles || [],
@@ -900,6 +927,9 @@
 
     function resolveFloatText(flt, lang) {
       if (flt.kind === 'monster_hit') {
+        if (!flt.effective && flt.recommendedKey) {
+          return '-' + flt.amount + ' ' + t(lang, 'canvas.weak_swap', { key: flt.recommendedKey });
+        }
         return '-' + flt.amount + (flt.effective ? '' : ' ' + t(lang, 'canvas.weak'));
       }
       if (flt.kind === 'player_hit') {
@@ -934,6 +964,7 @@
       effects.wispBursts = [];
       effects.bellWaves = [];
       effects.floodSplashes = [];
+      effects.doorFlashes = [];
       effects.shake = null;
       monsterVisuals = {};
       playerAnim.attack = null;
@@ -1643,6 +1674,111 @@
       if (bob !== 0) ctx.translate(0, bob);
       drawItemFallback(item, px, py);
       ctx.restore();
+    }
+
+    function drawSwordKeyBadge(anchorLeftX, badgeTopY, keyChar, blade) {
+      ctx.save();
+      var bw = 14;
+      var bh = 12;
+      var x = Math.round(anchorLeftX);
+      var y = Math.round(badgeTopY);
+      if (x + bw > LOGICAL_W - 2) x = Math.round(anchorLeftX - 28);
+      if (x < 2) x = 2;
+      if (y < 2) y = 2;
+      if (y + bh > LOGICAL_H - 2) y = LOGICAL_H - 2 - bh;
+      var isSilver = blade === 'silver';
+      var bg = isSilver ? '#15283b' : '#262b30';
+      var fg = isSilver ? '#cbe2f5' : '#d2dae0';
+      var border = isSilver ? '#8ec5f2' : '#b0b8c0';
+      ctx.fillStyle = bg;
+      ctx.fillRect(x, y, bw, bh);
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 1.1;
+      ctx.strokeRect(x + 0.5, y + 0.5, bw - 1, bh - 1);
+      ctx.fillStyle = fg;
+      ctx.font = 'bold 9.5px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(keyChar, x + bw / 2, y + bh / 2 + 0.5);
+      ctx.restore();
+    }
+
+    function drawTutorialBarredDoor(px, py, light, exploredOnly) {
+      ctx.save();
+      ctx.globalAlpha = exploredOnly ? 0.55 : 1;
+      // Dark stone archway behind bars
+      ctx.fillStyle = exploredOnly ? '#101216' : '#161310';
+      ctx.fillRect(px + 3, py + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+      ctx.strokeStyle = exploredOnly ? '#434a57' : '#8a7355';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px + 3, py + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+      // Heavy iron bars
+      var barCol = exploredOnly ? '#535b66' : '#96a2ad';
+      ctx.fillStyle = barCol;
+      for (var bx = 9; bx <= 39; bx += 7.5) {
+        ctx.fillRect(px + bx - 1.2, py + 4, 2.4, TILE_SIZE - 8);
+      }
+      // Crossbars & lock plate
+      ctx.fillStyle = exploredOnly ? '#40464f' : '#6f7982';
+      ctx.fillRect(px + 4, py + 15, TILE_SIZE - 8, 3);
+      ctx.fillRect(px + 4, py + 31, TILE_SIZE - 8, 3);
+      ctx.fillStyle = exploredOnly ? '#6d5e42' : '#d9a441';
+      ctx.fillRect(px + 20, py + 20, 8, 9);
+      ctx.restore();
+    }
+
+    function drawTutorialMarker(state, camX, camY, now) {
+      if (!state || !state.isTutorial || !NS.Tutorial || !NS.Tutorial.getActiveMarker) return;
+      var marker = NS.Tutorial.getActiveMarker(state);
+      if (!marker) return;
+      var mIdx = marker.y * state.map.width + marker.x;
+      if (!state.visible[mIdx] && !state.map.explored[mIdx]) return;
+
+      var reduced = prefersReducedMotion();
+      var pulse = reduced ? 0.72 : 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(now * 0.0065));
+      var px = marker.x * TILE_SIZE - camX;
+      var py = marker.y * TILE_SIZE - camY;
+      var cx = px + TILE_SIZE * 0.5;
+      var cy = py + TILE_SIZE * 0.5;
+      var isEnemy = marker.kind === 'enemy';
+      var isDoor = marker.kind === 'door';
+      var rgb = isEnemy ? '255, 198, 92' : isDoor ? '138, 232, 152' : '245, 212, 108';
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(' + rgb + ', ' + (0.14 + 0.16 * pulse).toFixed(2) + ')';
+      ctx.fillRect(px + 3, py + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+      ctx.strokeStyle = 'rgba(' + rgb + ', ' + (0.55 + 0.4 * pulse).toFixed(2) + ')';
+      ctx.lineWidth = 2.2;
+      var inset = 3 + (reduced ? 0 : (1 - pulse) * 3);
+      ctx.strokeRect(px + inset, py + inset, TILE_SIZE - inset * 2, TILE_SIZE - inset * 2);
+      ctx.beginPath();
+      ctx.arc(cx, cy, 10 + (reduced ? 2 : pulse * 5), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawDoorFlashes(camX, camY, now) {
+      if (!effects.doorFlashes || effects.doorFlashes.length === 0) return;
+      var active = [];
+      for (var i = 0; i < effects.doorFlashes.length; i++) {
+        var df = effects.doorFlashes[i];
+        var age = (now - df.start) / df.duration;
+        if (age >= 1 || age < 0) continue;
+        active.push(df);
+        var fade = 1 - age;
+        var px = df.x * TILE_SIZE - camX;
+        var py = df.y * TILE_SIZE - camY;
+        ctx.save();
+        ctx.fillStyle = 'rgba(170, 245, 165, ' + (fade * 0.55).toFixed(2) + ')';
+        ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+        ctx.strokeStyle = 'rgba(255, 240, 160, ' + (fade * 0.92).toFixed(2) + ')';
+        ctx.lineWidth = 3 * fade + 1;
+        ctx.beginPath();
+        ctx.arc(px + 24, py + 24, 10 + age * 28, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      effects.doorFlashes = active;
     }
 
     function drawHeadBadge(centerX, topY, text, bg, fg) {
@@ -5226,7 +5362,8 @@
       now = now || (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
       lang = lang || 'en';
       options = options || {};
-      var showMinimap = options.showMinimap !== false;
+      var showMinimap = options.showMinimap !== false && !state.isTutorial;
+      var hintsEnabled = options.hintsEnabled !== false;
 
       syncBackingStore();
       var S = getSpritesApi();
@@ -5303,8 +5440,16 @@
             if (!drawPaintedWall(px, py, x, y, light, !vis, below !== MapGen.TILE.WALL, false)) {
               drawWall(px, py, light, !vis, hash);
             }
+            if (state.isTutorial && NS.Tutorial && NS.Tutorial.findClosedDoorAt(state, x, y)) {
+              drawTutorialBarredDoor(px, py, light, !vis);
+            }
           } else if (tile === MapGen.TILE.STAIRS) {
             if (!drawPaintedStairs(px, py, light, !vis)) drawStairs(px, py, light, !vis);
+          } else if (!isMarsh && tile === MapGen.TILE.WATER) {
+            drawDeepWater(px, py, x, y, light, !vis, now);
+            ctx.strokeStyle = !vis ? 'rgba(20, 38, 46, 0.5)' : 'rgba(14, 24, 28, 0.65)';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(px + 0.5, py + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
           } else {
             // Marsh water and reeds get plain ground here; their smooth shapes follow below
             var wallAbove = !isMarsh && y > 0 && map.tiles[i - w] === MapGen.TILE.WALL;
@@ -5369,6 +5514,10 @@
       drawSlingerAimLines(state, camX, camY, now);
       drawWispBurstWarningsUnder(state, startCol, endCol, startRow, endRow, camX, camY, now);
       drawFloodWarningsUnder(state, startCol, endCol, startRow, endRow, camX, camY, now);
+
+      // 3b. Tutorial soft pulsing marker & door-open flash
+      drawTutorialMarker(state, camX, camY, now);
+      drawDoorFlashes(camX, camY, now);
 
       // 4. Fire cone, gas blast, flood splash & wisp burst animations
       drawFireCones(camX, camY, now);
@@ -5652,6 +5801,14 @@
                         ? '#8ffcf2'
                         : '#d4f0ff';
         var badgeTop = drawHeadBadge(inf.footX, inf.headTopY, badgeChar, badgeBg, badgeFg);
+
+        // Wrong-sword key cap hint beside letter badge (never covers badge, HP bar, or warnings)
+        if (NS.Hints && NS.Hints.getEnemySwordHint) {
+          var swordHint = NS.Hints.getEnemySwordHint(state, mObj, hintsEnabled);
+          if (swordHint) {
+            drawSwordKeyBadge(inf.footX + 8, badgeTop, swordHint.key, swordHint.blade);
+          }
+        }
 
         // State tags above the badge
         var tagTop = badgeTop;

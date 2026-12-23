@@ -1,12 +1,18 @@
 # Ash & Bogiron
 
-A grim, Slavic-folklore-flavoured turn-based contract roguelike built in plain HTML, CSS, and JavaScript. Double-click `index.html` to play—no build step, dependencies, or network requests required.
+A grim, Slavic-folklore-flavoured turn-based roguelike built in plain HTML, CSS, and JavaScript. Double-click `index.html` to play—no build step, dependencies, or network requests required.
 
 ## How to Play
 
-Accept a village contract from the notice board (or enter a custom seed to replay an exact dungeon layout), descend through **5 floors** of a cursed ruin to slay its ancient forest spirit, resupply in the village, and then push through **Floors 6–9 of the Drowned Marsh** to face **The Ferryman** at the crossing. Death is permanent.
+You are a condemned prisoner in sackcloth and broken shackles who breaks out of the cells beneath a cursed ruin. The village offers a pardon and coin if you descend through **5 floors** to slay the ancient forest spirit below, resupply in the village, and then push through **Floors 6–9 of the Drowned Marsh** to face **The Ferryman** at the crossing. Death is permanent.
+
+### Tutorial, Hints & Difficulty
+- **Playable Tutorial ("The Escape")**: First-time players start in a 7-room prison escape that teaches moving, bump-attacking (**walk into an enemy to attack—there is no attack key**), matching Steel (`1`) vs Silver (`2`), healing with potions (`Q`), burning groups with Hearthspark (`F`), shooting & reloading the crossbow (`X`), and descending stairs (`E`). Replay it anytime from the **Tutorial** button on the title screen, or skip via **Skip** / `Esc`.
+- **In-Game Hints & Death Tips**: Toggle **Hints: On/Off** on the title screen or inside the Help sheet (`?`). When on, awake enemies within 2 tiles show a `[1]`/`[2]` key badge if you hold the wrong blade, wrong-blade hits show `Weak! [1/2]`, and a single HUD hint pill prompts healing (`Q`) at low HP or fire (`F`) when 2+ enemies stand in your cone on Floors 1–3. Every death screen also gives a concrete tip based on what killed you.
+- **Normal & Easy Mode**: Choose **Normal** or **Easy** on the title screen (Easy grants +50% starting/max HP—63 instead of 42—and reduces enemy and hazard damage by 30%, rounded up, while leaving toxicity unchanged). Floor 1 is also gentler on both difficulties (at most 6 monsters, at most 1 wraith, none within 7 walking steps of start, and groups capped at 2). Normal best runs always rank above Easy ones.
 
 ### Core Rules
+- **Bump to Attack**: Walk directly into an adjacent enemy with Arrow keys / `WASD` to strike it.
 - **Two Blades**:
   - **Steel (`1`)** cuts beasts (Mire Wolves, Bog Slingers, Leeches, Bloat Toads).
   - **Silver (`2`)** cuts cursed foes (Drowned Ones, Tallow Wraiths, Marsh Wisps, and the Floor 5 Boss).
@@ -75,11 +81,15 @@ Accept a village contract from the notice board (or enter a custom seed to repla
 - `src/ferryman.js` — Pure DOM-free Floor 9 Ferry Crossing arena generator and Ferryman boss rules (mooring posts, iron hook & stuck bonus, iron bell summons, phase-2 floods & gas).
 - `src/engine.js` — Pure DOM-free game rules, turn resolution, combat, special bolts, AI, toxicity, and level-up logic.
 - `src/village.js` — Pure DOM-free village economy, shop purchases, upgrades, rest, and area transitions.
-- `src/storage.js` — Best-run, minimap toggle, and permanent unlock persistence in `localStorage` with graceful in-memory fallback.
+- `src/storage.js` — Best-run, difficulty, hints, tutorial completion, minimap toggle, and permanent unlock persistence in `localStorage` with graceful in-memory fallback.
 - `src/save.js` — Compact, versioned run serialization and validation in `localStorage`.
+- `src/hints.js` — Pure DOM-free contextual hint pickers (enemy blade badges, HUD pills, and concrete death tips).
+- `src/tutorial.js` — Pure DOM-free 7-room "The Escape" playable tutorial map, step rules, and start logic.
 - `src/renderer.js` — Canvas tile/silhouette renderer with torchlight falloff, hit flashes, and floating numbers.
 - `src/app.js` — Browser UI, keyboard/button input wiring, and non-blocking animation loop.
 - `src/tests-core.js` — Shared headless rule test suite.
+- `src/tests-decor.js` — Scenery, shoreline, and directional sprite test suite.
+- `src/tests-tutorial.js` — Tutorial, fuzzing, hints, death tips, Easy mode, and Floor 1 test suite.
 - `tests.js` — CLI runner for `bun tests.js` / `node tests.js`.
 - `tests.html` — Browser test runner for `file://`.
 
@@ -87,10 +97,12 @@ Accept a village contract from the notice board (or enter a custom seed to repla
 
 ## 한국어 안내 (Ash & Bogiron — 재와 늪철)
 
-별도 설치나 빌드 없이 `index.html`을 더블클릭해 바로 즐길 수 있는 턴제 청부 던전 로그라이크입니다.
+별도 설치나 빌드 없이 `index.html`을 더블클릭해 바로 즐길 수 있는 턴제 던전 로그라이크입니다. 삼베옷과 부서진 족쇄 차림으로 폐허 지하 감옥을 탈출한 죄수가 마을의 사면장과 은화를 걸고 지하로 내려갑니다.
 
 - **언어 전환**: 타이틀 화면과 상단 바의 `한국어 / English` 버튼으로 게임 도중에도 즉시 언어를 바꿀 수 있습니다. URL 매개변수(`?lang=ko`, `?lang=en`)로 시작 언어를 지정할 수도 있습니다.
-- **플레이 방법**: 마을 의뢰를 받아 지하 5층까지 내려가 숲 원령 우두머리를 처치하고 마을에서 정비한 뒤, **잠긴 늪(6~9층)**을 돌파해 9층의 **나루지기**를 쓰러뜨리는 것이 목표입니다. 죽음은 영구적이며, 매 턴과 마을 정비 내용이 자동 저장되어 타이틀 화면의 `이어하기`로 재개할 수 있습니다.
+- **튜토리얼 「탈옥」과 게임 내 힌트**: 처음 시작하면 7개 방으로 이어진 감옥 탈출 튜토리얼에서 이동, **적 쪽으로 이동해 공격하기(따로 공격 키 없음)**, 강철검(`1`)·은검(`2`) 상성, 물약(`Q`), 화염(`F`), 석궁 발사 및 재장전(`X`), 계단(`E`)을 직접 익힐 수 있습니다. 타이틀의 `튜토리얼` 버튼으로 언제든 다시 해 보거나 `건너뛰기` / `Esc`로 넘길 수 있습니다. 타이틀과 도움말(`?`)에서 `힌트 켜기/끄기`를 설정할 수 있으며, 사망 화면에서는 사망 원인에 맞춘 구체적인 팁을 안내합니다.
+- **보통 / 쉬움 난이도와 완화된 1층**: 타이틀에서 `보통` 또는 `쉬움`(시작·최대 체력 63, 적·함정 피해 30% 감소, 독성 피해는 동일)을 고를 수 있습니다. 지하 1층은 모든 난이도에서 몬스터 수·배치가 완화되어 초반 진입이 부드럽습니다. 최고 기록에서는 보통 난이도 기록이 항상 쉬움보다 높게 집계됩니다.
+- **플레이 방법**: 사면 청부를 받아 지하 5층까지 내려가 숲 원령 우두머리를 처치하고 마을에서 정비한 뒤, **잠긴 늪(6~9층)**을 돌파해 9층의 **나루지기**를 쓰러뜨리는 것이 목표입니다. 죽음은 영구적이며, 매 턴과 마을 정비 내용이 자동 저장되어 타이틀 화면의 `이어하기`로 재개할 수 있습니다.
 - **검 상성과 원거리 전투**: 강철검(`1`)은 짐승(늪지 늑대, 늪 투석꾼, 거머리, 부푼 두꺼비)에게, 은검(`2`)은 저주받은 존재(익사체, 촛농 망령, 도깨비불, 우두머리)에게 강합니다. 검 교체는 1턴을 소모합니다. 석궁(`X`)은 바라보는 방향으로 최대 6칸까지 볼트를 쏘며, 발사 후 다시 `X`를 눌러 재장전합니다. 마을 약초상에서 산 **불화살**(3턴 화상)과 **갈고리 볼트**(이동 고정)는 `C` 키로 턴 소모 없이 전환합니다.
 - **살아 있는 배경**: 횃불, 감옥, 술통, 부들, 가라앉은 배, 등불 기둥은 순수한 장식이라 길을 막지 않습니다. 사냥꾼은 이동하는 방향에 따라 앞·뒤·옆모습으로 바뀝니다.
 - **잠긴 늪 (6~9층)**: **깊은 물**에 들어가면 2턴이 지나고 화덕불꽃을 쓸 수 없으며, **늪 가스**는 화염·불화살·도깨비불 폭발·불타는 적에 닿으면 연결된 구름 전체가 연쇄 폭발합니다. 새 괴물 **거머리(`L`)**, **부푼 두꺼비(`T`)**, **도깨비불(`F`)**과 강화된 고참 괴물들이 등장하며, **장어가죽 바지장화**, **부리 가면**, **늪 등불** 장비와 6층 이상 전용 재주 3종(**역청 심장**, **마무리 일격**, **악착같이**)을 얻을 수 있습니다. 9층 나루터에서는 우두머리 **나루지기(`N`)**가 기다립니다. 쇠갈고리를 **말뚝**에 걸리게 유도하면 2턴 동안 묶여 근접·석궁·화염 피해가 50% 늘어나며, 체력 절반 이하에서는 땅 침수와 늪 가스가 시작됩니다.

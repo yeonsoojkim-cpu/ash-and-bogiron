@@ -27,7 +27,12 @@
       contractBest: document.getElementById('contract-best'),
       seedInput: document.getElementById('seed-input'),
       startBtn: document.getElementById('start-btn'),
+      tutorialBtn: document.getElementById('tutorial-btn'),
       rerollBtn: document.getElementById('reroll-btn'),
+      diffNormalBtn: document.getElementById('diff-normal-btn'),
+      diffEasyBtn: document.getElementById('diff-easy-btn'),
+      diffDesc: document.getElementById('diff-desc'),
+      titleHintsBtn: document.getElementById('title-hints-btn'),
       continueWrap: document.getElementById('continue-wrap'),
       continueBtn: document.getElementById('continue-btn'),
       continueMeta: document.getElementById('continue-meta'),
@@ -106,32 +111,56 @@
 
       helpOverlay: document.getElementById('help-overlay'),
       helpCloseBtn: document.getElementById('help-close-btn'),
+      helpHintsBtn: document.getElementById('help-hints-btn'),
       helpTab0: document.getElementById('help-tab-0'),
       helpTab1: document.getElementById('help-tab-1'),
       helpPage0: document.getElementById('help-page-0'),
       helpPage1: document.getElementById('help-page-1'),
 
+      tutorialPanel: document.getElementById('tutorial-panel'),
+      tutProgress: document.getElementById('tut-progress'),
+      tutKeycaps: document.getElementById('tut-keycaps'),
+      tutInstruction: document.getElementById('tut-instruction'),
+      tutExtraHint: document.getElementById('tut-extra-hint'),
+      tutSkipBtn: document.getElementById('tut-skip-btn'),
+      tutSkipConfirm: document.getElementById('tut-skip-confirm'),
+      tutSkipYesBtn: document.getElementById('tut-skip-yes-btn'),
+      tutSkipNoBtn: document.getElementById('tut-skip-no-btn'),
+
+      tutorialCompleteOverlay: document.getElementById('tutorial-complete-overlay'),
+      tutBeginGameBtn: document.getElementById('tut-begin-game-btn'),
+      tutBackTitleBtn: document.getElementById('tut-back-title-btn'),
+
       endOverlay: document.getElementById('end-overlay'),
       endBanner: document.getElementById('end-banner'),
       endFlavor: document.getElementById('end-flavor'),
+      endTipBox: document.getElementById('end-tip-box'),
+      endTipText: document.getElementById('end-tip-text'),
       endStats: document.getElementById('end-stats'),
       endBest: document.getElementById('end-best'),
       endRestartBtn: document.getElementById('end-restart-btn'),
+      endTryEasyBtn: document.getElementById('end-try-easy-btn'),
+      endTutorialBtn: document.getElementById('end-tutorial-btn'),
       endTitleBtn: document.getElementById('end-title-btn')
     };
 
     var currentLang = I18n.detectInitialLanguage();
     var showMinimap = NS.Storage.loadMinimapVisible();
+    var selectedDifficulty = NS.Storage.loadDifficulty();
+    var hintsEnabled = NS.Storage.loadHintsEnabled();
     var previewSeed = generateRandomSeedLabel();
     var state = null;
     var helpOpen = false;
     var helpTab = 0;
     var runRecorded = false;
     var lastSavedBest = null;
+    var lastEarlyDeaths = 0;
     var villageDelayTimer = null;
     var villageTransitionPending = false;
     var leaveConfirmOpen = false;
     var pendingNewSeed = null;
+    var pendingTitleSeed = null;
+    var tutSkipConfirmOpen = false;
 
     function prefersReducedMotion() {
       try {
@@ -207,7 +236,8 @@
       var summary = NS.Save ? NS.Save.getSaveSummary() : null;
       if (els.continueWrap && els.continueMeta) {
         if (summary) {
-          els.continueMeta.textContent = t('title.continue_meta', {
+          var metaKey = summary.difficulty === 'easy' ? 'title.continue_meta_easy' : 'title.continue_meta';
+          els.continueMeta.textContent = t(metaKey, {
             floor: summary.floor,
             level: summary.level,
             seed: summary.seed
@@ -229,6 +259,47 @@
       }
     }
 
+    function updateSettingsUI() {
+      var isEasy = selectedDifficulty === 'easy';
+      if (els.tutorialBtn) {
+        var isNew = !NS.Storage.loadTutorialDone();
+        els.tutorialBtn.textContent = t(isNew ? 'title.tutorial_btn_new' : 'title.tutorial_btn');
+        els.tutorialBtn.classList.toggle('tut-recommended', isNew);
+      }
+      if (els.diffNormalBtn) {
+        els.diffNormalBtn.classList.toggle('active', !isEasy);
+        els.diffNormalBtn.setAttribute('aria-pressed', !isEasy ? 'true' : 'false');
+      }
+      if (els.diffEasyBtn) {
+        els.diffEasyBtn.classList.toggle('active', isEasy);
+        els.diffEasyBtn.setAttribute('aria-pressed', isEasy ? 'true' : 'false');
+      }
+      if (els.diffDesc) {
+        els.diffDesc.textContent = t(isEasy ? 'title.diff_easy_desc' : 'title.diff_normal_desc');
+      }
+      var hintBtns = [els.titleHintsBtn, els.helpHintsBtn];
+      for (var i = 0; i < hintBtns.length; i++) {
+        var b = hintBtns[i];
+        if (!b) continue;
+        b.textContent = t(hintsEnabled ? 'title.hints_on' : 'title.hints_off');
+        b.classList.toggle('active', hintsEnabled);
+        b.setAttribute('aria-pressed', hintsEnabled ? 'true' : 'false');
+      }
+    }
+
+    function setDifficultyChoice(diff) {
+      selectedDifficulty = diff === 'easy' ? 'easy' : 'normal';
+      NS.Storage.saveDifficulty(selectedDifficulty);
+      updateSettingsUI();
+    }
+
+    function toggleHintsSetting() {
+      hintsEnabled = !hintsEnabled;
+      NS.Storage.saveHintsEnabled(hintsEnabled);
+      updateSettingsUI();
+      if (state) updateHud();
+    }
+
     function t(key, params) {
       return I18n.t(currentLang, key, params);
     }
@@ -246,7 +317,8 @@
       var tag = best.victory
         ? t('best.cleared')
         : t('best.fallen', { floor: best.floor || 1 });
-      return t('best.line', {
+      var key = best.difficulty === 'easy' ? 'best.line_easy' : 'best.line';
+      return t(key, {
         tag: tag,
         kills: best.kills || 0,
         turns: best.turns || 0,
@@ -303,6 +375,7 @@
         els.headerSeed.textContent = t('ui.seed_label', { seed: '—' });
       }
       updateLangToggleButtons();
+      updateSettingsUI();
     }
 
     function updateContractPreview(seedStr) {
@@ -411,7 +484,13 @@
           '</strong></div>';
 
       var maxFloorDisplay = NS.Content.getMaxFloor(NS.Engine.getAreas(state));
+      var diffLabel = state.difficulty === 'easy' ? t('end.diff_easy') : t('end.diff_normal');
       els.endStats.innerHTML =
+        '<div class="end-row"><span>' +
+        escapeHtml(t('end.difficulty')) +
+        '</span><strong>' +
+        escapeHtml(diffLabel) +
+        '</strong></div>' +
         '<div class="end-row"><span>' +
         escapeHtml(t('end.seed')) +
         '</span><strong>' +
@@ -435,6 +514,26 @@
         state.turns +
         '</strong></div>' +
         causeRow;
+
+      if (els.endTipBox && els.endTipText) {
+        if (!isWin && NS.Hints && NS.Hints.pickDeathTip) {
+          var tip = NS.Hints.pickDeathTip(state);
+          els.endTipText.textContent = NS.Hints.formatDeathTip(currentLang, tip);
+          els.endTipBox.classList.remove('hidden');
+        } else {
+          els.endTipBox.classList.add('hidden');
+        }
+      }
+
+      if (els.endTryEasyBtn) {
+        var offerEasy = !isWin && state.difficulty !== 'easy' && lastEarlyDeaths >= 2;
+        els.endTryEasyBtn.classList.toggle('hidden', !offerEasy);
+      }
+      if (els.endTutorialBtn) {
+        // People who played before the tutorial existed and still die early
+        var offerTutorial = !isWin && state.floor <= 2 && !NS.Storage.loadTutorialDone();
+        els.endTutorialBtn.classList.toggle('hidden', !offerTutorial);
+      }
 
       var bestLine = formatBestRun(lastSavedBest ? lastSavedBest.best : NS.Storage.loadBestRun());
       els.endBest.textContent =
@@ -595,11 +694,124 @@
       setLanguage(desired, true);
     }
 
+    function updateTutorialPanel() {
+      if (!els.tutorialPanel) return;
+      if (!state || !state.isTutorial || state.status !== 'playing' || !NS.Tutorial) {
+        els.tutorialPanel.classList.add('hidden');
+        return;
+      }
+      var g = NS.Tutorial.getGuidance(state);
+      if (!g) {
+        els.tutorialPanel.classList.add('hidden');
+        return;
+      }
+      els.tutorialPanel.classList.remove('hidden');
+      if (els.tutProgress) {
+        els.tutProgress.textContent = t('tut.progress', {
+          step: g.stepNumber,
+          total: g.totalSteps
+        });
+      }
+      if (els.tutKeycaps) {
+        var kHtml = '';
+        for (var i = 0; i < g.keyCaps.length; i++) {
+          kHtml += '<kbd class="tut-kbd">' + escapeHtml(g.keyCaps[i]) + '</kbd>';
+        }
+        els.tutKeycaps.innerHTML = kHtml;
+      }
+      if (els.tutInstruction) {
+        els.tutInstruction.textContent = t(g.textKey);
+      }
+      if (els.tutExtraHint) {
+        if (g.extraHintKey) {
+          els.tutExtraHint.textContent = t(g.extraHintKey);
+          els.tutExtraHint.classList.remove('hidden');
+        } else {
+          els.tutExtraHint.classList.add('hidden');
+        }
+      }
+      if (els.tutSkipConfirm) {
+        els.tutSkipConfirm.classList.toggle('hidden', !tutSkipConfirmOpen);
+      }
+
+      // Dock panel away from the hunter's surroundings
+      var cam = NS.Renderer.computeCamera(
+        state.player.x,
+        state.player.y,
+        state.map.width,
+        state.map.height,
+        NS.Renderer.LOGICAL_W,
+        NS.Renderer.LOGICAL_H,
+        NS.Renderer.TILE_SIZE
+      );
+      var playerScreenY = state.player.y * NS.Renderer.TILE_SIZE - cam.y;
+      els.tutorialPanel.classList.toggle('dock-top', playerScreenY > NS.Renderer.LOGICAL_H * 0.52);
+    }
+
+    function startTutorial(seedForAfter) {
+      if (!NS.Tutorial) return;
+      cancelVillageDelay();
+      var chosenSeed = seedForAfter;
+      if (!chosenSeed) {
+        var typed = els.seedInput.value.trim();
+        chosenSeed = typed || previewSeed || generateRandomSeedLabel();
+      }
+      pendingTitleSeed = chosenSeed;
+      pendingNewSeed = null;
+      leaveConfirmOpen = false;
+      tutSkipConfirmOpen = false;
+      helpOpen = false;
+      runRecorded = false;
+      lastSavedBest = null;
+
+      state = NS.Tutorial.createTutorialState();
+      renderer.clearEffects();
+      renderer.snapCamera(state);
+
+      els.titleOverlay.classList.add('hidden');
+      if (els.overwriteConfirm) els.overwriteConfirm.classList.add('hidden');
+      els.endOverlay.classList.add('hidden');
+      els.helpOverlay.classList.add('hidden');
+      els.perkOverlay.classList.add('hidden');
+      if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
+      if (els.tutorialCompleteOverlay) els.tutorialCompleteOverlay.classList.add('hidden');
+
+      updateHud();
+    }
+
+    function finishOrSkipTutorial(goStraightToGame) {
+      NS.Storage.saveTutorialDone(true);
+      tutSkipConfirmOpen = false;
+      if (els.tutorialPanel) els.tutorialPanel.classList.add('hidden');
+      if (els.tutorialCompleteOverlay) els.tutorialCompleteOverlay.classList.add('hidden');
+      var seedToUse = pendingTitleSeed || generateRandomSeedLabel();
+      if (goStraightToGame) {
+        var existingSave = NS.Save ? NS.Save.getSaveSummary() : null;
+        // A saved run is only ever replaced through the title screen's own question
+        if (existingSave) {
+          showTitleScreen();
+          return;
+        }
+        startNewRun(seedToUse, selectedDifficulty);
+      } else {
+        showTitleScreen();
+      }
+    }
+
     function requestNewRun(explicitSeed) {
       var chosenSeed = explicitSeed;
       if (!chosenSeed) {
         var typed = els.seedInput.value.trim();
         chosenSeed = typed || previewSeed || generateRandomSeedLabel();
+      }
+      // First time ever (nothing stored): pressing Start / Enter goes to the tutorial
+      if (
+        !els.titleOverlay.classList.contains('hidden') &&
+        NS.Tutorial &&
+        NS.Tutorial.shouldAutoStartTutorial()
+      ) {
+        startTutorial(chosenSeed);
+        return;
       }
       var existing = NS.Save ? NS.Save.getSaveSummary() : null;
       if (existing && !els.titleOverlay.classList.contains('hidden')) {
@@ -613,20 +825,24 @@
         if (els.overwriteConfirmBtn) els.overwriteConfirmBtn.focus();
         return;
       }
-      startNewRun(chosenSeed);
+      startNewRun(chosenSeed, selectedDifficulty);
     }
 
-    function startNewRun(explicitSeed) {
+    function startNewRun(explicitSeed, difficultyOverride) {
       cancelVillageDelay();
       var chosenSeed = explicitSeed;
       if (!chosenSeed) {
         var typed = els.seedInput.value.trim();
         chosenSeed = typed || previewSeed || generateRandomSeedLabel();
       }
+      var diff = difficultyOverride === 'easy' || difficultyOverride === 'normal'
+        ? difficultyOverride
+        : selectedDifficulty;
       pendingNewSeed = null;
       leaveConfirmOpen = false;
+      tutSkipConfirmOpen = false;
       var unlocked = NS.Storage.loadUnlocks();
-      state = NS.Engine.createGame(chosenSeed, { unlocked: unlocked });
+      state = NS.Engine.createGame(chosenSeed, { unlocked: unlocked, difficulty: diff });
       runRecorded = false;
       lastSavedBest = null;
       helpOpen = false;
@@ -643,6 +859,8 @@
       els.helpOverlay.classList.add('hidden');
       els.perkOverlay.classList.add('hidden');
       if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
+      if (els.tutorialPanel) els.tutorialPanel.classList.add('hidden');
+      if (els.tutorialCompleteOverlay) els.tutorialCompleteOverlay.classList.add('hidden');
 
       updateHud();
     }
@@ -670,6 +888,8 @@
       els.helpOverlay.classList.add('hidden');
       els.perkOverlay.classList.add('hidden');
       if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
+      if (els.tutorialPanel) els.tutorialPanel.classList.add('hidden');
+      if (els.tutorialCompleteOverlay) els.tutorialCompleteOverlay.classList.add('hidden');
 
       updateHud();
       if (state.status === 'village') {
@@ -681,16 +901,20 @@
     function showTitleScreen() {
       cancelVillageDelay();
       leaveConfirmOpen = false;
+      tutSkipConfirmOpen = false;
       pendingNewSeed = null;
       previewSeed = generateRandomSeedLabel();
       els.seedInput.value = '';
       updateContractPreview(previewSeed);
       if (els.overwriteConfirm) els.overwriteConfirm.classList.add('hidden');
       updateTitleSaveUI();
+      updateSettingsUI();
       els.endOverlay.classList.add('hidden');
       els.perkOverlay.classList.add('hidden');
       els.helpOverlay.classList.add('hidden');
       if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
+      if (els.tutorialPanel) els.tutorialPanel.classList.add('hidden');
+      if (els.tutorialCompleteOverlay) els.tutorialCompleteOverlay.classList.add('hidden');
       els.titleOverlay.classList.remove('hidden');
     }
 
@@ -710,16 +934,23 @@
 
       var curArea = NS.Engine.getCurrentArea(state);
       var isMarsh = !!(curArea && curArea.id === 'drowned_marsh');
-      els.headerRuin.textContent = isMarsh
-        ? t('title.header_marsh', { first: curArea.firstFloor, last: curArea.lastFloor })
-        : t('title.header_ruin', {
-            ruin: contract.ruin,
-            boss: contract.bossName
-          });
-      els.headerSeed.textContent = t('ui.seed_label', { seed: state.seed });
+      els.headerRuin.textContent = state.isTutorial
+        ? t('tut.header_bar')
+        : isMarsh
+          ? t('title.header_marsh', { first: curArea.firstFloor, last: curArea.lastFloor })
+          : t('title.header_ruin', {
+              ruin: contract.ruin,
+              boss: contract.bossName
+            });
+      els.headerSeed.textContent = state.isTutorial
+        ? t('tut.title')
+        : t('ui.seed_label', { seed: state.seed });
 
       var hudMaxFloor = curArea ? curArea.lastFloor : NS.Content.getMaxFloor(NS.Engine.getAreas(state));
-      els.statFloor.textContent = state.floor + ' / ' + hudMaxFloor;
+      els.statFloor.textContent = state.isTutorial
+        ? (state.tutorial ? (state.tutorial.stepIndex + 1) + ' / 7' : '1 / 7')
+        : state.floor + ' / ' + hudMaxFloor;
+      els.statFloor.previousElementSibling.textContent = t(state.isTutorial ? 'hud.step' : 'hud.floor');
       els.statTurn.textContent = String(state.turns);
       els.statKills.textContent = String(state.kills);
 
@@ -752,7 +983,7 @@
           : t('hud.tox_clear');
       els.toxBadge.className = 'badge ' + (isToxic ? 'badge-danger' : 'badge-muted');
 
-      els.xpText.textContent = t('hud.xp_value', {
+      els.xpText.textContent = t(state.isTutorial ? 'hud.level_only' : 'hud.xp_value', {
         level: p.level,
         xp: p.xp,
         nextXp: p.nextXp
@@ -835,8 +1066,11 @@
       els.btnStairs.disabled = !onStairs || state.status !== 'playing';
       els.btnStairs.classList.toggle('stairs-ready', onStairs);
 
-      // Status pills
+      // Status pills (Easy tag, stats, danger warnings first, then at most one hint pill)
       var pills = [];
+      if (!state.isTutorial && state.difficulty === 'easy') {
+        pills.push('<span class="pill pill-easy">' + escapeHtml(t('hud.pill_easy')) + '</span>');
+      }
       pills.push('<span class="pill">' + escapeHtml(t('hud.pill_atk', { val: stats.meleeDamage })) + '</span>');
       pills.push('<span class="pill">' + escapeHtml(t('hud.pill_arm', { val: stats.armor })) + '</span>');
       if (p.rootedTurns > 0) {
@@ -904,6 +1138,16 @@
       }
       if (NS.MarshRules && NS.MarshRules.wouldFireHurtPlayerWithGas(state)) {
         pills.push('<span class="pill pill-danger">' + escapeHtml(t('hud.pill_gas_warn')) + '</span>');
+      }
+      if (!state.isTutorial && NS.Hints && NS.Hints.getHudHintPill) {
+        var hintPill = NS.Hints.getHudHintPill(state, hintsEnabled);
+        if (hintPill) {
+          pills.push(
+            '<span class="pill pill-hint">' +
+              escapeHtml(t(hintPill.key, hintPill.params)) +
+              '</span>'
+          );
+        }
       }
       els.statusPills.innerHTML = pills.join('');
 
@@ -1071,8 +1315,8 @@
         els.perkOverlay.classList.add('hidden');
       }
 
-      // End screen
-      if ((state.status === 'dead' || state.status === 'victory') && !runRecorded) {
+      // End screen (never triggered by tutorial)
+      if (!state.isTutorial && (state.status === 'dead' || state.status === 'victory') && !runRecorded) {
         runRecorded = true;
         if (state.status === 'victory' && state.victoryPayout && state.victoryPayout.areaUnlockId) {
           var vGrant = NS.Storage.grantUnlock(state.victoryPayout.areaUnlockId);
@@ -1083,6 +1327,7 @@
         }
         var runRecord = {
           victory: state.status === 'victory',
+          difficulty: state.difficulty || 'normal',
           seed: state.seed,
           floor: state.floor,
           kills: state.kills,
@@ -1090,13 +1335,16 @@
           causeOfDeath: state.causeOfDeath,
           causeOfDeathInfo: state.causeOfDeathInfo
         };
+        lastEarlyDeaths = NS.Storage.recordRunForEasyOffer(runRecord);
         lastSavedBest = NS.Storage.saveRunResult(runRecord);
         renderEndScreen();
       }
+
+      updateTutorialPanel();
     }
 
     function persistCurrentRun() {
-      if (!NS.Save || !state) return;
+      if (!NS.Save || !state || state.isTutorial) return;
       if (state.status === 'dead' || state.status === 'victory') {
         NS.Save.clearSave();
       } else {
@@ -1126,6 +1374,27 @@
 
     function dispatchAction(action) {
       if (!state || state.status !== 'playing' || helpOpen || villageTransitionPending) return;
+      if (state.isTutorial && NS.Tutorial) {
+        if (tutSkipConfirmOpen) {
+          tutSkipConfirmOpen = false;
+        }
+        var tRes = NS.Tutorial.stepTurn(state, action);
+        if (tRes.events && tRes.events.length > 0) {
+          renderer.spawnEvents(tRes.events, state);
+        }
+        if (tRes.completed || state.status === 'tutorial_complete') {
+          NS.Storage.saveTutorialDone(true);
+          updateHud();
+          if (els.tutorialCompleteOverlay) {
+            els.tutorialCompleteOverlay.classList.remove('hidden');
+            if (els.tutBeginGameBtn) els.tutBeginGameBtn.focus();
+          }
+          return;
+        }
+        updateHud();
+        return;
+      }
+
       var prevStatus = state.status;
       var res = NS.Engine.stepTurn(state, action);
       if (res.events && res.events.length > 0) {
@@ -1221,7 +1490,11 @@
 
     function getCurrentScreen() {
       if (!els.titleOverlay.classList.contains('hidden')) return 'title';
+      if (els.tutorialCompleteOverlay && !els.tutorialCompleteOverlay.classList.contains('hidden')) {
+        return 'tutorial_complete';
+      }
       if (!state) return 'title';
+      if (state.status === 'tutorial_complete') return 'tutorial_complete';
       if (state.status === 'dead' || state.status === 'victory') return 'end';
       if (state.status === 'village') return 'village';
       if (state.status === 'levelup') return 'levelup';
@@ -1254,6 +1527,70 @@
     els.startBtn.addEventListener('click', function () {
       requestNewRun();
     });
+
+    if (els.tutorialBtn) {
+      els.tutorialBtn.addEventListener('click', function () {
+        startTutorial();
+      });
+    }
+    if (els.diffNormalBtn) {
+      els.diffNormalBtn.addEventListener('click', function () {
+        setDifficultyChoice('normal');
+      });
+      els.diffNormalBtn.addEventListener('keydown', function (ev) {
+        if (ev.code === 'ArrowRight') {
+          ev.preventDefault();
+          setDifficultyChoice('easy');
+          if (els.diffEasyBtn) els.diffEasyBtn.focus();
+        }
+      });
+    }
+    if (els.diffEasyBtn) {
+      els.diffEasyBtn.addEventListener('click', function () {
+        setDifficultyChoice('easy');
+      });
+      els.diffEasyBtn.addEventListener('keydown', function (ev) {
+        if (ev.code === 'ArrowLeft') {
+          ev.preventDefault();
+          setDifficultyChoice('normal');
+          if (els.diffNormalBtn) els.diffNormalBtn.focus();
+        }
+      });
+    }
+    if (els.titleHintsBtn) {
+      els.titleHintsBtn.addEventListener('click', toggleHintsSetting);
+    }
+    if (els.helpHintsBtn) {
+      els.helpHintsBtn.addEventListener('click', toggleHintsSetting);
+    }
+    if (els.tutSkipBtn) {
+      els.tutSkipBtn.addEventListener('click', function () {
+        tutSkipConfirmOpen = !tutSkipConfirmOpen;
+        updateTutorialPanel();
+        if (tutSkipConfirmOpen && els.tutSkipYesBtn) els.tutSkipYesBtn.focus();
+      });
+    }
+    if (els.tutSkipYesBtn) {
+      els.tutSkipYesBtn.addEventListener('click', function () {
+        finishOrSkipTutorial(true);
+      });
+    }
+    if (els.tutSkipNoBtn) {
+      els.tutSkipNoBtn.addEventListener('click', function () {
+        tutSkipConfirmOpen = false;
+        updateTutorialPanel();
+      });
+    }
+    if (els.tutBeginGameBtn) {
+      els.tutBeginGameBtn.addEventListener('click', function () {
+        finishOrSkipTutorial(true);
+      });
+    }
+    if (els.tutBackTitleBtn) {
+      els.tutBackTitleBtn.addEventListener('click', function () {
+        finishOrSkipTutorial(false);
+      });
+    }
 
     if (els.continueBtn) {
       els.continueBtn.addEventListener('click', function () {
@@ -1321,8 +1658,21 @@
     });
 
     els.endRestartBtn.addEventListener('click', function () {
-      startNewRun(generateRandomSeedLabel());
+      startNewRun(generateRandomSeedLabel(), selectedDifficulty);
     });
+
+    if (els.endTutorialBtn) {
+      els.endTutorialBtn.addEventListener('click', function () {
+        startTutorial(generateRandomSeedLabel());
+      });
+    }
+    if (els.endTryEasyBtn) {
+      els.endTryEasyBtn.addEventListener('click', function () {
+        setDifficultyChoice('easy');
+        NS.Storage.saveEarlyNormalDeaths(0);
+        startNewRun(generateRandomSeedLabel(), 'easy');
+      });
+    }
 
     els.endTitleBtn.addEventListener('click', function () {
       showTitleScreen();
@@ -1396,6 +1746,7 @@
       var mapped = NS.Input.mapKeyEvent(ev, {
         screen: screen,
         helpOpen: helpOpen,
+        isTutorial: !!(state && state.isTutorial),
         inTextInput: document.activeElement === els.seedInput
       });
       if (!mapped) return;
@@ -1410,6 +1761,13 @@
         setHelpTab(mapped.tab);
       } else if (mapped.type === 'help_tab_toggle') {
         setHelpTab(helpTab === 0 ? 1 : 0);
+      } else if (mapped.type === 'tutorial_escape') {
+        tutSkipConfirmOpen = !tutSkipConfirmOpen;
+        updateTutorialPanel();
+      } else if (mapped.type === 'tutorial_begin_game') {
+        finishOrSkipTutorial(true);
+      } else if (mapped.type === 'tutorial_to_title') {
+        finishOrSkipTutorial(false);
       } else if (mapped.type === 'village_escape') {
         if (leaveConfirmOpen) {
           leaveConfirmOpen = false;
@@ -1424,7 +1782,7 @@
       } else if (mapped.type === 'start_game') {
         requestNewRun();
       } else if (mapped.type === 'restart') {
-        startNewRun(generateRandomSeedLabel());
+        startNewRun(generateRandomSeedLabel(), selectedDifficulty);
       } else if (mapped.type === 'choose_perk') {
         handlePerkChoice(mapped.index);
       } else if (mapped.type === 'action') {
@@ -1435,7 +1793,10 @@
     // Animation loop (non-blocking)
     function tick(now) {
       if (state) {
-        renderer.render(state, now, currentLang, { showMinimap: showMinimap });
+        renderer.render(state, now, currentLang, {
+          showMinimap: showMinimap,
+          hintsEnabled: hintsEnabled
+        });
       }
       requestAnimationFrame(tick);
     }
