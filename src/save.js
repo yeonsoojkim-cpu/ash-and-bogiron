@@ -109,6 +109,17 @@
             fromY: m.stuckPost.fromY
           }
         : null;
+    } else if (m.kind === 'hound') {
+      out.trailCooldown = m.trailCooldown || 0;
+    } else if (m.kind === 'bounty') {
+      out.reloading = !!m.reloading;
+    } else if (m.kind === 'cinder') {
+      out.revived = !!m.revived;
+    } else if (m.kind === 'smith') {
+      out.cooledTurns = m.cooledTurns || 0;
+      out.stunTurns = m.stunTurns || 0;
+      out.slamCooldown = m.slamCooldown || 0;
+      out.shackleCooldown = m.shackleCooldown || 0;
     }
     if (m.summoned) out.summoned = true;
     if (m.noCoin) out.noCoin = true;
@@ -214,13 +225,15 @@
             brTiles.push({ x: br.tiles[bti].x, y: br.tiles[bti].y });
           }
         }
-        pendingBursts.push({
+        var burstCopy = {
           monsterId: br.monsterId,
           x: br.x,
           y: br.y,
           tiles: brTiles,
           turnsRemaining: br.turnsRemaining
-        });
+        };
+        if (br.kind) burstCopy.kind = br.kind;
+        pendingBursts.push(burstCopy);
       }
     }
 
@@ -438,6 +451,31 @@
     if (ferrymanMetaCopy) {
       payload.map.ferrymanMeta = ferrymanMetaCopy;
     }
+    if (map.grass) {
+      payload.map.grass = packUint8Digits(map.grass);
+    }
+    if (map.fire) {
+      payload.map.fire = packUint8Digits(map.fire);
+    }
+    if (Array.isArray(map.ashPiles) && map.ashPiles.length > 0) {
+      payload.map.ashPiles = map.ashPiles.map(function (ap) {
+        return {
+          id: ap.id,
+          x: ap.x,
+          y: ap.y,
+          turnsRemaining: ap.turnsRemaining,
+          maxHp: ap.maxHp,
+          atk: ap.atk,
+          speed: ap.speed,
+          xp: ap.xp
+        };
+      });
+    }
+    if (Array.isArray(map.troughs) && map.troughs.length > 0) {
+      payload.map.troughs = map.troughs.map(function (tr) {
+        return { x: tr.x, y: tr.y, refillTurns: tr.refillTurns || 0 };
+      });
+    }
     if (isFiniteInt(upg.lantern_glass) && upg.lantern_glass > 0) {
       payload.player.upgrades.lantern_glass = upg.lantern_glass;
     }
@@ -452,6 +490,12 @@
       payload.hintFlags = {
         wrongBladeExplained: !!state.hintFlags.wrongBladeExplained
       };
+      var extraHintKeys = ['seenGrass', 'stoodInFire', 'seenBountyAim', 'seenAshPile', 'seenSmith', 'seenCooledSmith'];
+      for (var hk = 0; hk < extraHintKeys.length; hk++) {
+        if (state.hintFlags[extraHintKeys[hk]]) {
+          payload.hintFlags[extraHintKeys[hk]] = true;
+        }
+      }
     }
     if (state.runStats && typeof state.runStats === 'object') {
       var whCopy = {};
@@ -527,13 +571,23 @@
     if (!m || typeof m !== 'object' || !isFiniteInt(m.width) || !isFiniteInt(m.height)) return null;
     if (m.width < 3 || m.height < 3 || m.width > 128 || m.height > 128) return null;
     var tileCount = m.width * m.height;
-    var tiles = unpackUint8Digits(m.tiles, tileCount, 4);
+    var tiles = unpackUint8Digits(m.tiles, tileCount, 5);
     var explored = unpackUint8Digits(m.explored, tileCount, 1);
     if (!tiles || !explored) return null;
     var gas = null;
     if (m.gas !== undefined && m.gas !== null) {
       gas = unpackUint8Digits(m.gas, tileCount, 1);
       if (!gas) return null;
+    }
+    var grass = null;
+    if (m.grass !== undefined && m.grass !== null) {
+      grass = unpackUint8Digits(m.grass, tileCount, 1);
+      if (!grass) return null;
+    }
+    var fire = null;
+    if (m.fire !== undefined && m.fire !== null) {
+      fire = unpackUint8Digits(m.fire, tileCount, 9);
+      if (!fire) return null;
     }
     if (!Array.isArray(m.items) || !Array.isArray(m.monsters) || !Array.isArray(m.rooms)) return null;
     if (!m.startPos || !isFiniteInt(m.startPos.x) || !isFiniteInt(m.startPos.y)) return null;
@@ -701,6 +755,20 @@
                 fromY: isFiniteInt(rawM.stuckPost.fromY) ? rawM.stuckPost.fromY : rawM.y
               }
             : null;
+      } else if (rawM.kind === 'hound') {
+        mon.trailCooldown = isFiniteInt(rawM.trailCooldown) ? rawM.trailCooldown : 0;
+      } else if (rawM.kind === 'bounty') {
+        mon.aim = null;
+        mon.reloading = !!rawM.reloading;
+      } else if (rawM.kind === 'cinder') {
+        mon.revived = !!rawM.revived;
+      } else if (rawM.kind === 'smith') {
+        mon.aim = null;
+        mon.cooledTurns = isFiniteInt(rawM.cooledTurns) ? rawM.cooledTurns : 0;
+        mon.stunTurns = isFiniteInt(rawM.stunTurns) ? rawM.stunTurns : 0;
+        mon.slamCooldown = isFiniteInt(rawM.slamCooldown) ? rawM.slamCooldown : 0;
+        mon.shackleCooldown = isFiniteInt(rawM.shackleCooldown) ? rawM.shackleCooldown : 0;
+        mon.category = mon.cooledTurns > 0 ? 'human' : 'cursed';
       }
       if (rawM.veteran) {
         mon.veteran = true;
@@ -768,13 +836,15 @@
             bTiles.push({ x: rawB.tiles[bti].x, y: rawB.tiles[bti].y });
           }
         }
-        pendingBursts.push({
+        var restoredBurst = {
           monsterId: rawB.monsterId,
           x: rawB.x,
           y: rawB.y,
           tiles: bTiles,
           turnsRemaining: isFiniteInt(rawB.turnsRemaining) ? rawB.turnsRemaining : 1
-        });
+        };
+        if (typeof rawB.kind === 'string' && rawB.kind) restoredBurst.kind = rawB.kind;
+        pendingBursts.push(restoredBurst);
       }
     }
 
@@ -912,7 +982,11 @@
         : 'prisoner';
     var restoredBossesSlain = isFiniteInt(data.bossesSlain) && data.bossesSlain >= 0
       ? data.bossesSlain
-      : (data.floor >= 6 || data.status === 'village' ? 1 : 0);
+      : (data.floor >= 10 || (data.status === 'village' && data.areaIndex >= 1))
+        ? 2
+        : (data.floor >= 6 || data.status === 'village')
+          ? 1
+          : 0;
     var restoredWaypointDone =
       typeof data.waypointDone === 'boolean'
         ? data.waypointDone
@@ -920,6 +994,14 @@
     var restoredHintFlags = {
       wrongBladeExplained: !!(data.hintFlags && data.hintFlags.wrongBladeExplained)
     };
+    if (data.hintFlags && typeof data.hintFlags === 'object') {
+      var rHintKeys = ['seenGrass', 'stoodInFire', 'seenBountyAim', 'seenAshPile', 'seenSmith', 'seenCooledSmith'];
+      for (var rhk = 0; rhk < rHintKeys.length; rhk++) {
+        if (data.hintFlags[rHintKeys[rhk]]) {
+          restoredHintFlags[rHintKeys[rhk]] = true;
+        }
+      }
+    }
     var restoredWrong = {};
     var restoredRight = {};
     if (data.runStats && typeof data.runStats === 'object') {
@@ -1059,6 +1141,43 @@
     if (gas) {
       restored.map.gas = gas;
     }
+    if (grass) {
+      restored.map.grass = grass;
+    }
+    if (fire) {
+      restored.map.fire = fire;
+    }
+    if (Array.isArray(m.ashPiles)) {
+      var ashPilesOut = [];
+      for (var api = 0; api < m.ashPiles.length; api++) {
+        var rawAp = m.ashPiles[api];
+        if (!rawAp || typeof rawAp !== 'object' || !isFiniteInt(rawAp.x) || !isFiniteInt(rawAp.y)) return null;
+        ashPilesOut.push({
+          id: typeof rawAp.id === 'string' ? rawAp.id : 'pile_' + api,
+          x: rawAp.x,
+          y: rawAp.y,
+          turnsRemaining: isFiniteInt(rawAp.turnsRemaining) ? rawAp.turnsRemaining : 5,
+          maxHp: isFiniteInt(rawAp.maxHp) ? rawAp.maxHp : 26,
+          atk: isFiniteInt(rawAp.atk) ? rawAp.atk : 12,
+          speed: isFiniteInt(rawAp.speed) ? rawAp.speed : 100,
+          xp: isFiniteInt(rawAp.xp) ? rawAp.xp : 55
+        });
+      }
+      restored.map.ashPiles = ashPilesOut;
+    }
+    if (Array.isArray(m.troughs)) {
+      var troughsOut = [];
+      for (var tri = 0; tri < m.troughs.length; tri++) {
+        var rawTr = m.troughs[tri];
+        if (!rawTr || typeof rawTr !== 'object' || !isFiniteInt(rawTr.x) || !isFiniteInt(rawTr.y)) return null;
+        troughsOut.push({
+          x: rawTr.x,
+          y: rawTr.y,
+          refillTurns: isFiniteInt(rawTr.refillTurns) ? Math.max(0, rawTr.refillTurns) : 0
+        });
+      }
+      restored.map.troughs = troughsOut;
+    }
     if (ferrymanMeta) {
       restored.map.ferrymanMeta = ferrymanMeta;
     }
@@ -1073,7 +1192,15 @@
     }
 
     if (Array.isArray(data.areas) && data.areas.length > 0) {
-      restored.areas = data.areas;
+      var isLegacyV12Route =
+        data.areas.length === 2 &&
+        data.areas[0] &&
+        data.areas[0].id === 'bog_ruins' &&
+        data.areas[1] &&
+        data.areas[1].id === 'drowned_marsh';
+      if (!isLegacyV12Route) {
+        restored.areas = data.areas;
+      }
     }
 
     Engine.recomputeFov(restored);

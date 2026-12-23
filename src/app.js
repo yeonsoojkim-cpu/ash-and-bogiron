@@ -106,6 +106,7 @@
       villageBox: document.getElementById('village-box'),
       villageBg: document.getElementById('village-bg'),
       villageTitle: document.getElementById('village-title'),
+      villageSubtitle: document.querySelector('.village-subtitle'),
       villageCoins: document.getElementById('village-coins'),
       villageBreakdown: document.getElementById('village-breakdown'),
       villageUnlockBanner: document.getElementById('village-unlock-banner'),
@@ -127,8 +128,10 @@
       helpBestiaryBtn: document.getElementById('help-bestiary-btn'),
       helpTab0: document.getElementById('help-tab-0'),
       helpTab1: document.getElementById('help-tab-1'),
+      helpTab2: document.getElementById('help-tab-2'),
       helpPage0: document.getElementById('help-page-0'),
       helpPage1: document.getElementById('help-page-1'),
+      helpPage2: document.getElementById('help-page-2'),
 
       tutorialPanel: document.getElementById('tutorial-panel'),
       tutProgress: document.getElementById('tut-progress'),
@@ -381,12 +384,12 @@
               target: entry.threshold
             });
           } else {
-            els.kitDesc.textContent = t('kit.' + selectedKit + '.desc');
+            els.kitDesc.textContent = t('kit.' + selectedKit + '.desc') + ' ' + t('kit.' + selectedKit + '.story');
           }
           els.kitDesc.classList.add('kit-desc-locked');
         } else {
           lockedKitHintId = null;
-          els.kitDesc.textContent = t('kit.' + selectedKit + '.desc');
+          els.kitDesc.textContent = t('kit.' + selectedKit + '.desc') + ' ' + t('kit.' + selectedKit + '.story');
           els.kitDesc.classList.remove('kit-desc-locked');
         }
       }
@@ -509,7 +512,14 @@
       if (sel.level === 0) {
         detailHtml += '<div class="bestiary-note">' + escapeHtml(t('bestiary.unseen_hint')) + '</div>';
       } else {
-        var swordStr = sel.sword === 'silver' ? t('bestiary.sword_silver') : t('bestiary.sword_steel');
+        var swordStr =
+          selKind === 'smith'
+            ? t('bestiary.sword_smith')
+            : selKind === 'bounty'
+              ? t('bestiary.sword_steel_human')
+              : sel.sword === 'silver'
+                ? t('bestiary.sword_silver')
+                : t('bestiary.sword_steel');
         detailHtml +=
           '<div class="bestiary-info-row">' +
           '<span class="bestiary-info-label">' +
@@ -542,6 +552,9 @@
             '<span class="bestiary-info-val">' +
             escapeHtml(t(sel.attackKey, sel.attackParams)) +
             '</span></div>' +
+            '<div class="bestiary-lore">' +
+            escapeHtml(t('bestiary.lore.' + selKind)) +
+            '</div>' +
             '<div class="bestiary-tip-box"><strong>' +
             escapeHtml(t('bestiary.label_tip')) +
             ':</strong> ' +
@@ -572,18 +585,27 @@
     }
 
     function moveBestiarySelection(dx, dy) {
-      var cols = 3;
-      var total = NS.Bestiary ? NS.Bestiary.TOTAL : 9;
+      var cols = 4;
+      var total = NS.Bestiary ? NS.Bestiary.TOTAL : 13;
+      if (dx !== 0) {
+        bestiarySelectedIdx = (bestiarySelectedIdx + dx + total) % total;
+        renderBestiary();
+        return;
+      }
       var row = Math.floor(bestiarySelectedIdx / cols);
       var col = bestiarySelectedIdx % cols;
-      col = (col + dx + cols) % cols;
       var rows = Math.ceil(total / cols);
-      row = (row + dy + rows) % rows;
-      var next = row * cols + col;
-      if (next >= 0 && next < total) {
-        bestiarySelectedIdx = next;
-        renderBestiary();
+      var next = bestiarySelectedIdx;
+      for (var step = 1; step <= rows; step++) {
+        var nr = (row + dy * step + rows * 2) % rows;
+        var cand = nr * cols + col;
+        if (cand >= 0 && cand < total) {
+          next = cand;
+          break;
+        }
       }
+      bestiarySelectedIdx = next;
+      renderBestiary();
     }
 
     function formatBestRun(best) {
@@ -695,24 +717,29 @@
     function renderEndScreen(animateMeritBar) {
       if (!state || (state.status !== 'dead' && state.status !== 'victory')) return;
       var isWin = state.status === 'victory';
-      var isMarshWin = isWin && (state.victoryAreaId === 'drowned_marsh' || state.floor >= 6);
+      var isForestWin = isWin && (state.victoryAreaId === 'ash_forest' || state.floor >= 10);
+      var isMarshWin = isWin && !isForestWin && (state.victoryAreaId === 'drowned_marsh' || state.floor >= 6);
       var contract = I18n.resolveContract(currentLang, state.contract);
 
-      els.endBanner.textContent = isMarshWin
-        ? t('end.victory_marsh_banner')
-        : isWin
-          ? t('end.victory_banner')
-          : t('end.death_banner');
+      els.endBanner.textContent = isForestWin
+        ? t('end.victory_forest_banner')
+        : isMarshWin
+          ? t('end.victory_marsh_banner')
+          : isWin
+            ? t('end.victory_banner')
+            : t('end.death_banner');
       els.endBanner.className = 'end-banner ' + (isWin ? 'end-win' : 'end-loss');
-      els.endFlavor.textContent = isMarshWin
-        ? t('end.victory_marsh_flavor')
-        : isWin
-          ? t('end.victory_flavor', {
-              boss: contract.bossName,
-              employer: contract.employer,
-              reward: contract.reward
-            })
-          : t('end.death_flavor', { ruin: contract.ruin });
+      els.endFlavor.textContent = isForestWin
+        ? t('end.victory_forest_flavor')
+        : isMarshWin
+          ? t('end.victory_marsh_flavor')
+          : isWin
+            ? t('end.victory_flavor', {
+                boss: contract.bossName,
+                employer: contract.employer,
+                reward: contract.reward
+              })
+            : t(state.floor > 5 ? 'end.death_flavor_far' : 'end.death_flavor', { ruin: contract.ruin });
 
       var causeText = I18n.resolveCauseOfDeath(
         currentLang,
@@ -903,11 +930,19 @@
       if (!state || state.status !== 'village' || !els.villageOverlay) return;
       var p = state.player;
       var contract = I18n.resolveContract(currentLang, state.contract);
-      var vInfo = state.village || { contractCoins: 0, killCoins: 0, totalEarned: 0 };
+      var vInfo = state.village || { areaIndex: 0, contractCoins: 0, killCoins: 0, totalEarned: 0 };
+      var isSecondVillage = (vInfo.areaIndex || 0) >= 1;
 
-      els.villageTitle.textContent = contract.village;
+      els.villageTitle.textContent = isSecondVillage
+        ? t('village.far_landing_title')
+        : contract.village;
+      if (els.villageSubtitle) {
+        els.villageSubtitle.textContent = isSecondVillage
+          ? t('village.far_landing_subtitle')
+          : t('village.subtitle');
+      }
       els.villageCoins.textContent = t('village.coins_val', { coins: p.coins || 0 });
-      els.villageBreakdown.textContent = t('village.breakdown', {
+      els.villageBreakdown.textContent = t(isSecondVillage ? 'village.breakdown_boss' : 'village.breakdown', {
         contract: vInfo.contractCoins || 0,
         kills: vInfo.killCoins || 0,
         total: vInfo.totalEarned || 0
@@ -1001,6 +1036,11 @@
         }
         container.innerHTML = html;
       }
+
+      ['inn', 'smith', 'herbalist'].forEach(function (who) {
+        var sayEl = document.getElementById('village-say-' + who);
+        if (sayEl) sayEl.textContent = t('village.say.' + who + '.' + (isSecondVillage ? 2 : 1));
+      });
 
       renderPlace(els.villageItemsInn, 'inn');
       renderPlace(els.villageItemsSmith, 'smith');
@@ -1313,20 +1353,24 @@
       var contract = I18n.resolveContract(currentLang, state.contract);
 
       var curArea = NS.Engine.getCurrentArea(state);
-      var isMarsh = !!(curArea && curArea.id === 'drowned_marsh');
+      var areaId = curArea ? curArea.id : (state.floor >= 10 ? 'ash_forest' : state.floor >= 6 ? 'drowned_marsh' : 'bog_ruins');
+      var isMarsh = areaId === 'drowned_marsh';
+      var isForest = areaId === 'ash_forest';
       els.headerRuin.textContent = state.isTutorial
         ? t('tut.header_bar')
-        : isMarsh
-          ? t('title.header_marsh', { first: curArea.firstFloor, last: curArea.lastFloor })
-          : t('title.header_ruin', {
-              ruin: contract.ruin,
-              boss: contract.bossName
-            });
+        : isForest
+          ? t('title.header_forest', { first: curArea ? curArea.firstFloor : 10, last: curArea ? curArea.lastFloor : 12 })
+          : isMarsh
+            ? t('title.header_marsh', { first: curArea ? curArea.firstFloor : 6, last: curArea ? curArea.lastFloor : 9 })
+            : t('title.header_ruin', {
+                ruin: contract.ruin,
+                boss: contract.bossName
+              });
       els.headerSeed.textContent = state.isTutorial
         ? t('tut.title')
         : t('ui.seed_label', { seed: state.seed });
 
-      var hudMaxFloor = curArea ? curArea.lastFloor : NS.Content.getMaxFloor(NS.Engine.getAreas(state));
+      var hudMaxFloor = NS.Content.getMaxFloor(NS.Engine.getAreas(state));
       els.statFloor.textContent = state.isTutorial
         ? (state.tutorial ? (state.tutorial.stepIndex + 1) + ' / 7' : '1 / 7')
         : state.floor + ' / ' + hudMaxFloor;
@@ -1481,6 +1525,8 @@
         var playerSlingerAimed = false;
         var playerTongueAimed = false;
         var playerHookAimed = false;
+        var playerBountyAimed = false;
+        var playerShackleAimed = false;
         for (var ai = 0; ai < state.pendingAims.length; ai++) {
           var aObj = state.pendingAims[ai];
           var aTiles = aObj.tiles || [];
@@ -1488,6 +1534,8 @@
             if (aTiles[at].x === p.x && aTiles[at].y === p.y) {
               if (aObj.kind === 'toad_tongue') playerTongueAimed = true;
               else if (aObj.kind === 'ferry_hook') playerHookAimed = true;
+              else if (aObj.kind === 'bounty_bolt') playerBountyAimed = true;
+              else if (aObj.kind === 'smith_shackle') playerShackleAimed = true;
               else playerSlingerAimed = true;
               break;
             }
@@ -1502,6 +1550,12 @@
         if (playerHookAimed) {
           pills.push('<span class="pill pill-danger">' + escapeHtml(t('hud.pill_hook_warn')) + '</span>');
         }
+        if (playerBountyAimed) {
+          pills.push('<span class="pill pill-danger">' + escapeHtml(t('hud.pill_bounty_aim_warn')) + '</span>');
+        }
+        if (playerShackleAimed) {
+          pills.push('<span class="pill pill-danger">' + escapeHtml(t('hud.pill_shackle_warn')) + '</span>');
+        }
       }
       if (NS.Ferryman) {
         var floodWarnTurns = NS.Ferryman.getPlayerFloodWarnTurns(state);
@@ -1514,17 +1568,66 @@
         }
       }
       if (state.pendingBursts && state.pendingBursts.length > 0) {
-        pills.push(
-          '<span class="pill pill-warn">' +
-            escapeHtml(t('hud.pill_burst_warn', { turns: state.pendingBursts[0].turnsRemaining || 1 })) +
-            '</span>'
-        );
+        var hasSlamBurst = false;
+        var slamTurns = 1;
+        var hasWispBurst = false;
+        var wispTurns = 1;
+        for (var bi = 0; bi < state.pendingBursts.length; bi++) {
+          if (state.pendingBursts[bi].kind === 'smith_slam') {
+            hasSlamBurst = true;
+            slamTurns = state.pendingBursts[bi].turnsRemaining || 1;
+          } else {
+            hasWispBurst = true;
+            wispTurns = state.pendingBursts[bi].turnsRemaining || 1;
+          }
+        }
+        if (hasSlamBurst) {
+          pills.push(
+            '<span class="pill pill-danger">' +
+              escapeHtml(t('hud.pill_slam_warn', { turns: slamTurns })) +
+              '</span>'
+          );
+        }
+        if (hasWispBurst) {
+          pills.push(
+            '<span class="pill pill-warn">' +
+              escapeHtml(t('hud.pill_burst_warn', { turns: wispTurns })) +
+              '</span>'
+          );
+        }
       }
       if (NS.MarshRules && NS.MarshRules.hasLatchedLeech(state)) {
         pills.push('<span class="pill pill-danger">' + escapeHtml(t('hud.pill_latched')) + '</span>');
       }
       if (NS.MarshRules && NS.MarshRules.wouldFireHurtPlayerWithGas(state)) {
         pills.push('<span class="pill pill-danger">' + escapeHtml(t('hud.pill_gas_warn')) + '</span>');
+      }
+      if (NS.ForestRules && NS.ForestRules.wouldFireCatchNearPlayer && NS.ForestRules.wouldFireCatchNearPlayer(state)) {
+        pills.push('<span class="pill pill-danger">' + escapeHtml(t('hud.pill_grass_fire_warn')) + '</span>');
+      }
+      var visibleSmith = null;
+      if (isForest && state.map && state.map.monsters) {
+        for (var smi = 0; smi < state.map.monsters.length; smi++) {
+          var sm = state.map.monsters[smi];
+          if (sm.kind === 'smith' && sm.hp > 0 && NS.Engine.isMonsterVisible(state, sm)) {
+            visibleSmith = sm;
+            break;
+          }
+        }
+      }
+      if (visibleSmith && NS.Smith) {
+        var smCooled = NS.Smith.isSmithCooled(visibleSmith);
+        pills.push(
+          '<span class="pill ' +
+            (smCooled ? 'pill-buff' : 'pill-warn') +
+            '">' +
+            escapeHtml(
+              smCooled
+                ? t('hud.pill_smith_cooled', { turns: visibleSmith.cooledTurns })
+                : t('hud.pill_smith_hot')
+            ) +
+            '</span>'
+        );
       }
       if (!state.isTutorial && NS.Hints && NS.Hints.getHudHintPill) {
         var hintPill = NS.Hints.getHudHintPill(state, hintsEnabled);
@@ -1538,39 +1641,69 @@
       }
       els.statusPills.innerHTML = pills.join('');
 
-      // Legend bar: show only monsters of the current area (floor 9 shows Ferryman & Drowned)
+      // Legend bar: show only monsters of the current area
       if (els.legendBar) {
         var isFerrymanFloor = isMarsh && curArea && curArea.bossKind === 'ferryman' && state.floor === curArea.lastFloor;
-        var legendItems = isFerrymanFloor
+        var isSmithFloor = isForest && curArea && curArea.bossKind === 'smith' && state.floor === curArea.lastFloor;
+        var smithLegendKey = 'legend.smith_hot';
+        if (isSmithFloor && state.map && state.map.monsters && NS.Smith) {
+          for (var sl = 0; sl < state.map.monsters.length; sl++) {
+            if (state.map.monsters[sl].kind === 'smith' && state.map.monsters[sl].hp > 0) {
+              smithLegendKey = NS.Smith.isSmithCooled(state.map.monsters[sl])
+                ? 'legend.smith_cooled'
+                : 'legend.smith_hot';
+              break;
+            }
+          }
+        }
+        var legendItems = isSmithFloor
           ? [
-              ['N', 'legend.ferryman'],
-              ['D', 'legend.drowned'],
+              ['M', smithLegendKey],
               ['!', 'legend.potion'],
               ['%', 'legend.oil'],
               ['/', 'legend.bolts']
             ]
-          : isMarsh
+          : isForest
             ? [
-                ['L', 'legend.leech'],
-                ['T', 'legend.toad'],
-                ['F', 'legend.wisp'],
-                ['D', 'legend.drowned'],
-                ['S', 'legend.slinger'],
+                ['H', 'legend.hound'],
+                ['U', 'legend.bounty'],
+                ['G', 'legend.cinder'],
                 ['W', 'legend.wolf'],
+                ['R', 'legend.wraith'],
                 ['!', 'legend.potion'],
                 ['%', 'legend.oil'],
                 ['/', 'legend.bolts']
               ]
-            : [
-                ['D', 'legend.drowned'],
-                ['W', 'legend.wolf'],
-                ['S', 'legend.slinger'],
-                ['R', 'legend.wraith'],
-                ['B', 'legend.boss'],
-                ['!', 'legend.potion'],
-                ['%', 'legend.oil'],
-                ['/', 'legend.bolts']
-              ];
+            : isFerrymanFloor
+              ? [
+                  ['N', 'legend.ferryman'],
+                  ['D', 'legend.drowned'],
+                  ['!', 'legend.potion'],
+                  ['%', 'legend.oil'],
+                  ['/', 'legend.bolts']
+                ]
+              : isMarsh
+                ? [
+                    ['L', 'legend.leech'],
+                    ['T', 'legend.toad'],
+                    ['F', 'legend.wisp'],
+                    ['D', 'legend.drowned'],
+                    ['S', 'legend.slinger'],
+                    ['W', 'legend.wolf'],
+                    ['!', 'legend.potion'],
+                    ['%', 'legend.oil'],
+                    ['/', 'legend.bolts']
+                  ]
+                : [
+                    ['D', 'legend.drowned'],
+                    ['W', 'legend.wolf'],
+                    ['S', 'legend.slinger'],
+                    ['R', 'legend.wraith'],
+                    ['B', 'legend.boss'],
+                    ['!', 'legend.potion'],
+                    ['%', 'legend.oil'],
+                    ['/', 'legend.bolts']
+                  ];
         var legHtml = '';
         for (var lgi = 0; lgi < legendItems.length; lgi++) {
           legHtml +=
@@ -1950,9 +2083,10 @@
     }
 
     function setHelpTab(idx) {
-      helpTab = idx === 1 ? 1 : 0;
+      helpTab = idx === 2 ? 2 : idx === 1 ? 1 : 0;
       if (els.helpPage0) els.helpPage0.classList.toggle('hidden', helpTab !== 0);
       if (els.helpPage1) els.helpPage1.classList.toggle('hidden', helpTab !== 1);
+      if (els.helpPage2) els.helpPage2.classList.toggle('hidden', helpTab !== 2);
       if (els.helpTab0) {
         els.helpTab0.classList.toggle('active', helpTab === 0);
         els.helpTab0.setAttribute('aria-selected', helpTab === 0 ? 'true' : 'false');
@@ -1960,6 +2094,10 @@
       if (els.helpTab1) {
         els.helpTab1.classList.toggle('active', helpTab === 1);
         els.helpTab1.setAttribute('aria-selected', helpTab === 1 ? 'true' : 'false');
+      }
+      if (els.helpTab2) {
+        els.helpTab2.classList.toggle('active', helpTab === 2);
+        els.helpTab2.setAttribute('aria-selected', helpTab === 2 ? 'true' : 'false');
       }
     }
 
@@ -2177,6 +2315,11 @@
         setHelpTab(1);
       });
     }
+    if (els.helpTab2) {
+      els.helpTab2.addEventListener('click', function () {
+        setHelpTab(2);
+      });
+    }
 
     els.newRunBtn.addEventListener('click', function () {
       showTitleScreen();
@@ -2288,9 +2431,13 @@
       } else if (mapped.type === 'close_help') {
         toggleHelp(false);
       } else if (mapped.type === 'help_tab') {
-        setHelpTab(mapped.tab);
+        if (typeof mapped.delta === 'number') {
+          setHelpTab((helpTab + mapped.delta + 3) % 3);
+        } else {
+          setHelpTab(mapped.tab);
+        }
       } else if (mapped.type === 'help_tab_toggle') {
-        setHelpTab(helpTab === 0 ? 1 : 0);
+        setHelpTab((helpTab + 1) % 3);
       } else if (mapped.type === 'tutorial_escape') {
         tutSkipConfirmOpen = !tutSkipConfirmOpen;
         updateTutorialPanel();

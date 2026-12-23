@@ -658,6 +658,173 @@
     ctx.restore();
   }
 
+  function drawForestFallback(ctx, piece, px, py, vis, now, reduced) {
+    var k = piece.kind;
+    ctx.save();
+
+    if (k === 'd_burnt_stump') {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(px + 24, py + 37, 13, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#262220';
+      ctx.strokeStyle = '#121010';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(px + 13, py + 36);
+      ctx.lineTo(px + 16, py + 19);
+      ctx.lineTo(px + 22, py + 23);
+      ctx.lineTo(px + 28, py + 17);
+      ctx.lineTo(px + 33, py + 22);
+      ctx.lineTo(px + 35, py + 36);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Charred crack with subtle warm ember inside
+      if (vis) {
+        var ep = reduced ? 0.65 : 0.45 + 0.35 * Math.sin(now * 0.005 + piece.phase);
+        ctx.strokeStyle = 'rgba(235, 108, 36, ' + ep.toFixed(2) + ')';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(px + 23, py + 25);
+        ctx.lineTo(px + 25, py + 33);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (k === 'd_ash_heap') {
+      ctx.fillStyle = 'rgba(20, 18, 17, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(px + 24, py + 34, 15, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#5c5854';
+      ctx.strokeStyle = '#2d2a28';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(px + 10, py + 34);
+      ctx.quadraticCurveTo(px + 24, py + 18, px + 38, py + 34);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#7c7772';
+      ctx.beginPath();
+      ctx.ellipse(px + 22, py + 29, 7, 3.2, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+      if (vis) {
+        ctx.fillStyle = 'rgba(255, 142, 54, 0.72)';
+        ctx.fillRect(px + 20, py + 28, 2, 2);
+        ctx.fillRect(px + 28, py + 31, 1.8, 1.8);
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (k === 'd_anvil') {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(px + 24, py + 38, 17, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Heavy iron base
+      ctx.fillStyle = '#36393f';
+      ctx.strokeStyle = '#121316';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(px + 13, py + 30, 22, 8);
+      ctx.strokeRect(px + 13, py + 30, 22, 8);
+      // Waist
+      ctx.fillStyle = '#2c2f34';
+      ctx.fillRect(px + 17, py + 23, 14, 8);
+      ctx.strokeRect(px + 17, py + 23, 14, 8);
+      // Horn & flat face
+      ctx.fillStyle = '#4e545d';
+      ctx.beginPath();
+      ctx.moveTo(px + 7, py + 19);
+      ctx.lineTo(px + 16, py + 15);
+      ctx.lineTo(px + 39, py + 15);
+      ctx.lineTo(px + 37, py + 24);
+      ctx.lineTo(px + 15, py + 24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Highlight on top face
+      ctx.fillStyle = '#8b95a3';
+      ctx.fillRect(px + 17, py + 16, 20, 2.5);
+      ctx.restore();
+      return;
+    }
+
+    if (k === 'd_gibbet') {
+      var sway = vis && !reduced ? Math.sin(now * 0.002 + piece.phase) * 1.4 : 0;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+      ctx.beginPath();
+      ctx.ellipse(px + 20, py + 40, 12, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Charred gallows post
+      ctx.strokeStyle = '#382f28';
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.moveTo(px + 15, py + 40);
+      ctx.lineTo(px + 15, py + 7);
+      ctx.lineTo(px + 32, py + 7);
+      ctx.moveTo(px + 15, py + 14);
+      ctx.lineTo(px + 22, py + 7);
+      ctx.stroke();
+      // Hanging iron cage
+      ctx.strokeStyle = '#6c737c';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(px + 30, py + 7);
+      ctx.lineTo(px + 30 + sway, py + 15);
+      ctx.stroke();
+      ctx.strokeRect(px + 25 + sway, py + 15, 10, 13);
+      ctx.beginPath();
+      ctx.moveTo(px + 28 + sway, py + 15);
+      ctx.lineTo(px + 28 + sway, py + 28);
+      ctx.moveTo(px + 32 + sway, py + 15);
+      ctx.lineTo(px + 32 + sway, py + 28);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    if (k === 'd_cart') {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(px + 24, py + 36, 17, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Broken charred cart bed
+      ctx.fillStyle = '#3b3026';
+      ctx.strokeStyle = '#18130f';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(px + 8, py + 28);
+      ctx.lineTo(px + 36, py + 20);
+      ctx.lineTo(px + 39, py + 29);
+      ctx.lineTo(px + 11, py + 35);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Broken spoked wheel
+      ctx.strokeStyle = '#5a4938';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(px + 24, py + 31, 8, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(px + 16, py + 31);
+      ctx.lineTo(px + 32, py + 31);
+      ctx.moveTo(px + 24, py + 23);
+      ctx.lineTo(px + 24, py + 39);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    ctx.restore();
+  }
+
   function tryDrawScenerySprite(ctx, piece, px, py, backingScale, vis, now, reduced) {
     var S = getSprites();
     if (!S || !S.isReady || !S.isReady(piece.kind)) return null;
@@ -714,6 +881,7 @@
     var reduced = !!(opts && opts.reducedMotion);
     var backingScale = (opts && opts.backingScale) || 2;
     var isMarsh = !!(opts && opts.isMarsh);
+    var isForest = !!(opts && opts.isForest) || !!decor.isForest;
     var flickerGlobal = opts && typeof opts.flicker === 'number' ? opts.flicker : 1;
     var visionRadius = (opts && opts.visionRadius) || 6;
 
@@ -750,7 +918,7 @@
       var light = 0;
       if (vis) {
         var d = state.distMap ? state.distMap[tileIdx] : 1;
-        var minLight = isMarsh ? 0.34 : 0.22;
+        var minLight = isMarsh || isForest ? 0.34 : 0.22;
         light = Math.max(minLight, Math.min(1, (1 - d / (visionRadius + 1.6)) * flickerGlobal));
       }
 
@@ -765,6 +933,8 @@
       if (!spriteInfo) {
         if (p.layer === 'wall') {
           flamePos = drawDungeonWallFallback(ctx, p, px, py, vis, now, reduced);
+        } else if (decor.isForest) {
+          drawForestFallback(ctx, p, px, py, vis, now, reduced);
         } else if (!decor.isMarsh) {
           drawDungeonFloorFallback(ctx, p, px, py);
         } else {

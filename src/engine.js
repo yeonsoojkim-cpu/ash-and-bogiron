@@ -9,6 +9,9 @@
   var Marsh = NS.Marsh || (typeof require === 'function' ? require('./marsh.js') : null);
   var MarshRules = NS.MarshRules || (typeof require === 'function' ? require('./marsh-rules.js') : null);
   var Ferryman = NS.Ferryman || (typeof require === 'function' ? require('./ferryman.js') : null);
+  var Forest = NS.Forest || (typeof require === 'function' ? require('./forest.js') : null);
+  var ForestRules = NS.ForestRules || (typeof require === 'function' ? require('./forest-rules.js') : null);
+  var Smith = NS.Smith || (typeof require === 'function' ? require('./smith.js') : null);
   var Progress = NS.Progress || (typeof require === 'function' ? require('./progress.js') : null);
   var Waypoint = NS.Waypoint || (typeof require === 'function' ? require('./waypoint.js') : null);
   var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
@@ -132,6 +135,7 @@
     var boltSurviveChance = 0.5;
     var waterStepNormal = false;
     var marshBlastHalf = false;
+    var groundFireHalf = false;
 
     for (var g = 0; g < player.gear.length; g++) {
       var def = Content.getGearById(player.gear[g]);
@@ -149,6 +153,7 @@
       if (e.visionBonus) visionRadius += e.visionBonus;
       if (e.waterStepNormal) waterStepNormal = true;
       if (e.marshBlastHalf) marshBlastHalf = true;
+      if (e.groundFireHalf) groundFireHalf = true;
     }
 
     if (hasPerk(player, 'iron_stomach')) {
@@ -232,6 +237,7 @@
       boltSurviveChance: boltSurviveChance,
       waterStepNormal: waterStepNormal,
       marshBlastHalf: marshBlastHalf,
+      groundFireHalf: groundFireHalf,
       maxBolts: MAX_BOLTS,
       maxSpecialBolts: MAX_SPECIAL_BOLTS
     };
@@ -334,6 +340,9 @@
   function computePlayerMeleeDamage(state, monster) {
     var player = state.player;
     var stats = getStats(player);
+    if (Smith && monster.kind === 'smith') {
+      Smith.syncSmithCategory(monster);
+    }
     var effective = isBladeEffective(player.blade, monster.category);
     var raw = player.blade === 'silver' ? stats.silverDamage : stats.steelDamage;
     if (monster.category === 'cursed' && player.blade === 'silver') {
@@ -359,6 +368,9 @@
     }
     if (Ferryman) {
       damage = Ferryman.applyStuckBonus(damage, monster);
+    }
+    if (Smith && monster.kind === 'smith') {
+      damage = Smith.modifySmithDamage(damage, monster, { isMelee: true, effective: effective });
     }
     return {
       damage: damage,
@@ -394,6 +406,20 @@
           spawnedGearIds: state.spawnedGearIds
         });
       }
+    }
+    if (area && area.id === 'ash_forest' && Forest) {
+      if (area.bossKind === 'smith' && floor === area.lastFloor) {
+        return Forest.generateSmithArena(floorRng, floor, {
+          ownedGear: ownedGear,
+          spawnedGearIds: state.spawnedGearIds,
+          runSeed: state.seed
+        });
+      }
+      return Forest.generateForestFloor(floorRng, floor, {
+        ownedGear: ownedGear,
+        spawnedGearIds: state.spawnedGearIds,
+        runSeed: state.seed
+      });
     }
     var isBossFloor = area ? !!(area.bossKind && floor === area.lastFloor) : floor === MAX_FLOOR;
     var bossKind = area && area.bossKind ? area.bossKind : 'boss';
@@ -531,6 +557,9 @@
     if (options.marshBlast && stats.marshBlastHalf) {
       amount = Math.ceil(amount / 2);
     }
+    if (options.groundFire && stats.groundFireHalf) {
+      amount = Math.ceil(amount / 2);
+    }
     if (state.difficulty === 'easy' && options.kind !== 'toxic') {
       amount = Math.max(1, Math.ceil(amount * 0.7));
     }
@@ -646,7 +675,7 @@
       var ty = y1 + dy * s;
       if (!MapGen.inBounds(tx, ty, map.width, map.height)) return null;
       var t = map.tiles[MapGen.idx(tx, ty, map.width)];
-      if (t === MapGen.TILE.WALL || t === MapGen.TILE.POST) return null;
+      if (t === MapGen.TILE.WALL || t === MapGen.TILE.POST || t === MapGen.TILE.TROUGH) return null;
     }
     return { dx: dx, dy: dy, dist: dist };
   }
@@ -658,7 +687,7 @@
       var ty = startY + dy * s;
       if (!MapGen.inBounds(tx, ty, map.width, map.height)) break;
       var t = map.tiles[MapGen.idx(tx, ty, map.width)];
-      if (t === MapGen.TILE.WALL || t === MapGen.TILE.POST) break;
+      if (t === MapGen.TILE.WALL || t === MapGen.TILE.POST || t === MapGen.TILE.TROUGH) break;
       out.push({ x: tx, y: ty });
     }
     return out;
@@ -742,8 +771,41 @@
     if (monster.kind === 'leech' && monster.latched) {
       monster.latched = false;
     }
+    if (monster.kind === 'smith' && Smith) {
+      Smith.clearSmithSlams(state, monster.id);
+    }
     if (!monster.isBoss && Ferryman && state.map && state.map.ferrymanMeta) {
       Ferryman.recordCorpseTile(state, monster.x, monster.y);
+    }
+
+    // Ash Ghost collapses into an ash pile on first death unless killed by fire or standing in fire
+    if (
+      monster.kind === 'cinder' &&
+      !monster.revived &&
+      ForestRules &&
+      !ForestRules.isFireDamageSource(opts.source) &&
+      !ForestRules.hasFireAt(state.map, monster.x, monster.y)
+    ) {
+      ForestRules.createAshPile(state, monster, events, getMarshHooks());
+      pushEvent(events, 'monster_die', {
+        monsterId: monster.id,
+        x: monster.x,
+        y: monster.y,
+        size: 1,
+        kind: monster.kind,
+        bossIndex: null,
+        isBoss: false,
+        countKill: false,
+        phase: 1,
+        intangibleTurns: 0,
+        fromX: fromX,
+        fromY: fromY
+      });
+      return;
+    }
+
+    if (monster.kind === 'hound' && ForestRules) {
+      ForestRules.onHoundDeath(state, monster, events, getMarshHooks());
     }
 
     if (countKill || monster.isBoss) {
@@ -777,7 +839,9 @@
       var unlockedList = Array.isArray(state.unlocked) ? state.unlocked : [];
 
       if (curArea && curArea.finalVictory) {
-        if (Ferryman) {
+        if (monster.kind === 'smith' && Smith) {
+          Smith.clearSmithEffectsOnDeath(state);
+        } else if (Ferryman) {
           Ferryman.clearFerrymanEffectsOnDeath(state);
         } else {
           state.pendingRoots = [];
@@ -806,7 +870,13 @@
           earnedUnlockId: fEarnedUnlockId
         };
         state.status = 'victory';
-        addLog(state, 'log.ferryman_defeated', monsterParams(monster), 'victory');
+        var finalDefeatKey =
+          monster.kind === 'smith'
+            ? 'log.smith_defeated'
+            : monster.kind === 'ferryman'
+              ? 'log.ferryman_defeated'
+              : 'log.boss_defeated';
+        addLog(state, finalDefeatKey, monsterParams(monster), 'victory');
         pushEvent(events, 'victory', {
           areaId: curArea.id,
           floor: state.floor,
@@ -816,17 +886,23 @@
         return;
       }
 
-      state.pendingRoots = [];
-      state.pendingAims = [];
-      state.pendingBursts = [];
-      state.pendingFloods = [];
-      state.pendingBells = [];
-      state.player.rootedTurns = 0;
+      if (monster.kind === 'ferryman' && Ferryman) {
+        Ferryman.clearFerrymanEffectsOnDeath(state);
+      } else {
+        state.pendingRoots = [];
+        state.pendingAims = [];
+        state.pendingBursts = [];
+        state.pendingFloods = [];
+        state.pendingBells = [];
+        state.player.rootedTurns = 0;
+      }
 
       var contractCoins =
-        typeof state.contract.rewardCoins === 'number'
-          ? state.contract.rewardCoins
-          : Content.REWARD_COINS[state.contract.rewardIndex] || 0;
+        curArea && typeof curArea.bossCoins === 'number'
+          ? curArea.bossCoins
+          : typeof state.contract.rewardCoins === 'number'
+            ? state.contract.rewardCoins
+            : Content.REWARD_COINS[state.contract.rewardIndex] || 0;
       var killCoins = state.areaKills || 0;
       var totalEarned = contractCoins + killCoins;
       state.player.coins = (state.player.coins || 0) + totalEarned;
@@ -836,7 +912,7 @@
         areaUnlockId && unlockedList.indexOf(areaUnlockId) === -1 ? areaUnlockId : null;
 
       state.village = {
-        areaIndex: typeof state.areaIndex === 'number' ? state.areaIndex : 0,
+        areaIndex: curArea ? curArea.index : (typeof state.areaIndex === 'number' ? state.areaIndex : 0),
         contractCoins: contractCoins,
         killCoins: killCoins,
         totalEarned: totalEarned,
@@ -845,9 +921,11 @@
         earnedUnlockId: earnedUnlockId
       };
       state.status = 'village';
-      addLog(state, 'log.boss_defeated', monsterParams(monster), 'victory');
+      var defeatKey = monster.kind === 'ferryman' ? 'log.ferryman_defeated' : 'log.boss_defeated';
+      addLog(state, defeatKey, monsterParams(monster), 'victory');
       pushEvent(events, 'village_enter', {
         bossIndex: monster.bossIndex,
+        bossKind: monster.kind,
         areaIndex: state.village.areaIndex,
         contractCoins: contractCoins,
         killCoins: killCoins,
@@ -933,6 +1011,10 @@
     if (monster.phase === 2) return;
     if (monster.kind === 'ferryman' && Ferryman) {
       Ferryman.onFerrymanPhase2(state, monster, events, getMarshHooks());
+      return;
+    }
+    if (monster.kind === 'smith' && Smith) {
+      Smith.onSmithPhase2(state, monster, events, getMarshHooks());
       return;
     }
     if (monster.hp <= Math.floor(monster.maxHp / 2)) {
@@ -1044,7 +1126,7 @@
     });
 
     if (monster.hp <= 0) {
-      handleMonsterDeath(state, monster, events);
+      handleMonsterDeath(state, monster, events, { source: 'melee' });
       return;
     }
 
@@ -1370,7 +1452,22 @@
         });
         continue;
       }
+      if (ForestRules && ForestRules.isFireImmune(m)) {
+        m.awake = true;
+        addLog(state, 'log.fire_immune', monsterParams(m), 'warn');
+        pushEvent(events, 'float_text', {
+          x: m.x,
+          y: m.y,
+          size: MapGen.getMonsterSize(m),
+          textKey: 'canvas.immune',
+          tone: 'warn'
+        });
+        continue;
+      }
       var fireDmg = Ferryman ? Ferryman.applyStuckBonus(stats.fireDamage, m) : stats.fireDamage;
+      if (Smith && m.kind === 'smith') {
+        fireDmg = Smith.modifySmithDamage(fireDmg, m, { isFire: true });
+      }
       m.hp = Math.max(0, m.hp - fireDmg);
       m.awake = true;
       var fp = monsterParams(m);
@@ -1389,7 +1486,7 @@
         fromY: player.y
       });
       if (m.hp <= 0) {
-        handleMonsterDeath(state, m, events);
+        handleMonsterDeath(state, m, events, { source: 'fire_spell' });
       } else {
         cancelSlingerAimOnDamage(state, m, events);
         checkBossPhase2(state, m, events);
@@ -1437,6 +1534,9 @@
     }
     if (MarshRules) {
       MarshRules.processFireAtEvents(state, events, evStart, getMarshHooks());
+    }
+    if (ForestRules) {
+      ForestRules.processFireAtEvents(state, events, evStart, getMarshHooks());
     }
     return true;
   }
@@ -1512,7 +1612,7 @@
       var ty = player.y + dy * step;
       if (!MapGen.inBounds(tx, ty, map.width, map.height)) break;
       var bTile = map.tiles[MapGen.idx(tx, ty, map.width)];
-      if (bTile === MapGen.TILE.WALL || bTile === MapGen.TILE.POST) break;
+      if (bTile === MapGen.TILE.WALL || bTile === MapGen.TILE.POST || bTile === MapGen.TILE.TROUGH) break;
 
       var pt = { x: tx, y: ty };
       pathTiles.push(pt);
@@ -1561,7 +1661,8 @@
       }
       pushEvent(events, EVENT_FIRE_AT, {
         source: 'fire_bolt',
-        tiles: boltFireTiles
+        tiles: boltFireTiles,
+        impactTile: hitTile || lastOpenTile
       });
     }
 
@@ -1597,6 +1698,9 @@
       if (MarshRules) {
         MarshRules.processFireAtEvents(state, events, evStart, getMarshHooks());
       }
+      if (ForestRules) {
+        ForestRules.processFireAtEvents(state, events, evStart, getMarshHooks());
+      }
       return true;
     }
 
@@ -1606,6 +1710,9 @@
       hitMonster.emberMarkTurns = 0;
     }
     var dmg = Ferryman ? Ferryman.applyStuckBonus(boltRaw, hitMonster) : boltRaw;
+    if (Smith && hitMonster.kind === 'smith') {
+      dmg = Smith.modifySmithDamage(dmg, hitMonster, { isFire: false });
+    }
     hitMonster.hp = Math.max(0, hitMonster.hp - dmg);
     hitMonster.awake = true;
 
@@ -1640,7 +1747,8 @@
       handleMonsterDeath(state, hitMonster, events, {
         fromX: player.x,
         fromY: player.y,
-        grantXp: true
+        grantXp: true,
+        source: firedBolt === 'fire' ? 'fire_bolt' : 'bolt'
       });
       if (hasPerk(player, 'hunters_rhythm') && !player.crossbowLoaded) {
         var rhythmType = player.selectedBolt || 'normal';
@@ -1676,15 +1784,17 @@
         MarshRules.breakLeechLatchOnDamage(state, hitMonster, events, getMarshHooks());
       }
       if (firedBolt === 'fire') {
-        hitMonster.burnTurns = BURN_TURNS;
-        addLog(state, 'log.monster_burning', monsterParams(hitMonster), 'fire');
-        pushEvent(events, 'float_text', {
-          x: hitMonster.x,
-          y: hitMonster.y,
-          size: MapGen.getMonsterSize(hitMonster),
-          textKey: 'canvas.burn',
-          tone: 'fire'
-        });
+        if (!(ForestRules && ForestRules.isFireImmune(hitMonster))) {
+          hitMonster.burnTurns = BURN_TURNS;
+          addLog(state, 'log.monster_burning', monsterParams(hitMonster), 'fire');
+          pushEvent(events, 'float_text', {
+            x: hitMonster.x,
+            y: hitMonster.y,
+            size: MapGen.getMonsterSize(hitMonster),
+            textKey: 'canvas.burn',
+            tone: 'fire'
+          });
+        }
       } else if (firedBolt === 'barbed') {
         var pinDur = hitMonster.isBoss ? PIN_TURNS_BOSS : PIN_TURNS_NORMAL;
         hitMonster.pinnedTurns = pinDur;
@@ -1728,6 +1838,9 @@
 
     if (MarshRules) {
       MarshRules.processFireAtEvents(state, events, evStart, getMarshHooks());
+    }
+    if (ForestRules) {
+      ForestRules.processFireAtEvents(state, events, evStart, getMarshHooks());
     }
     return true;
   }
@@ -1875,11 +1988,13 @@
     var deathParams = monsterParams(monster);
     deathParams.floor = state.floor;
     var deathKey =
-      monster.kind === 'ferryman'
-        ? 'death.ferryman_melee'
-        : monster.kind === 'drowned' && monster.summoned
-          ? 'death.ferryman_drowned'
-          : 'death.monster';
+      monster.kind === 'smith'
+        ? 'death.smith_melee'
+        : monster.kind === 'ferryman'
+          ? 'death.ferryman_melee'
+          : monster.kind === 'drowned' && monster.summoned
+            ? 'death.ferryman_drowned'
+            : 'death.monster';
     var rawAtk = typeof damageOverride === 'number' ? damageOverride : monster.atk;
     var dmg = damagePlayer(
       state,
@@ -1909,6 +2024,9 @@
         if (tx <= 0 || ty <= 0 || tx >= map.width - 1 || ty >= map.height - 1) return false;
         if (tx === state.player.x && ty === state.player.y) return false;
         if (!canStepTileForMonster(monster, map.tiles[MapGen.idx(tx, ty, map.width)])) {
+          return false;
+        }
+        if (ForestRules && !ForestRules.canMonsterEnterFire(monster, map, tx, ty)) {
           return false;
         }
         if (!ignoreOtherMonsters) {
@@ -2521,7 +2639,7 @@
       var ty = tiles[i].y;
       if (!MapGen.inBounds(tx, ty, map.width, map.height)) break;
       var sTile = map.tiles[MapGen.idx(tx, ty, map.width)];
-      if (sTile === MapGen.TILE.WALL || sTile === MapGen.TILE.POST) break;
+      if (sTile === MapGen.TILE.WALL || sTile === MapGen.TILE.POST || sTile === MapGen.TILE.TROUGH) break;
 
       flightTiles.push({ x: tx, y: ty });
 
@@ -2726,6 +2844,10 @@
 
   function applyMonsterBurnStart(state, monster, events) {
     if (!monster || monster.hp <= 0 || (monster.burnTurns || 0) <= 0) return false;
+    if (ForestRules && ForestRules.isFireImmune(monster)) {
+      monster.burnTurns = 0;
+      return false;
+    }
     monster.burnTurns -= 1;
     monster.hp = Math.max(0, monster.hp - BURN_DAMAGE);
     monster.awake = true;
@@ -2746,7 +2868,7 @@
     });
 
     if (monster.hp <= 0) {
-      handleMonsterDeath(state, monster, events, { grantXp: true, countKill: true });
+      handleMonsterDeath(state, monster, events, { grantXp: true, countKill: true, source: 'burn' });
       return true;
     }
 
@@ -2797,6 +2919,7 @@
         isVisible: isVisible,
         isMonsterVisible: isMonsterVisible,
         handleMonsterDeath: handleMonsterDeath,
+        checkLevelUp: checkLevelUp,
         onMonsterDamagedNonFatal: onMonsterDamagedNonFatal,
         monsterMeleePlayer: monsterMeleePlayer,
         canMonsterEnter: canMonsterEnter,
@@ -2822,9 +2945,13 @@
     }
     if (state.status !== 'playing' || monster.hp <= 0) return;
 
-    // Burning monster standing in bog gas ignites it
+    // Burning monster standing in bog gas or dry grass ignites it
     if (wasBurning && MarshRules) {
       MarshRules.checkBurningMonsterInGas(state, monster, events, getMarshHooks(), true);
+      if (state.status !== 'playing' || monster.hp <= 0) return;
+    }
+    if (wasBurning && ForestRules) {
+      ForestRules.checkBurningMonsterInGrass(state, monster, events, getMarshHooks(), true);
       if (state.status !== 'playing' || monster.hp <= 0) return;
     }
 
@@ -2847,6 +2974,19 @@
           (monster.x !== prevX || monster.y !== prevY)
         ) {
           MarshRules.checkBurningMonsterInGas(state, monster, events, getMarshHooks(), false);
+        }
+        return;
+      }
+      if (monster.kind === 'smith' && Smith) {
+        Smith.smithAct(state, monster, events, isPinned, getMarshHooks());
+        if (
+          ForestRules &&
+          state.status === 'playing' &&
+          monster.hp > 0 &&
+          (monster.burnTurns || 0) > 0 &&
+          (monster.x !== prevX || monster.y !== prevY)
+        ) {
+          ForestRules.checkBurningMonsterInGrass(state, monster, events, getMarshHooks(), false);
         }
         return;
       }
@@ -2874,6 +3014,10 @@
       MarshRules.toadAct(state, monster, events, isPinned, getMarshHooks());
     } else if (monster.kind === 'wisp' && MarshRules) {
       MarshRules.wispAct(state, monster, events, isPinned, getMarshHooks());
+    } else if (monster.kind === 'hound' && ForestRules) {
+      ForestRules.houndAct(state, monster, events, isPinned, getMarshHooks());
+    } else if (monster.kind === 'bounty' && ForestRules) {
+      ForestRules.bountyAct(state, monster, events, isPinned, getMarshHooks());
     } else if (monster.kind === 'wolf') {
       // Wolf fleeing behaviour when badly hurt
       if (!monster.noFlee) {
@@ -2907,6 +3051,15 @@
       (monster.x !== prevX || monster.y !== prevY)
     ) {
       MarshRules.checkBurningMonsterInGas(state, monster, events, getMarshHooks(), false);
+    }
+    if (
+      ForestRules &&
+      state.status === 'playing' &&
+      monster.hp > 0 &&
+      (monster.burnTurns || 0) > 0 &&
+      (monster.x !== prevX || monster.y !== prevY)
+    ) {
+      ForestRules.checkBurningMonsterInGrass(state, monster, events, getMarshHooks(), false);
     }
   }
 
@@ -2959,6 +3112,7 @@
     var acted = false;
     var descended = false;
     var turnCost = 1;
+    var wasBurning = ForestRules ? ForestRules.snapshotBurningTiles(map) : null;
 
     if (action.type === 'move') {
       var dx = action.dx || 0;
@@ -2991,6 +3145,9 @@
             addLog(state, 'log.wade_deep_water', {}, 'info');
           }
           pickupItemIfPresent(state, events);
+          if (ForestRules) {
+            ForestRules.scatterAshPileAt(state, nx, ny, 'step', events, getMarshHooks());
+          }
           if (map.tiles[MapGen.idx(nx, ny, map.width)] === MapGen.TILE.STAIRS) {
             var curStairsArea = getCurrentArea(state);
             if (curStairsArea && curStairsArea.finalExit && state.floor >= curStairsArea.lastFloor) {
@@ -3128,13 +3285,33 @@
       for (var tStep = 0; tStep < turnCost && state.status === 'playing'; tStep++) {
         if (tStep > 0) {
           state.turns += 1;
+          wasBurning = ForestRules ? ForestRules.snapshotBurningTiles(state.map) : null;
         }
         applyEndOfTurnPlayerEffects(state, events, tStep === 0 ? action.type : 'move');
         if (state.status === 'playing') {
           runMonsterPhase(state, events);
         }
+        if (ForestRules && (state.status === 'playing' || state.status === 'levelup')) {
+          ForestRules.resolveEndOfTurnFire(state, wasBurning, events, getMarshHooks());
+          // Prune any monsters killed by end-of-turn fire
+          var aliveAfterFire = [];
+          for (var af = 0; af < state.map.monsters.length; af++) {
+            if (state.map.monsters[af].hp > 0) aliveAfterFire.push(state.map.monsters[af]);
+          }
+          state.map.monsters = aliveAfterFire;
+        }
+        if (ForestRules && state.status === 'playing') {
+          ForestRules.tickAshPiles(state, events, getMarshHooks());
+        }
+        if (Smith && state.status === 'playing') {
+          Smith.tickTroughs(state, events, getMarshHooks());
+        }
         recomputeFov(state);
       }
+    }
+
+    if (NS.Hints && NS.Hints.applyRunHints && state.status === 'playing') {
+      NS.Hints.applyRunHints(state, addLog);
     }
 
     // Never leave transient _emberFresh flag on any monster after stepTurn returns

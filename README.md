@@ -4,7 +4,7 @@ A grim, Slavic-folklore-flavoured turn-based roguelike built in plain HTML, CSS,
 
 ## How to Play
 
-You are a condemned prisoner in sackcloth and broken shackles who breaks out of the cells beneath a cursed ruin. The village offers a pardon and coin if you descend through **5 floors** to slay the ancient forest spirit below, resupply in the village, and then push through **Floors 6–9 of the Drowned Marsh** to face **The Ferryman** at the crossing. Death is permanent.
+You are a condemned prisoner in sackcloth and broken shackles who breaks out of the cells beneath a cursed ruin. The village offers a pardon and coin if you descend through **5 floors** to slay the ancient forest spirit below, resupply in the village, push through **Floors 6–9 of the Drowned Marsh** to defeat **The Ferryman**, stop at **The Far Landing** where the unsigned pardon turns into a crown bounty, and march through **Floors 10–12 of the Ash Forest** to slay **The Shackle Smith**. Death is permanent.
 
 ### Tutorial, Hints & Difficulty
 - **Playable Tutorial ("The Escape")**: First-time players start in a 7-room prison escape that teaches moving, bump-attacking (**walk into an enemy to attack—there is no attack key**), matching Steel (`1`) vs Silver (`2`), healing with potions (`Q`), burning groups with Hearthspark (`F`), shooting & reloading the crossbow (`X`), and descending stairs (`E`). Replay it anytime from the **Tutorial** button on the title screen, or skip via **Skip** / `Esc`.
@@ -14,8 +14,8 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 ### Core Rules
 - **Bump to Attack**: Walk directly into an adjacent enemy with Arrow keys / `WASD` to strike it.
 - **Two Blades**:
-  - **Steel (`1`)** cuts beasts (Mire Wolves, Bog Slingers, Leeches, Bloat Toads).
-  - **Silver (`2`)** cuts cursed foes (Drowned Ones, Tallow Wraiths, Marsh Wisps, and the Floor 5 Boss).
+  - **Steel (`1`)** cuts beasts and humans (Mire Wolves, Bog Slingers, Leeches, Bloat Toads, Ember Hounds, Bounty Hunters, and the Cooled Shackle Smith).
+  - **Silver (`2`)** cuts cursed foes (Drowned Ones, Tallow Wraiths, Marsh Wisps, Ash Ghosts, and the Area Bosses—including the Hot Shackle Smith).
   - Using the wrong blade deals heavily reduced damage. Swapping blades costs 1 turn.
 - **Crossbow (`X` / `C`)**: Starts loaded with 5 spare normal bolts (carry limit 10). Fires in your facing direction up to 6 tiles for 9 flat damage regardless of blade (not affected by oils or fire perks, passes through intangible wraiths, usable while rooted). Firing leaves it unloaded; press `X` again to reload (1 turn). Fired normal bolts have a 50% chance to survive and drop on the floor; each floor also holds a bundle of 3 bolts (`/`).
 - **Special Bolts (`C` to cycle, free)**: Buy **Fire Bolts** (ignites target for 3 damage at the start of each of its next 3 turns; never recovered; carry limit 9) and **Barbed Bolts** (pins target in place for 2 of its turns—boss 1 turn—while still allowing attacks/aims; same recovery chance as normal bolts; carry limit 9) at the village Herbalist. Press `C` (or click the bolt selector) to cycle among bolt types you carry without using a turn.
@@ -39,8 +39,17 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
     - **Bloat Toad (`T`, beast)**: Aims a visible rose-red tongue line (2–4 tiles) and yanks the first creature next to it for 7 damage; only pinning or death cancels the aim. Heavy melee hits require a recovery turn.
     - **Marsh Wisp (`F`, cursed)**: Floats over water at 3–5 tiles and marks a 3×3 burst that detonates at the start of its next action (11 damage, lights gas); killing it cancels the burst.
     - **Marsh Veterans**: Drowned Ones, Bog Slingers, and Wolves in the marsh gain +6 HP, +1 attack, and double XP.
-    - **Floor 9 — The Ferryman (`N`, cursed 2×2 boss)**: Waits across deep-water channels dotted with **mooring posts** (block movement and projectiles, not sight). Aims an iron hook (2–7 tiles)—lure it into a mooring post to leave him stuck for 2 turns, taking **+50% damage** from melee, bolts, and fire. Rings his iron bell to raise drowned from deep water after a 1-turn ripple warning. At half health his lantern shatters: he floods dry patches (2-turn warning), raises bog gas clouds, summons up to 2 drowned at once, and hooks more often. Slaying him pays 60 coins plus area kills, unlocks **Lantern Glass**, and completes the run.
+    - **Floor 9 — The Ferryman (`N`, cursed 2×2 boss)**: Waits across deep-water channels dotted with **mooring posts** (block movement and projectiles, not sight). Aims an iron hook (2–7 tiles)—lure it into a mooring post to leave him stuck for 2 turns, taking **+50% damage** from melee, bolts, and fire. Rings his iron bell to raise drowned from deep water after a 1-turn ripple warning. At half health his lantern shatters: he floods dry patches (2-turn warning), raises bog gas clouds, summons up to 2 drowned at once, and hooks more often. Slaying him pays 60 coins plus area kills, unlocks **Lantern Glass**, and brings you to the second village (**The Far Landing**), where Smith upgrade limits rise by +1 (Steel/Silver: 3; Armour/Crossbow: 2) before Floor 10.
   - **Marsh Gear & Perks**: Find **Eel-Skin Waders** (1-turn water steps), **Beaked Mask** (half damage from gas and wisp bursts, rounded up), and **Bog Lantern** (+1 vision, +8 max HP). From Floor 6 on, three additional perks enter the level-up pool (**Pitch Heart**, **Headsman**, and **Stubborn**).
+- **Ash Forest (Floors 10–12)**:
+  - **Dry Grass & Fire**: Open burnt woodland with long sight lines and connected fields of pale dry grass separated by bare ash. Dry grass has no effect until lit by Hearthspark, fire bolts, Bounty Hunter bolts, Ember Hounds, the hot Shackle Smith, or burning monsters. Lit tiles burn for **2 full turns**, spread 1 tile orthogonally to adjacent grass at turn end, and burn out into bare ash for good. Standing in fire at turn end deals **9** damage to the player (armour applies, no dodge) and **9** to monsters (once per creature, including 2×2). Grass about to catch glows with a dashed ember border, and a HUD warning pill appears if Hearthspark would light your tile or an adjacent tile.
+  - **Forest Monsters**:
+    - **Ember Hound (`H`, beast)**: Fast, immune to fire. Lights dry grass behind it while chasing within 6 tiles (at most once every 4 of its own turns) and lights grass on death.
+    - **Bounty Hunter (`U`, human — Steel)**: Aims a straight fire-bolt line up to 6 tiles (18 damage to the first creature on the line, lights grass where it stops; trees and monsters provide cover), then reloads visibly for 1 turn. Knife hit for 7 if cornered; never walks into fire.
+    - **Ash Ghost (`G`, cursed — Silver)**: Unless killed by fire, collapses into a walkable **ash pile** with a 5-turn counter and rises once at half HP. Step on the pile or touch it with fire to scatter it for good (granting XP once). Waits if a creature stands on it; second death is final.
+    - **Forest Veterans**: Up to 2 Wolves and 2 Wraiths per floor gain +10 HP, +3 attack, and triple XP.
+  - **Ashwool Cloak (Back)**: Spawns once across Floors 10–11 (the other floor holds an unowned earlier relic or 2 fire bolts). Grants `+1` armour and halves burning-ground damage (rounded up).
+  - **Floor 12 — Shackle Smith (`M`, 2×2 boss)**: Waits in a forge clearing with four **water troughs**. Starts glowing **Hot** (Silver right, all damage halved, immune to fire). Marks a 3×3 **Hammer Slam** (20 damage, lands 2 turns after the mark; below half HP it is longer, so step out sideways, and he reheats faster)—stand beside a full water trough and step clear as he swings to burst the trough, leaving him **Cooled** for 8 turns (6 below half HP) and **stunned** for 2 actions! While Cooled, **Steel** is right, he takes full damage `+3`, and fire burns normally. Empty troughs refill after 14 turns. While Hot, he also aims a 3–6 tile **Shackle Throw** (8 damage, 1t rooted). Slaying him ends the run in final victory.
 - **Levels, Perks & Loot**: Pick up potions (`!`), oils (`%`), crossbow bolts (`/`), and unique pieces of relic gear (`♦`) by walking over them. Gaining enough XP levels you up and lets you choose 1 of 3 perks (13 base perks plus 3 unlockable perks: **Ember Mark**, **Turning Blade**, and **Hunter's Rhythm**; +6 max HP and heal 6 if none remain).
 - **Merit Track & Starting Kits**: Every finished run (death or victory, Normal or Easy) awards **Merit** (`10` per floor reached, `2` per kill, `40` per area boss slain) that automatically fills a 6-level track with new options rather than permanent stat boosts:
   1. **Swordsman** start (first finished run): `8` base damage, `3` oils; crossbow unloaded with `0` bolts.
@@ -50,7 +59,7 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
   5. **Turning Blade** perk (`330` merit): the first melee hit within 2 turns after swapping blades deals `+7`.
   6. **Hunter's Rhythm** perk (`460` merit): crossbow `+3` damage, and killing an enemy with a bolt reloads the crossbow for free if a bolt remains.
 - **Wayside Shrine (Floor 3)**: On arriving on Floor 3 for the first time in a run, pick one of three cards (`1`/`2`/`3` or click; no turn passes): **Rest** (heal 20, toxicity to 0), **Supplies** (`+1` potion, `+1` oil, `+3` bolts up to carry cap), or **Offering** (`-6` max HP for a named unowned non-marsh relic).
-- **Bestiary**: Open the **Bestiary** from the title screen or the Help sheet (`?`) and browse all 9 monsters with arrow keys or mouse (`Esc` to close). Unseen monsters appear as dark silhouettes (`???`); spotting one in a real run records its sprite, name, effective sword, and habitat; slaying one (or falling to it) unlocks its health, attack breakdown, and a concrete counter tip, alongside lifetime kills and deaths.
+- **Bestiary**: Open the **Bestiary** from the title screen or the Help sheet (`?`) and browse all 13 monsters with arrow keys or mouse (`Esc` to close). Unseen monsters appear as dark silhouettes (`???`); spotting one in a real run records its sprite, name, effective sword, and habitat; slaying one (or falling to it) unlocks its health, attack breakdown, and a concrete counter tip, alongside lifetime kills and deaths.
 
 ## Controls
 
@@ -82,15 +91,18 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - `src/rng.js` — Single seeded PRNG (FNV-1a hash + Mulberry32) used for all rule randomness.
 - `src/i18n.js` — English/Korean localization tables, particle helper (`을/를`, `이/가`, `은/는`, `과/와`, `으로/로`), and language detection/persistence.
 - `src/input.js` — Pure DOM-free keyboard mapper using physical `ev.code` (Hangul IME-safe) and respecting modifier keys.
-- `src/content.js` — Original folklore contracts, area descriptors, village shop table, monster definitions, 16 perks (13 base + 3 unlockable), and 9 pieces of gear.
+- `src/content.js` — Original folklore contracts, area descriptors, village shop table, monster definitions, 16 perks (13 base + 3 unlockable), and 10 pieces of gear.
 - `src/progress.js` — Pure DOM-free merit calculation, 6-level progression track, and 4 starting kits.
 - `src/waypoint.js` — Pure DOM-free Floor 3 wayside shrine choice rules and deterministic relic offering.
-- `src/bestiary.js` — Pure DOM-free 9-monster bestiary knowledge tiers and sighting/kill/death tracking.
+- `src/bestiary.js` — Pure DOM-free 13-monster bestiary knowledge tiers and sighting/kill/death tracking.
 - `src/fov.js` — Deterministic recursive shadowcasting field of view and torch distance map.
 - `src/mapgen.js` — Seeded 5-floor room-and-corridor generator with BFS reachability guarantees.
 - `src/marsh.js` — Seeded organic cellular generator for Floors 6–8 (Drowned Marsh: reed thickets, deep water pools, bog gas clouds, marsh monsters & gear).
 - `src/marsh-rules.js` — Pure DOM-free marsh rules: deep water turn cost, bog gas ignition/chaining, Leech/Toad/Wisp AI, and marsh perk/gear hooks.
 - `src/ferryman.js` — Pure DOM-free Floor 9 Ferry Crossing arena generator and Ferryman boss rules (mooring posts, iron hook & stuck bonus, iron bell summons, phase-2 floods & gas).
+- `src/forest.js` — Seeded open burnt-woodland generator for Floors 10–11 (dry grass fields, tree clumps, forest monsters & Ashwool Cloak) and Floor 12 Forge Clearing arena (water troughs & Shackle Smith).
+- `src/forest-rules.js` — Pure DOM-free Ash Forest rules: ground fire spread/burnout/damage, Ash Ghost piles, Ember Hound trail, and Bounty Hunter AI.
+- `src/smith.js` — Pure DOM-free Floor 12 Shackle Smith boss rules (Hot/Cooled blade switch, hammer slam & water trough bursts/refill, shackle throw, half-health phase).
 - `src/engine.js` — Pure DOM-free game rules, turn resolution, combat, special bolts, AI, toxicity, and level-up logic.
 - `src/village.js` — Pure DOM-free village economy, shop purchases, upgrades, rest, and area transitions.
 - `src/storage.js` — Best-run, difficulty, hints, tutorial completion, minimap toggle, and permanent unlock persistence in `localStorage` with graceful in-memory fallback.
@@ -103,6 +115,7 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - `src/tests-decor.js` — Scenery, shoreline, and directional sprite test suite.
 - `src/tests-tutorial.js` — Tutorial, fuzzing, hints, death tips, Easy mode, and Floor 1 test suite.
 - `src/tests-progress.js` — Merit track, starting kits, unlockable perks, Floor 3 wayside shrine, bestiary, 200-seed regression, and random-input fuzz test suite.
+- `src/tests-forest.js` — Ash Forest generation (300 seeds), ground fire, Ember Hound, Bounty Hunter, Ash Ghost, Shackle Smith, second village, save round trips, v12 compatibility, 200-seed F1–9 regression, 200 floor-10 random runs, i18n parity, and renderer smoke tests.
 - `tests.js` — CLI runner for `bun tests.js` / `node tests.js`.
 - `tests.html` — Browser test runner for `file://`.
 
@@ -115,14 +128,15 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - **언어 전환**: 타이틀 화면과 상단 바의 `한국어 / English` 버튼으로 게임 도중에도 즉시 언어를 바꿀 수 있습니다. URL 매개변수(`?lang=ko`, `?lang=en`)로 시작 언어를 지정할 수도 있습니다.
 - **튜토리얼 「탈옥」과 게임 내 힌트**: 처음 시작하면 7개 방으로 이어진 감옥 탈출 튜토리얼에서 이동, **적 쪽으로 이동해 공격하기(따로 공격 키 없음)**, 강철검(`1`)·은검(`2`) 상성, 물약(`Q`), 화염(`F`), 석궁 발사 및 재장전(`X`), 계단(`E`)을 직접 익힐 수 있습니다. 타이틀의 `튜토리얼` 버튼으로 언제든 다시 해 보거나 `건너뛰기` / `Esc`로 넘길 수 있습니다. 타이틀과 도움말(`?`)에서 `힌트 켜기/끄기`를 설정할 수 있으며, 사망 화면에서는 사망 원인에 맞춘 구체적인 팁을 안내합니다.
 - **보통 / 쉬움 난이도와 완화된 1층**: 타이틀에서 `보통` 또는 `쉬움`(시작·최대 체력 63, 적·함정 피해 30% 감소, 독성 피해는 동일)을 고를 수 있습니다. 지하 1층은 모든 난이도에서 몬스터 수·배치가 완화되어 초반 진입이 부드럽습니다. 최고 기록에서는 보통 난이도 기록이 항상 쉬움보다 높게 집계됩니다.
-- **플레이 방법**: 사면 청부를 받아 지하 5층까지 내려가 숲 원령 우두머리를 처치하고 마을에서 정비한 뒤, **잠긴 늪(6~9층)**을 돌파해 9층의 **나루지기**를 쓰러뜨리는 것이 목표입니다. 죽음은 영구적이며, 매 턴과 마을 정비 내용이 자동 저장되어 타이틀 화면의 `이어하기`로 재개할 수 있습니다.
-- **검 상성과 원거리 전투**: 강철검(`1`)은 짐승(늪지 늑대, 늪 투석꾼, 거머리, 부푼 두꺼비)에게, 은검(`2`)은 저주받은 존재(익사체, 촛농 망령, 도깨비불, 우두머리)에게 강합니다. 검 교체는 1턴을 소모합니다. 석궁(`X`)은 바라보는 방향으로 최대 6칸까지 볼트를 쏘며, 발사 후 다시 `X`를 눌러 재장전합니다. 마을 약초상에서 산 **불화살**(3턴 화상)과 **갈고리 볼트**(이동 고정)는 `C` 키로 턴 소모 없이 전환합니다.
-- **살아 있는 배경**: 횃불, 감옥, 술통, 부들, 가라앉은 배, 등불 기둥은 순수한 장식이라 길을 막지 않습니다. 사냥꾼은 이동하는 방향에 따라 앞·뒤·옆모습으로 바뀝니다.
-- **잠긴 늪 (6~9층)**: **깊은 물**에 들어가면 2턴이 지나고 화덕불꽃을 쓸 수 없으며, **늪 가스**는 화염·불화살·도깨비불 폭발·불타는 적에 닿으면 연결된 구름 전체가 연쇄 폭발합니다. 새 괴물 **거머리(`L`)**, **부푼 두꺼비(`T`)**, **도깨비불(`F`)**과 강화된 고참 괴물들이 등장하며, **장어가죽 바지장화**, **부리 가면**, **늪 등불** 장비와 6층 이상 전용 재주 3종(**역청 심장**, **마무리 일격**, **악착같이**)을 얻을 수 있습니다. 9층 나루터에서는 우두머리 **나루지기(`N`)**가 기다립니다. 쇠갈고리를 **말뚝**에 걸리게 유도하면 2턴 동안 묶여 근접·석궁·화염 피해가 50% 늘어나며, 체력 절반 이하에서는 땅 침수와 늪 가스가 시작됩니다.
+- **플레이 방법**: 사면 청부를 받아 지하 5층까지 내려가 숲 원령 우두머리를 처치하고 마을에서 정비한 뒤, **잠긴 늪(6~9층)**에서 **나루지기**를 쓰러뜨리고 두 번째 마을(**건너편 나루**)에서 강화 상한이 오른 장비로 정비한 다음, **잿빛 숲(10~12층)**의 **족쇄 대장장이**를 쓰러뜨리는 것이 목표입니다. 죽음은 영구적이며, 매 턴과 마을 정비 내용이 자동 저장되어 타이틀 화면의 `이어하기`로 재개할 수 있습니다.
+- **검 상성과 원거리 전투**: 강철검(`1`)은 짐승과 인간(늪지 늑대, 늪 투석꾼, 거머리, 부푼 두꺼비, 불씨 사냥개, 현상금 사냥꾼, 식은 족쇄 대장장이)에게, 은검(`2`)은 저주받은 존재(익사체, 촛농 망령, 도깨비불, 잿귀신, 달궈진 족쇄 대장장이 등 우두머리)에게 강합니다. 검 교체는 1턴을 소모합니다. 석궁(`X`)은 바라보는 방향으로 최대 6칸까지 볼트를 쏘며, 발사 후 다시 `X`를 눌러 재장전합니다. 마을 약초상에서 산 **불화살**(3턴 화상)과 **갈고리 볼트**(이동 고정)는 `C` 키로 턴 소모 없이 전환합니다.
+- **살아 있는 배경**: 횃불, 감옥, 술통, 부들, 가라앉은 배, 등불 기둥, 탄 그루터기, 모루 등은 순수한 장식이라 길을 막지 않습니다. 사냥꾼은 이동하는 방향에 따라 앞·뒤·옆모습으로 바뀝니다.
+- **잠긴 늪 (6~9층)**: **깊은 물**에 들어가면 2턴이 지나고 화덕불꽃을 쓸 수 없으며, **늪 가스**는 화염·불화살·도깨비불 폭발·불타는 적에 닿으면 연결된 구름 전체가 연쇄 폭발합니다. 새 괴물 **거머리(`L`)**, **부푼 두꺼비(`T`)**, **도깨비불(`F`)**과 강화된 고참 괴물들이 등장하며, **장어가죽 바지장화**, **부리 가면**, **늪 등불** 장비와 6층 이상 전용 재주 3종(**역청 심장**, **마무리 일격**, **악착같이**)을 얻을 수 있습니다. 9층 나루터에서는 우두머리 **나루지기(`N`)**가 기다립니다. 쇠갈고리를 **말뚝**에 걸리게 유도하면 2턴 동안 묶여 근접·석궁·화염 피해가 50% 늘어나며, 처치 후 두 번째 마을 **건너편 나루**로 이동합니다.
+- **잿빛 숲 (10~12층)**: 탁 트인 황혼의 불탄 숲에 **마른 풀**밭이 펼쳐져 있습니다. 평소엔 지나다닐 수 있지만 화덕불꽃, 불화살, 현상금 사냥꾼의 볼트, 불씨 사냥개, 달궈진 대장장이, 불타는 적에 닿으면 **불길**이 붙어 2턴 타오르며 매 턴 인접한 마른 풀로 한 칸씩 번지고 다 타면 맨땅(재)이 됩니다(턴 끝 피해 사냥꾼 9·괴물 9). 새 괴물 **불씨 사냥개(`H`)**(화염 면역, 추격·사망 시 풀에 점화), **현상금 사냥꾼(`U`)**(인간·강철검, 6칸 불화살 조준 후 1턴 재장전), **잿귀신(`G`)**(화염 외 처치 시 잿더미가 되어 5턴 뒤 1회 부활, 밟거나 태우면 소멸)과 고참 늑대·망령, 등 유물 **잿빛 양털 망토**(방어 +1, 불타는 바닥 피해 절반(올림))가 등장합니다. 12층 대장간 공터의 최종 우두머리 **족쇄 대장장이(`M`)**는 **달궈진** 상태(은검, 모든 피해 절반, 화염 면역)로 시작하며, 3×3 **망치 강타**를 **여물통**에 유도해 터뜨리면 **식고 기절**해 강철검으로 큰 피해(+3)를 줄 수 있습니다. 빈 여물통은 14턴 뒤 다시 찹니다.
 - **마을과 영구 해금**: 여관(무료 휴식), 대장간(무기·갑옷·석궁 강화), 약초상(물약·특수 볼트)에서 은화를 쓸 수 있습니다. 구역 우두머리를 처음 처치하면 영구 해금(1구역: 사슴뿔 부적, 2구역: 등잔 유리)이 기록되어 다음 청부부터 대장간에서 구입할 수 있습니다.
 - **공적 트랙과 시작 장비**: 사망이든 승리든 보통·쉬움 구분 없이 청부를 끝낼 때마다 **공적**(도달 층당 `10`, 처치당 `2`, 구역 우두머리당 `40`)이 쌓이며, 영구 능력치가 아닌 6단계 선택지가 자동으로 해금됩니다. 첫 완주·사망 후 **검객**(기본 공격 8·기름 3·빈 석궁/볼트 0), 공적 60 **불지기**(최대 기력 13·물약 3·기름 0·볼트 2), 130 **석궁수**(볼트 10·불화살 3·갈고리 3·기본 공격 6·기름 0), 220 **그을린 표식**(화염 적중 시 3턴 표식, 다음 근접·볼트 +7), 330 **돌려베기**(검 교체 후 2턴 안 첫 근접 +7), 460 **사냥의 박자**(석궁 피해 +3, 볼트 처치 시 남은 볼트로 무료 재장전).
 - **지하 3층 길목 사당**: 지하 3층에 처음 도착하면 첫 턴 전에 3장의 카드 중 하나를 고릅니다(`1`/`2`/`3` 또는 클릭, 턴 소모 없음). **휴식**(체력 20 회복·독성 0), **보급**(물약 +1·기름 +1·볼트 +3), **제물**(최대 체력 -6으로 미소지 폐허 유물 1개 획득).
-- **괴물 도감**: 타이틀과 도움말(`?`)에서 **괴물 도감**을 열어 9종 괴물을 방향키·마우스로 살펴볼 수 있습니다(`Esc` 닫기). 못 본 괴물은 검은 실루엣(`???`)으로 표시되고, 본 게임에서 마주치면 모습·이름·유효한 검·출몰 구역이, 처치하거나 사망하면 체력·공격 방식·대처법과 누적 처치·사망 기록이 채워집니다. 튜토리얼에서는 공적·도감·해금이 기록되지 않습니다.
+- **괴물 도감**: 타이틀과 도움말(`?`)에서 **괴물 도감**을 열어 13종 괴물을 방향키·마우스로 살펴볼 수 있습니다(`Esc` 닫기). 못 본 괴물은 검은 실루엣(`???`)으로 표시되고, 본 게임에서 마주치면 모습·이름·유효한 검·출몰 구역이, 처치하거나 사망하면 체력·공격 방식·대처법과 누적 처치·사망 기록이 채워집니다. 튜토리얼에서는 공적·도감·해금이 기록되지 않습니다.
 - **한글 입력기 지원**: 물리 키(`ev.code`) 기준으로 조작을 인식하므로 한글 입력 상태에서도 `WASD`, `X`(석궁), `C`(볼트 전환), `Q`(물약), `O`(기름), `F`(화덕불꽃), `E`(계단), `M`(미니맵 켜기/끄기), `R`(새 청부), `?`(도움말)가 정상 작동합니다.
 - **테스트 실행**: 브라우저에서 `tests.html`을 열거나, `monster-hunter-roguelike` 폴더에서 `bun tests.js`를 실행하세요.
 

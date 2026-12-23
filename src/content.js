@@ -83,7 +83,16 @@
       lastFloor: 9,
       bossKind: 'ferryman',
       bossCoins: 60,
-      unlockId: 'lantern_glass',
+      unlockId: 'lantern_glass'
+    },
+    {
+      id: 'ash_forest',
+      index: 2,
+      firstFloor: 10,
+      lastFloor: 12,
+      bossKind: 'smith',
+      bossCoins: 80,
+      unlockId: null,
       finalVictory: true
     }
   ];
@@ -182,8 +191,55 @@
     'Floor 6: The Drowned Marsh. Tall reeds hem in black water and sour green vapour.',
     'Floor 7: Rotted causeway posts lean in the mire. Green gas pools in the hollows.',
     'Floor 8: The far marsh road. Through the reed-fog, a distant iron bell tolls.',
-    'Floor 9: The Ferry Crossing. Mooring posts jut from black channels where an iron bell waits.'
+    'Floor 9: The Ferry Crossing. Mooring posts jut from black channels where an iron bell waits.',
+    'Floor 10: The Ash Forest. Charred trunks stand over knee-high dry grass; grey embers drift in the dusk.',
+    'Floor 11: Deeper into the burn. Fresh boot-prints cross the ash—the crown\'s bounty hunters are out.',
+    'Floor 12: The Forge Clearing. Four water troughs ring a glowing anvil where the Shackle Smith waits.'
   ];
+
+  // Tunable Ash Forest & Shackle Smith numbers (all in one place)
+  var FOREST_CONFIG = {
+    grassMinRatio: 0.30,
+    grassMaxRatio: 0.40,
+    grassPatchMin: 8,
+    grassPatchMax: 30,
+    grassClearRadius: 2,
+    fireBurnTurns: 2,
+    firePlayerDamage: 9,
+    fireMonsterDamage: 9,
+    veteranHpBonus: 10,
+    veteranAtkBonus: 3,
+    veteranXpMult: 3,
+    veteranMaxWolves: 2,
+    veteranMaxWraiths: 2,
+    floor10Monsters: 8,
+    floor11Monsters: 10,
+    minMonsterStartDist: 7,
+    houndTrailRange: 6,
+    houndTrailCooldown: 4,
+    bountyAimMinRange: 2,
+    bountyAimMaxRange: 6,
+    bountyBoltDamage: 18,
+    bountyKnifeDamage: 7,
+    cinderReviveTurns: 5,
+    smithSlamRange: 4,
+    smithSlamDamage: 20,
+    smithSlamWindup: 2,
+    smithSlamCooldownP1: 4,
+    smithSlamCooldownP2: 3,
+    smithShackleMinRange: 3,
+    smithShackleMaxRange: 6,
+    smithShackleDamage: 8,
+    smithShackleRootTurns: 1,
+    smithShackleCooldown: 5,
+    smithCooledTurnsP1: 8,
+    smithCooledTurnsP2: 6,
+    smithCooledBonusDamage: 3,
+    smithStunActions: 2,
+    troughCount: 4,
+    troughMinDist: 5,
+    troughRefillTurns: 14
+  };
 
   var MONSTERS = {
     drowned: {
@@ -322,6 +378,72 @@
       floodCountdown: 2,
       maxGasClouds: 3,
       desc: 'Cursed marsh-keeper. Casts an iron hook along a straight line—lure it onto a mooring post to leave him stuck and vulnerable.'
+    },
+    hound: {
+      kind: 'hound',
+      name: 'Ember Hound',
+      category: 'beast',
+      glyph: 'H',
+      hp: 36,
+      atk: 16,
+      speed: 75,
+      xp: 50,
+      fireImmune: true,
+      trailRange: FOREST_CONFIG.houndTrailRange,
+      trailCooldown: FOREST_CONFIG.houndTrailCooldown,
+      desc: 'Char-coated hunting hound. Immune to fire; lights dry grass behind it while chasing and where it dies.'
+    },
+    bounty: {
+      kind: 'bounty',
+      name: 'Bounty Hunter',
+      category: 'human',
+      glyph: 'U',
+      hp: 32,
+      atk: 10,
+      weakAtk: FOREST_CONFIG.bountyKnifeDamage,
+      boltDamage: FOREST_CONFIG.bountyBoltDamage,
+      speed: 100,
+      xp: 55,
+      aimMinRange: FOREST_CONFIG.bountyAimMinRange,
+      aimRange: FOREST_CONFIG.bountyAimMaxRange,
+      desc: 'Crown-paid tracker. Keeps distance, aims a straight fire bolt that lights grass, then pauses to reload. Avoids fire.'
+    },
+    cinder: {
+      kind: 'cinder',
+      name: 'Ash Ghost',
+      category: 'cursed',
+      glyph: 'G',
+      hp: 32,
+      atk: 17,
+      speed: 100,
+      xp: 55,
+      reviveTurns: FOREST_CONFIG.cinderReviveTurns,
+      desc: 'Restless burned spirit. Unless slain by fire, collapses into an ash pile and rises once after 5 turns; step on or burn the pile to scatter it.'
+    },
+    smith: {
+      kind: 'smith',
+      name: 'Shackle Smith',
+      category: 'cursed',
+      glyph: 'M',
+      hp: 200,
+      atk: 18,
+      speed: 100,
+      xp: 250,
+      isBoss: true,
+      slamRange: FOREST_CONFIG.smithSlamRange,
+      slamDamage: FOREST_CONFIG.smithSlamDamage,
+      slamCooldownP1: FOREST_CONFIG.smithSlamCooldownP1,
+      slamCooldownP2: FOREST_CONFIG.smithSlamCooldownP2,
+      shackleMinRange: FOREST_CONFIG.smithShackleMinRange,
+      shackleMaxRange: FOREST_CONFIG.smithShackleMaxRange,
+      shackleDamage: FOREST_CONFIG.smithShackleDamage,
+      shackleRootTurns: FOREST_CONFIG.smithShackleRootTurns,
+      shackleCooldown: FOREST_CONFIG.smithShackleCooldown,
+      cooledTurnsP1: FOREST_CONFIG.smithCooledTurnsP1,
+      cooledTurnsP2: FOREST_CONFIG.smithCooledTurnsP2,
+      cooledBonusDamage: FOREST_CONFIG.smithCooledBonusDamage,
+      stunActions: FOREST_CONFIG.smithStunActions,
+      desc: 'Forged every shackle in the province. White-hot at start (Silver cuts, half damage, fire-immune); lure his hammer slam onto a full water trough to cool and stun him (Steel cuts, full damage +3).'
     }
   };
 
@@ -519,6 +641,16 @@
       marshOnly: true,
       summary: '+1 vision radius and +8 max HP (heal 8 now).',
       effects: { visionBonus: 1, maxHp: 8 }
+    },
+    {
+      id: 'ash_cloak',
+      name: 'Ashwool Cloak',
+      slot: 'Back',
+      slotKey: 'back',
+      glyph: 'K',
+      forestOnly: true,
+      summary: 'Burning ground hurts half (rounded up); +1 Armor.',
+      effects: { armor: 1, groundFireHalf: true }
     }
   ];
 
@@ -611,6 +743,7 @@
     AREAS: AREAS,
     SHOP: SHOP,
     FLOOR_NOTES: FLOOR_NOTES,
+    FOREST_CONFIG: FOREST_CONFIG,
     MONSTERS: MONSTERS,
     PERKS: PERKS,
     GEAR: GEAR,

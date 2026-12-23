@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ash &amp; Bogiron — Contract Roguelike</title>
-  <link rel="stylesheet" href="style.css?v=12" />
+  <link rel="stylesheet" href="style.css?v=13" />
 </head>
 <body>
   <div class="app-shell">
@@ -60,7 +60,7 @@
           <div id="summary-strip" class="summary-strip">
             <div class="summary-cell">
               <span class="summary-label" data-i18n="hud.floor">Floor</span>
-              <span id="stat-floor" class="summary-val">1 / 5</span>
+              <span id="stat-floor" class="summary-val">1 / 12</span>
             </div>
             <div class="summary-cell">
               <span class="summary-label" data-i18n="hud.turns">Turns</span>
@@ -257,6 +257,7 @@
               <img id="npc-portrait-inn" class="npc-portrait hidden" alt="" />
               <h2 data-i18n="village.place_inn">The Inn</h2>
             </div>
+            <p id="village-say-inn" class="npc-say"></p>
             <div id="village-items-inn" class="place-items"></div>
           </section>
           <section class="village-place-card">
@@ -264,6 +265,7 @@
               <img id="npc-portrait-smith" class="npc-portrait hidden" alt="" />
               <h2 data-i18n="village.place_smith">The Smith</h2>
             </div>
+            <p id="village-say-smith" class="npc-say"></p>
             <div id="village-items-smith" class="place-items"></div>
           </section>
           <section class="village-place-card">
@@ -271,6 +273,7 @@
               <img id="npc-portrait-herbalist" class="npc-portrait hidden" alt="" />
               <h2 data-i18n="village.place_herbalist">The Herbalist</h2>
             </div>
+            <p id="village-say-herbalist" class="npc-say"></p>
             <div id="village-items-herbalist" class="place-items"></div>
           </section>
         </div>
@@ -317,7 +320,7 @@
       <div class="bestiary-head">
         <div class="bestiary-title-group">
           <h1 id="bestiary-title" data-i18n="bestiary.title">BESTIARY</h1>
-          <span id="bestiary-known-badge" class="bestiary-known-badge">Known 0 / 9</span>
+          <span id="bestiary-known-badge" class="bestiary-known-badge">Known 0 / 13</span>
         </div>
         <button id="bestiary-close-btn" class="btn" type="button" data-i18n="bestiary.close">Close</button>
       </div>
@@ -341,7 +344,8 @@
       <div class="help-tabs" role="tablist">
         <button id="help-tab-0" class="btn help-tab-btn active" type="button" role="tab" aria-selected="true" data-help-tab="0" data-i18n="help.tab_controls">[1] Controls &amp; Rules</button>
         <button id="help-tab-1" class="btn help-tab-btn" type="button" role="tab" aria-selected="false" data-help-tab="1" data-i18n="help.tab_foes">[2] Ruins &amp; Marsh</button>
-        <span class="help-tab-hint" data-i18n="help.tab_hint">Switch tabs: 1 / 2, Left / Right, or click</span>
+        <button id="help-tab-2" class="btn help-tab-btn" type="button" role="tab" aria-selected="false" data-help-tab="2" data-i18n="help.tab_forest">[3] Ash Forest</button>
+        <span class="help-tab-hint" data-i18n="help.tab_hint">Switch tabs: 1 / 2 / 3, Left / Right, or click</span>
       </div>
       <div id="help-page-0" class="help-page-wrap">
         <div class="help-attack-banner" data-i18n="help.attack_banner">Walk into an enemy to attack it (there is no separate attack key).</div>
@@ -395,6 +399,27 @@
             <li data-i18n="help.foe_wisp">Marsh Wisp (F): Cursed. Floats over water (3–5 tiles away), marks a 3×3 burst that explodes next turn (11 dmg) and lights gas. Kill it to cancel.</li>
             <li data-i18n="help.foe_veterans">Marsh Veterans: Drowned, Slingers, and Wolves in the marsh gain +6 HP, +1 attack, and double XP.</li>
             <li data-i18n="help.foe_ferryman">The Ferryman (N): Floor 9 cursed boss. Aims an iron hook (2–7 tiles)—lure it into a mooring post to stick him for 2 turns (+50% dmg from melee, bolts, fire). Shoves you back up close. Rings his bell to raise drowned; at half HP floods dry ground and raises gas.</li>
+          </ul>
+        </div>
+      </div>
+      <div id="help-page-2" class="help-grid hidden">
+        <div>
+          <h3 data-i18n="help.forest_heading">Ash Forest (Floors 10–12)</h3>
+          <ul>
+            <li data-i18n="help.rule_grass">Dry Grass &amp; Fire: Walkable until lit by fire skill, fire bolts, hounds, the smith, or burning foes. Fire burns for 2 turns, spreads 1 tile per turn to adjacent grass, and leaves bare ash. Hurts 6 (armour applies) to you and 9 to monsters.</li>
+            <li data-i18n="help.foe_hound">Ember Hound (H): Beast (Steel). Fast, fire-immune. Leaves burning grass behind while chasing and ignites grass on death.</li>
+            <li data-i18n="help.foe_bounty">Bounty Hunter (U): Human (Steel). Aims a fire bolt up to 6 tiles (13 dmg, lights grass where it stops), then reloads for 1 turn. Step aside or use trees and monsters as cover.</li>
+            <li data-i18n="help.foe_cinder">Ash Ghost (G): Cursed (Silver). Unless killed by fire, collapses into an ash pile and rises after 5 turns at half HP once. Step on the pile or burn it to scatter it for good.</li>
+            <li data-i18n="help.foe_forest_veterans">Forest Veterans: A few wolves and wraiths lurk here with +10 HP, +3 attack, and triple XP.</li>
+          </ul>
+        </div>
+        <div>
+          <h3 data-i18n="help.smith_heading">Floor 12 Boss — Shackle Smith (M)</h3>
+          <ul>
+            <li data-i18n="help.foe_smith_state">Hot vs. Cooled: Starts glowing Hot — Silver is right, all damage is halved, and fire does nothing. When Cooled, Steel is right, he takes full damage +3, and fire burns normally.</li>
+            <li data-i18n="help.foe_smith_trough">Hammer Slam &amp; Water Troughs: Marks a 3×3 slam (16 dmg; extends 1 tile in each direction below half HP). Stand beside a full water trough and step clear as he swings — bursting a trough cools him for 8 turns (6 below half HP) and stuns him for 2 actions. Empty troughs refill after 14 turns.</li>
+            <li data-i18n="help.foe_smith_shackle">Shackle Throw: While Hot, aims a straight iron chain at 3–6 tiles (8 dmg and holds you for 1 turn). Step off the line.</li>
+            <li data-i18n="help.foe_ash_cloak">Ashwool Cloak: Forest back relic (+1 armour, halves burning-ground damage rounded up).</li>
           </ul>
         </div>
       </div>
@@ -465,30 +490,33 @@
     </div>
   </div>
 
-  <script src="src/rng.js?v=12"></script>
-  <script src="src/i18n.js?v=12"></script>
-  <script src="src/input.js?v=12"></script>
-  <script src="src/content.js?v=12"></script>
-  <script src="src/progress.js?v=12"></script>
-  <script src="src/waypoint.js?v=12"></script>
-  <script src="src/bestiary.js?v=12"></script>
-  <script src="src/fov.js?v=12"></script>
-  <script src="src/mapgen.js?v=12"></script>
-  <script src="src/marsh.js?v=12"></script>
-  <script src="src/marsh-rules.js?v=12"></script>
-  <script src="src/ferryman.js?v=12"></script>
-  <script src="src/engine.js?v=12"></script>
-  <script src="src/village.js?v=12"></script>
-  <script src="src/storage.js?v=12"></script>
-  <script src="src/save.js?v=12"></script>
-  <script src="src/hints.js?v=12"></script>
-  <script src="src/tutorial.js?v=12"></script>
-  <script src="src/sprite-data.js?v=12"></script>
-  <script src="src/sprites.js?v=12"></script>
-  <script src="src/shoreline.js?v=12"></script>
-  <script src="src/decor.js?v=12"></script>
-  <script src="src/decor-draw.js?v=12"></script>
-  <script src="src/renderer.js?v=12"></script>
-  <script src="src/app.js?v=12"></script>
+  <script src="src/rng.js?v=13"></script>
+  <script src="src/i18n.js?v=13"></script>
+  <script src="src/input.js?v=13"></script>
+  <script src="src/content.js?v=13"></script>
+  <script src="src/progress.js?v=13"></script>
+  <script src="src/waypoint.js?v=13"></script>
+  <script src="src/bestiary.js?v=13"></script>
+  <script src="src/fov.js?v=13"></script>
+  <script src="src/mapgen.js?v=13"></script>
+  <script src="src/marsh.js?v=13"></script>
+  <script src="src/marsh-rules.js?v=13"></script>
+  <script src="src/ferryman.js?v=13"></script>
+  <script src="src/forest.js?v=13"></script>
+  <script src="src/forest-rules.js?v=13"></script>
+  <script src="src/smith.js?v=13"></script>
+  <script src="src/engine.js?v=13"></script>
+  <script src="src/village.js?v=13"></script>
+  <script src="src/storage.js?v=13"></script>
+  <script src="src/save.js?v=13"></script>
+  <script src="src/hints.js?v=13"></script>
+  <script src="src/tutorial.js?v=13"></script>
+  <script src="src/sprite-data.js?v=13"></script>
+  <script src="src/sprites.js?v=13"></script>
+  <script src="src/shoreline.js?v=13"></script>
+  <script src="src/decor.js?v=13"></script>
+  <script src="src/decor-draw.js?v=13"></script>
+  <script src="src/renderer.js?v=13"></script>
+  <script src="src/app.js?v=13"></script>
 </body>
 </html>

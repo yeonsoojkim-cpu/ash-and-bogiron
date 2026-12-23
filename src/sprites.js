@@ -14,7 +14,11 @@
     ferryman: 145,
     leech: 95,
     toad: 135,
-    wisp: 110
+    wisp: 110,
+    hound: 92,
+    bounty: 115,
+    cinder: 120,
+    smith: 145
   };
   var ATTACK_MS = 180;
   var SHOOT_MS = 220;
@@ -29,6 +33,7 @@
     'bog_boots',
     'waders',
     'boarhide_vest',
+    'ash_cloak',
     'bog_lantern',
     'silver_medallion',
     'salt_charm',
@@ -213,6 +218,29 @@
     var avail = typeof isAvailableFn === 'function' ? isAvailableFn : isReady;
     var attacking = !!opts.attacking;
     var enraged = !!opts.enraged;
+    var cooled = !!opts.cooled;
+
+    if (kind === 'smith') {
+      if (cooled && attacking) {
+        if (avail('smith_cool_atk')) return { name: 'smith_cool_atk', fallbackGlow: false };
+        if (avail('smith_cool')) return { name: 'smith_cool', fallbackGlow: false };
+        if (avail('smith_atk')) return { name: 'smith_atk', fallbackGlow: false };
+        if (avail('smith')) return { name: 'smith', fallbackGlow: false };
+        return { name: null, fallbackGlow: false };
+      }
+      if (cooled) {
+        if (avail('smith_cool')) return { name: 'smith_cool', fallbackGlow: false };
+        if (avail('smith')) return { name: 'smith', fallbackGlow: false };
+        return { name: null, fallbackGlow: false };
+      }
+      if (attacking) {
+        if (avail('smith_atk')) return { name: 'smith_atk', fallbackGlow: false };
+        if (avail('smith')) return { name: 'smith', fallbackGlow: false };
+        return { name: null, fallbackGlow: false };
+      }
+      if (avail('smith')) return { name: 'smith', fallbackGlow: false };
+      return { name: null, fallbackGlow: false };
+    }
 
     if (kind === 'boss' || kind === 'ferryman') {
       var prefix = kind;
@@ -421,7 +449,7 @@
   function computeIdleTransform(kind, nowMs, opts) {
     opts = opts || {};
     var enraged = !!opts.enraged;
-    var isBossKind = kind === 'boss' || kind === 'ferryman';
+    var isBossKind = kind === 'boss' || kind === 'ferryman' || kind === 'smith';
     var basePose = isBossKind && enraged ? 'rage' : 'idle';
     if (opts.reducedMotion) {
       return {
@@ -439,7 +467,7 @@
     var phase = typeof opts.phaseOffset === 'number' ? opts.phaseOffset : 0;
     var sleeping = !!opts.sleeping;
 
-    if (kind === 'wraith' || kind === 'wisp') {
+    if (kind === 'wraith' || kind === 'wisp' || kind === 'cinder') {
       var wSpeed = sleeping ? 0.002 : 0.004;
       var wt = tNow * wSpeed + phase;
       return {
@@ -538,13 +566,13 @@
     var scaleX = 1;
     var scaleY = 1;
 
-    if (kind === 'wraith' || kind === 'wisp') {
+    if (kind === 'wraith' || kind === 'wisp' || kind === 'cinder') {
       hopY = 0;
-    } else if (kind === 'wolf') {
+    } else if (kind === 'wolf' || kind === 'hound') {
       hopY = -arc * 3.8;
       scaleX = 1 + arc * 0.05;
       scaleY = 1 - arc * 0.03;
-    } else if (kind === 'boss' || kind === 'ferryman') {
+    } else if (kind === 'boss' || kind === 'ferryman' || kind === 'smith') {
       hopY = -arc * 3.2;
       var thump = Math.sin(u * Math.PI * 2);
       scaleY = 1 - thump * 0.025;
@@ -633,7 +661,7 @@
     var nx = rawDx / len;
     var ny = rawDy / len;
 
-    var dist = kind === 'wolf' ? 14 : (kind === 'boss' || kind === 'ferryman') ? 13 : 11;
+    var dist = (kind === 'wolf' || kind === 'hound') ? 14 : (kind === 'boss' || kind === 'ferryman' || kind === 'smith') ? 13 : 11;
     var isVertical = Math.abs(nx) < 0.01 && Math.abs(ny) > 0.01;
     var leanSign = nx !== 0 ? (nx > 0 ? 1 : -1) : (opts.facingSign && opts.facingSign < 0 ? -1 : 1);
 
@@ -742,7 +770,7 @@
 
   function computeDeathTransform(kind, elapsedMs, dir, opts) {
     opts = opts || {};
-    var isBossKind = kind === 'boss' || kind === 'ferryman';
+    var isBossKind = kind === 'boss' || kind === 'ferryman' || kind === 'smith';
     var durationMs =
       opts.durationMs > 0
         ? opts.durationMs
@@ -979,7 +1007,7 @@
   function getSpriteMetrics(name, cssHOverride, spriteData) {
     var entry = getSpriteEntry(name, spriteData);
     if (!entry) return null;
-    var defaultH = name && (name.indexOf('boss') === 0 || name.indexOf('ferryman') === 0) ? 150 : 48;
+    var defaultH = name && (name.indexOf('boss') === 0 || name.indexOf('ferryman') === 0 || name.indexOf('smith') === 0) ? 150 : 48;
     var cssH = cssHOverride > 0 ? cssHOverride : entry.cssH > 0 ? entry.cssH : defaultH;
     var scale = cssH / entry.h;
     var drawW = entry.w * scale;

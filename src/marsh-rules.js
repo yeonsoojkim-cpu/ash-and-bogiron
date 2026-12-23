@@ -443,7 +443,7 @@
       var ty = tiles[i].y;
       if (!MapGen.inBounds(tx, ty, map.width, map.height)) break;
       var tTile = map.tiles[MapGen.idx(tx, ty, map.width)];
-      if (tTile === MapGen.TILE.WALL || tTile === MapGen.TILE.POST) break;
+      if (tTile === MapGen.TILE.WALL || tTile === MapGen.TILE.POST || tTile === MapGen.TILE.TROUGH) break;
       flightTiles.push({ x: tx, y: ty });
 
       if (player.x === tx && player.y === ty) {

@@ -91,6 +91,7 @@
       moveTo: noop,
       lineTo: noop,
       quadraticCurveTo: noop,
+      bezierCurveTo: noop,
       arc: noop,
       ellipse: noop,
       fill: noop,

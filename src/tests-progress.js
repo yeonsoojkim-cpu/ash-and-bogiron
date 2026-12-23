@@ -91,6 +91,7 @@
       moveTo: noop,
       lineTo: noop,
       quadraticCurveTo: noop,
+      bezierCurveTo: noop,
       arc: noop,
       ellipse: noop,
       fill: noop,
@@ -705,12 +706,12 @@
     {
       name: 'Bestiary: knowledge levels (unseen/seen/killed/killed-by), live stats, write-only-on-change & no tutorial entries',
       run: function () {
-        assertEqual(Bestiary.ORDER.length, 9, 'Bestiary covers all 9 monsters');
+        assertEqual(Bestiary.ORDER.length, 13, 'Bestiary covers all 13 monsters');
         var store = makeMockStore();
 
-        // 1. Fresh bestiary: all 9 unseen (level 0), known 0 / 9
+        // 1. Fresh bestiary: all 13 unseen (level 0), known 0 / 13
         var data0 = Storage.loadBestiary(store);
-        assertEqual(Bestiary.countKnown(data0), 0, 'Starts at 0 / 9 known');
+        assertEqual(Bestiary.countKnown(data0), 0, 'Starts at 0 / 13 known');
         for (var i = 0; i < Bestiary.ORDER.length; i++) {
           assertEqual(Bestiary.getKnowledgeLevel(data0, Bestiary.ORDER[i]), 0);
         }

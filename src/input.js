@@ -87,11 +87,20 @@
       if (code === 'Escape' || key === 'Escape') {
         return { type: 'close_help', preventDefault: true };
       }
-      if (code === 'ArrowLeft' || code === 'KeyA' || code === 'Digit1' || code === 'Numpad1' || (!code && (key === '1' || key === 'ArrowLeft'))) {
+      if (code === 'Digit1' || code === 'Numpad1' || (!code && key === '1')) {
         return { type: 'help_tab', tab: 0, preventDefault: true };
       }
-      if (code === 'ArrowRight' || code === 'KeyD' || code === 'Digit2' || code === 'Numpad2' || (!code && (key === '2' || key === 'ArrowRight'))) {
+      if (code === 'Digit2' || code === 'Numpad2' || (!code && key === '2')) {
         return { type: 'help_tab', tab: 1, preventDefault: true };
+      }
+      if (code === 'Digit3' || code === 'Numpad3' || (!code && key === '3')) {
+        return { type: 'help_tab', tab: 2, preventDefault: true };
+      }
+      if (code === 'ArrowLeft' || code === 'KeyA' || (!code && key === 'ArrowLeft')) {
+        return { type: 'help_tab', tab: 0, delta: -1, preventDefault: true };
+      }
+      if (code === 'ArrowRight' || code === 'KeyD' || (!code && key === 'ArrowRight')) {
+        return { type: 'help_tab', tab: 1, delta: 1, preventDefault: true };
       }
       if (code === 'Tab' || key === 'Tab') {
         return { type: 'help_tab_toggle', preventDefault: true };

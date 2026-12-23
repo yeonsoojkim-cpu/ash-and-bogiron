@@ -10,7 +10,8 @@
     FLOOR: 1,
     STAIRS: 2,
     WATER: 3,
-    POST: 4
+    POST: 4,
+    TROUGH: 5
   };
 
   var MAP_WIDTH = 36;
@@ -475,7 +476,7 @@
     var availableGear = [];
     for (var g = 0; g < Content.GEAR.length; g++) {
       var gearItem = Content.GEAR[g];
-      if (!gearItem.marshOnly && !ownedGear[gearItem.id] && !spawnedGearIds[gearItem.id]) {
+      if (!gearItem.marshOnly && !gearItem.forestOnly && !ownedGear[gearItem.id] && !spawnedGearIds[gearItem.id]) {
         availableGear.push(gearItem);
       }
     }

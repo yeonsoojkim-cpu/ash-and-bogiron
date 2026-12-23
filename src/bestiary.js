@@ -14,7 +14,11 @@
     'leech',
     'toad',
     'wisp',
-    'ferryman'
+    'ferryman',
+    'hound',
+    'bounty',
+    'cinder',
+    'smith'
   ];
 
   var META = {
@@ -71,6 +75,30 @@
       locKey: 'bestiary.loc.ferryman',
       attackKey: 'bestiary.attack.ferryman',
       tipKey: 'tip.death_ferryman'
+    },
+    hound: {
+      kind: 'hound',
+      locKey: 'bestiary.loc.hound',
+      attackKey: 'bestiary.attack.hound',
+      tipKey: 'tip.death_hound'
+    },
+    bounty: {
+      kind: 'bounty',
+      locKey: 'bestiary.loc.bounty',
+      attackKey: 'bestiary.attack.bounty',
+      tipKey: 'tip.death_bounty'
+    },
+    cinder: {
+      kind: 'cinder',
+      locKey: 'bestiary.loc.cinder',
+      attackKey: 'bestiary.attack.cinder',
+      tipKey: 'tip.death_cinder'
+    },
+    smith: {
+      kind: 'smith',
+      locKey: 'bestiary.loc.smith',
+      attackKey: 'bestiary.attack.smith',
+      tipKey: 'tip.death_smith'
     }
   };
 
@@ -174,6 +202,16 @@
       if (typeof spec.hookMinRange === 'number') attackParams.hookMin = spec.hookMinRange;
       if (typeof spec.hookMaxRange === 'number') attackParams.hookMax = spec.hookMaxRange;
       if (typeof spec.stuckTurns === 'number') attackParams.stuckTurns = spec.stuckTurns;
+      if (typeof spec.boltDamage === 'number') attackParams.boltDamage = spec.boltDamage;
+      if (typeof spec.trailCooldown === 'number') attackParams.trailCd = spec.trailCooldown;
+      if (typeof spec.weakAtk === 'number') attackParams.knifeDamage = spec.weakAtk;
+      if (typeof spec.reviveTurns === 'number') attackParams.reviveTurns = spec.reviveTurns;
+      if (typeof spec.slamDamage === 'number') attackParams.slamDamage = spec.slamDamage;
+      if (typeof spec.shackleDamage === 'number') attackParams.shackleDamage = spec.shackleDamage;
+      if (typeof spec.shackleMinRange === 'number') attackParams.shackleMin = spec.shackleMinRange;
+      if (typeof spec.shackleMaxRange === 'number') attackParams.shackleMax = spec.shackleMaxRange;
+      if (typeof spec.cooledTurnsP1 === 'number') attackParams.cooledTurns = spec.cooledTurnsP1;
+      if (typeof spec.stunActions === 'number') attackParams.stunActions = spec.stunActions;
     }
 
     return {
@@ -232,6 +270,8 @@
     if (key === 'death.wisp_burst') return 'wisp';
     if (key === 'death.slinger_shot') return 'slinger';
     if (key === 'death.root') return 'boss';
+    if (key === 'death.bounty_bolt') return 'bounty';
+    if (key === 'death.smith_slam' || key === 'death.smith_shackle' || key === 'death.smith_melee') return 'smith';
     return null;
   }
 

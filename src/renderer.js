@@ -52,6 +52,13 @@
     return NS.DecorDraw || DecorDraw;
   }
 
+  function getAreaId(map, floor) {
+    if (map && map.areaId) return map.areaId;
+    if (floor >= 10) return 'ash_forest';
+    if (floor >= 6) return 'drowned_marsh';
+    return 'bog_ruins';
+  }
+
   function createRenderer(canvas) {
     var ctx = canvas.getContext('2d');
     var backingScale = 2;
@@ -68,6 +75,7 @@
       rings: [],
       gasBlasts: [],
       wispBursts: [],
+      slamBursts: [],
       bellWaves: [],
       floodSplashes: [],
       doorFlashes: [],
@@ -313,6 +321,7 @@
           effects.flashes = [];
           effects.gasBlasts = [];
           effects.wispBursts = [];
+          effects.slamBursts = [];
           effects.bellWaves = [];
           effects.floodSplashes = [];
           effects.doorFlashes = [];
@@ -401,6 +410,92 @@
                 }
               );
             }
+          }
+        } else if (ev.type === 'smith_slam') {
+          effects.slamBursts.push({
+            x: ev.x,
+            y: ev.y,
+            tiles: ev.tiles || [],
+            hot: !!ev.hot,
+            start: now,
+            duration: reduced ? 240 : 420
+          });
+          if (!reduced) {
+            effects.shake = { start: now, duration: 240, mag: 6 };
+            spawnBurstParticles(
+              ev.x * TILE_SIZE + 24,
+              ev.y * TILE_SIZE + 24,
+              22,
+              now,
+              {
+                angleMin: -Math.PI,
+                angleMax: Math.PI,
+                speedMin: 40,
+                speedMax: 125,
+                gravity: 25,
+                sizeMin: 2.2,
+                sizeMax: 5.2,
+                durMin: 220,
+                durMax: 480,
+                spreadX: 44,
+                spreadY: 44,
+                colors: ev.hot ? ['#ff6b1a', '#ffb84d', '#ffe88a', '#9c8c7c'] : ['#b0c4d4', '#8d9ca8', '#e6f2fa'],
+                shape: 'square'
+              }
+            );
+          }
+        } else if (ev.type === 'trough_burst') {
+          if (!reduced) {
+            var burstList = Array.isArray(ev.troughs) && ev.troughs.length > 0
+              ? ev.troughs
+              : (typeof ev.x === 'number' && typeof ev.y === 'number' ? [{ x: ev.x, y: ev.y }] : []);
+            for (var tb = 0; tb < burstList.length; tb++) {
+              spawnBurstParticles(
+                burstList[tb].x * TILE_SIZE + 24,
+                burstList[tb].y * TILE_SIZE + 22,
+                24,
+                now,
+                {
+                  angleMin: -Math.PI,
+                  angleMax: Math.PI,
+                  speedMin: 32,
+                  speedMax: 105,
+                  gravity: -28,
+                  sizeMin: 2.5,
+                  sizeMax: 6,
+                  durMin: 320,
+                  durMax: 680,
+                  spreadX: 24,
+                  spreadY: 20,
+                  colors: ['#9ce2ff', '#d9f4ff', '#ffffff', '#6eb8db'],
+                  shape: 'circle'
+                }
+              );
+            }
+          }
+        } else if (ev.type === 'grass_ignite') {
+          if (!reduced) {
+            spawnBurstParticles(
+              ev.x * TILE_SIZE + 24,
+              ev.y * TILE_SIZE + 28,
+              4,
+              now,
+              {
+                angleMin: -Math.PI * 0.9,
+                angleMax: -Math.PI * 0.1,
+                speedMin: 16,
+                speedMax: 48,
+                gravity: -24,
+                sizeMin: 2,
+                sizeMax: 3.8,
+                durMin: 200,
+                durMax: 380,
+                spreadX: 20,
+                spreadY: 16,
+                colors: ['#ff7b24', '#ffc74d', '#fff0a8'],
+                shape: 'circle'
+              }
+            );
           }
         } else if (ev.type === 'wisp_burst') {
           effects.wispBursts.push({
@@ -625,13 +720,13 @@
                 durMax: 480,
                 spreadX: 18,
                 spreadY: 16,
-                colors: ev.kind === 'wraith' ? ['#b8e2fa', '#78a5bf', '#e2f5ff'] : ['#a8a095', '#6e665c', '#d4ccc0'],
+                colors: ev.kind === 'wraith' ? ['#b8e2fa', '#78a5bf', '#e2f5ff'] : ev.kind === 'cinder' ? ['#d4cec6', '#9a9288', '#ff9d47'] : ['#a8a095', '#6e665c', '#d4ccc0'],
                 shape: 'square'
               });
             }
           }
         } else if (ev.type === 'player_hit') {
-          var pColor = ev.kind === 'toxic' ? '#8fd14f' : '#e04840';
+          var pColor = ev.kind === 'toxic' ? '#8fd14f' : ev.kind === 'fire' ? '#ff8b3d' : '#e04840';
           var pDelay =
             !reduced && ev.flightTiles > 0 ? Math.min(160, ev.flightTiles * 25) : 0;
           var pKnock = typeof ev.fromX === 'number' ? ev.x - ev.fromX : 0;
@@ -658,7 +753,7 @@
             kind: 'player_hit',
             amount: ev.amount,
             hitKind: ev.kind,
-            color: ev.kind === 'toxic' ? '#a6e665' : '#ff6b63',
+            color: ev.kind === 'toxic' ? '#a6e665' : ev.kind === 'fire' ? '#ff9f4d' : '#ff6b63',
             start: now + pDelay,
             duration: 760
           });
@@ -962,6 +1057,7 @@
       effects.rings = [];
       effects.gasBlasts = [];
       effects.wispBursts = [];
+      effects.slamBursts = [];
       effects.bellWaves = [];
       effects.floodSplashes = [];
       effects.doorFlashes = [];
@@ -1003,18 +1099,26 @@
       return true;
     }
 
-    function shadeTile(px, py, light, exploredOnly, isMarsh) {
+    function shadeTile(px, py, light, exploredOnly, areaMode) {
+      var isMarsh = areaMode === true || areaMode === 'drowned_marsh';
+      var isForest = areaMode === 'ash_forest';
       if (exploredOnly) {
-        ctx.fillStyle = isMarsh ? 'rgba(9, 17, 15, 0.72)' : 'rgba(13, 15, 21, 0.8)';
+        ctx.fillStyle = isMarsh
+          ? 'rgba(9, 17, 15, 0.72)'
+          : isForest
+            ? 'rgba(18, 16, 15, 0.68)'
+            : 'rgba(13, 15, 21, 0.8)';
       } else {
         ctx.fillStyle = isMarsh
           ? 'rgba(7, 14, 9, ' + (0.44 * (1 - light)).toFixed(3) + ')'
-          : 'rgba(10, 7, 4, ' + (0.56 * (1 - light)).toFixed(3) + ')';
+          : isForest
+            ? 'rgba(16, 13, 12, ' + (0.38 * (1 - light)).toFixed(3) + ')'
+            : 'rgba(10, 7, 4, ' + (0.56 * (1 - light)).toFixed(3) + ')';
       }
       ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
     }
 
-    function drawPaintedTileShaded(name, px, py, tx, ty, light, exploredOnly, isMarsh) {
+    function drawPaintedTileShaded(name, px, py, tx, ty, light, exploredOnly, areaMode) {
       var S = getSpritesApi();
       if (!S || !S.getScaledSprite) return false;
       var span = TILE_SIZE * TILE_TEXTURE_SPAN;
@@ -1026,32 +1130,366 @@
         (tx % TILE_TEXTURE_SPAN) * srcSize, (ty % TILE_TEXTURE_SPAN) * srcSize, srcSize, srcSize,
         px, py, TILE_SIZE, TILE_SIZE
       );
-      shadeTile(px, py, light, exploredOnly, isMarsh);
+      shadeTile(px, py, light, exploredOnly, areaMode);
       return true;
     }
 
-    function drawPaintedWall(px, py, tx, ty, light, exploredOnly, openBelow, isMarsh) {
-      var texName = isMarsh ? 't_reeds' : 't_wall';
-      if (!drawPaintedTileShaded(texName, px, py, tx, ty, light, exploredOnly, isMarsh)) return false;
+    function drawPaintedWall(px, py, tx, ty, light, exploredOnly, openBelow, areaMode) {
+      var isMarsh = areaMode === true || areaMode === 'drowned_marsh';
+      var isForest = areaMode === 'ash_forest';
+      var texName = isMarsh ? 't_reeds' : isForest ? 't_trees' : 't_wall';
+      if (!drawPaintedTileShaded(texName, px, py, tx, ty, light, exploredOnly, areaMode)) return false;
       if (openBelow) {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
         ctx.fillRect(px, py + TILE_SIZE - 3, TILE_SIZE, 3);
       } else {
-        ctx.fillStyle = isMarsh ? 'rgba(6, 12, 8, 0.34)' : 'rgba(8, 6, 5, 0.42)';
+        ctx.fillStyle = isMarsh ? 'rgba(6, 12, 8, 0.34)' : isForest ? 'rgba(12, 10, 9, 0.34)' : 'rgba(8, 6, 5, 0.42)';
         ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
       }
       return true;
     }
 
-    function drawPaintedFloor(px, py, tx, ty, light, exploredOnly, wallAbove, isMarsh) {
-      var texName = isMarsh ? 't_marsh' : 't_floor';
-      if (!drawPaintedTileShaded(texName, px, py, tx, ty, light, exploredOnly, isMarsh)) return false;
+    function drawPaintedFloor(px, py, tx, ty, light, exploredOnly, wallAbove, areaMode) {
+      var isMarsh = areaMode === true || areaMode === 'drowned_marsh';
+      var isForest = areaMode === 'ash_forest';
+      var texName = isMarsh ? 't_marsh' : isForest ? 't_forest' : 't_floor';
+      if (!drawPaintedTileShaded(texName, px, py, tx, ty, light, exploredOnly, areaMode)) return false;
       if (wallAbove) {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
         ctx.fillRect(px, py, TILE_SIZE, 10);
         ctx.fillRect(px, py, TILE_SIZE, 5);
       }
       return true;
+    }
+
+    function drawForestFloor(px, py, light, exploredOnly, hash) {
+      if (exploredOnly) {
+        ctx.fillStyle = '#181615';
+        ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+        ctx.strokeStyle = 'rgba(46, 42, 39, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px + 0.5, py + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
+        return;
+      }
+      var r = Math.round(38 + 48 * light);
+      var g = Math.round(35 + 44 * light);
+      var b = Math.round(33 + 38 * light);
+      ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+      ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+
+      // Subtle warm-grey ash streaks and charred flecks
+      if (hash % 3 === 0) {
+        ctx.fillStyle = 'rgba(182, 172, 160, ' + (0.14 * light).toFixed(2) + ')';
+        ctx.fillRect(px + 6 + (hash % 20), py + 10 + ((hash * 5) % 22), 14, 3);
+      }
+      if (hash % 4 === 2) {
+        ctx.fillStyle = 'rgba(18, 15, 14, ' + (0.28 * light).toFixed(2) + ')';
+        ctx.fillRect(px + 12 + ((hash * 3) % 18), py + 26 + (hash % 12), 8, 4);
+      }
+      if (hash % 5 === 1) {
+        ctx.fillStyle = 'rgba(210, 195, 175, ' + (0.11 * light).toFixed(2) + ')';
+        ctx.fillRect(px + 20 + (hash % 14), py + 8 + ((hash * 7) % 26), 4, 2);
+      }
+    }
+
+    function drawForestTreesWall(px, py, light, exploredOnly, hash) {
+      if (exploredOnly) {
+        ctx.fillStyle = '#1a1716';
+        ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+        ctx.fillStyle = '#292422';
+        ctx.fillRect(px + 10 + (hash % 8), py + 6, 12, TILE_SIZE - 10);
+        ctx.fillRect(px + 26 - (hash % 6), py + 12, 10, TILE_SIZE - 14);
+        return;
+      }
+      var r = Math.round(24 + 28 * light);
+      var g = Math.round(21 + 24 * light);
+      var b = Math.round(20 + 21 * light);
+      ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+      ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+
+      // Charred tree trunks and splintered boughs
+      for (var t = 0; t < 2; t++) {
+        var tx = px + 8 + t * 20 + ((hash + t * 5) % 7) - 3;
+        var tw = 11 + ((hash + t) % 4);
+        var topY = py + 2 + ((hash + t * 3) % 7);
+        ctx.fillStyle = 'rgb(' + Math.round(38 + 34 * light) + ',' + Math.round(33 + 29 * light) + ',' + Math.round(30 + 24 * light) + ')';
+        ctx.fillRect(tx, topY, tw, TILE_SIZE - topY);
+        ctx.fillStyle = 'rgba(18, 14, 12, 0.55)';
+        ctx.fillRect(tx + tw - 3, topY, 3, TILE_SIZE - topY);
+        ctx.fillStyle = 'rgba(195, 178, 155, ' + (0.16 * light).toFixed(2) + ')';
+        ctx.fillRect(tx + 1, topY + 2, 2, TILE_SIZE - topY - 4);
+        // Dark canopy / charred branch stub
+        ctx.strokeStyle = 'rgba(54, 46, 40, ' + (0.7 + 0.25 * light).toFixed(2) + ')';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(tx + tw * 0.5, topY + 12);
+        ctx.lineTo(tx + (t === 0 ? -5 : tw + 6), topY + 4);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(10, 8, 7, 0.36)';
+      ctx.fillRect(px, py + TILE_SIZE - 4, TILE_SIZE, 4);
+    }
+
+    function drawDryGrassTile(px, py, tx, ty, light, exploredOnly, hash, now) {
+      if (drawPaintedTileShaded('t_grass', px, py, tx, ty, light, exploredOnly, 'ash_forest')) {
+        return;
+      }
+      if (exploredOnly) {
+        ctx.fillStyle = '#252118';
+        ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+        ctx.strokeStyle = 'rgba(92, 82, 56, 0.45)';
+        ctx.lineWidth = 1.2;
+        for (var eg = 0; eg < 4; eg++) {
+          var ex = px + 8 + eg * 10;
+          ctx.beginPath();
+          ctx.moveTo(ex, py + 34);
+          ctx.lineTo(ex + 2, py + 22);
+          ctx.stroke();
+        }
+        return;
+      }
+      var r = Math.round(62 + 64 * light);
+      var g = Math.round(54 + 54 * light);
+      var b = Math.round(34 + 30 * light);
+      ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+      ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+
+      // Dry straw/grass blade tufts
+      var sway = prefersReducedMotion() ? 0 : Math.sin(now * 0.0022 + tx * 0.7 + ty * 1.1) * 1.4;
+      for (var bi = 0; bi < 6; bi++) {
+        var bx = px + 6 + bi * 7 + ((hash + bi * 3) % 4);
+        var by = py + 16 + ((hash + bi * 11) % 24);
+        var h = 9 + ((hash + bi) % 5);
+        ctx.strokeStyle = bi % 2 === 0
+          ? 'rgba(196, 174, 112, ' + (0.55 + 0.35 * light).toFixed(2) + ')'
+          : 'rgba(156, 134, 82, ' + (0.55 + 0.35 * light).toFixed(2) + ')';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.quadraticCurveTo(bx + sway * 0.6, by - h * 0.55, bx + sway + (bi % 2 === 0 ? -2.5 : 2.5), by - h);
+        ctx.stroke();
+      }
+    }
+
+    // Burning ground is drawn in two passes so neighbouring tiles melt into one fire:
+    // first the soft glowing beds of all tiles, then the flames.
+    function drawBurningGroundBed(px, py, tx, ty, turnsLeft, now) {
+      var hash = (tx * 37 + ty * 59) & 31;
+      var pulse = prefersReducedMotion() ? 0.85 : 0.76 + 0.24 * Math.sin(now * 0.009 + hash);
+      var k = turnsLeft >= 2 ? 1 : 0.75;
+      var cx = px + TILE_SIZE / 2;
+      var cy = py + TILE_SIZE / 2;
+      var bed = ctx.createRadialGradient(cx, cy, 4, cx, cy, 37);
+      bed.addColorStop(0, 'rgba(255, 150, 48, ' + (0.72 * pulse * k).toFixed(2) + ')');
+      bed.addColorStop(0.5, 'rgba(206, 66, 16, ' + (0.62 * k).toFixed(2) + ')');
+      bed.addColorStop(0.78, 'rgba(92, 26, 8, ' + (0.42 * k).toFixed(2) + ')');
+      bed.addColorStop(1, 'rgba(40, 12, 6, 0)');
+      ctx.fillStyle = bed;
+      ctx.fillRect(cx - 38, cy - 38, 76, 76);
+    }
+
+    function drawBurningGroundTile(px, py, tx, ty, turnsLeft, now) {
+      var reduced = prefersReducedMotion();
+      var hash = (tx * 37 + ty * 59) & 31;
+      var strong = turnsLeft >= 2;
+      ctx.save();
+      // A back row and a front row of tongues, scattered so that no grid shows
+      for (var fi = 0; fi < 6; fi++) {
+        var back = fi < 3;
+        if (!strong && fi % 3 === 1) continue;
+        var r1 = ((hash * 7 + fi * 13) % 11) - 5;
+        var r2 = ((hash * 5 + fi * 17) % 9) - 4;
+        var bx = px + (back ? 6 : 14) + (fi % 3) * 16 + r1;
+        var by = py + (back ? 25 : 43) + r2;
+        var ph = now * 0.011 + hash + fi * 1.9;
+        var sw = reduced ? 0 : Math.sin(ph) * 3.4;
+        var fh = (strong ? 25 : 17) + ((hash + fi * 5) % 8) + (reduced ? 0 : Math.cos(ph * 1.4) * 3.5);
+        var hw = strong ? 9 : 7;
+        var layers = [
+          ['rgba(226, 74, 18, 0.62)', 1, 1],
+          ['rgba(255, 146, 40, 0.80)', 0.68, 0.74],
+          ['rgba(255, 232, 138, 0.92)', 0.34, 0.46]
+        ];
+        for (var li = 0; li < layers.length; li++) {
+          var w = hw * layers[li][1];
+          var h = fh * layers[li][2];
+          ctx.fillStyle = layers[li][0];
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.bezierCurveTo(bx - w * 1.5, by - h * 0.12, bx - w * 0.55, by - h * 0.6, bx + sw * layers[li][2], by - h);
+          ctx.bezierCurveTo(bx + w * 0.75, by - h * 0.55, bx + w * 1.5, by - h * 0.12, bx, by);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawGrassWillCatchEdge(px, py, tx, ty, now) {
+      var reduced = prefersReducedMotion();
+      var pulse = reduced ? 0.85 : 0.55 + 0.45 * Math.sin(now * 0.012 + tx + ty);
+      ctx.save();
+      // Glowing amber-orange edge + dashed perimeter + corner spark diamonds (non-color readable!)
+      ctx.strokeStyle = 'rgba(255, 166, 52, ' + (0.62 + 0.34 * pulse).toFixed(2) + ')';
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(px + 3, py + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+      ctx.setLineDash([]);
+
+      // Inner warm glow border
+      ctx.strokeStyle = 'rgba(255, 228, 128, ' + (0.35 + 0.3 * pulse).toFixed(2) + ')';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(px + 5.5, py + 5.5, TILE_SIZE - 11, TILE_SIZE - 11);
+
+      // Corner ember spark pips (shape cue independent of color)
+      ctx.fillStyle = 'rgba(255, 232, 138, ' + (0.72 + 0.25 * pulse).toFixed(2) + ')';
+      var corners = [[px + 7, py + 7], [px + TILE_SIZE - 7, py + 7], [px + 7, py + TILE_SIZE - 7], [px + TILE_SIZE - 7, py + TILE_SIZE - 7]];
+      for (var c = 0; c < corners.length; c++) {
+        var cx = corners[c][0];
+        var cy = corners[c][1];
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 3.2);
+        ctx.lineTo(cx + 3.2, cy);
+        ctx.lineTo(cx, cy + 3.2);
+        ctx.lineTo(cx - 3.2, cy);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawWaterTrough(px, py, light, exploredOnly, refillTurns, now) {
+      var S = getSpritesApi();
+      var isEmpty = refillTurns > 0;
+      var sprName = isEmpty ? 'd_trough_empty' : 'd_trough';
+      ctx.save();
+      if (exploredOnly) ctx.globalAlpha = 0.5;
+      drawSoftShadow(px + 24, py + 41, 17, 5, exploredOnly ? 0.25 : 0.48);
+
+      var drewSprite = false;
+      if (S && S.isReady && S.isReady(sprName)) {
+        var res = S.drawSingleSprite(ctx, sprName, px + 24, py + 43, {
+          backingScale: backingScale
+        });
+        if (res) drewSprite = true;
+      }
+
+      if (!drewSprite) {
+        var l = exploredOnly ? 0.3 : Math.max(0.4, light);
+        var stoneR = Math.round(74 + 44 * l);
+        var stoneG = Math.round(70 + 40 * l);
+        var stoneB = Math.round(66 + 36 * l);
+        // Stone / iron-banded trough body
+        ctx.fillStyle = 'rgb(' + stoneR + ',' + stoneG + ',' + stoneB + ')';
+        ctx.strokeStyle = '#181412';
+        ctx.lineWidth = 1.8;
+        ctx.fillRect(px + 6, py + 14, 36, 26);
+        ctx.strokeRect(px + 6, py + 14, 36, 26);
+
+        // Iron corner bands
+        ctx.fillStyle = '#3c4248';
+        ctx.fillRect(px + 6, py + 24, 36, 3);
+        ctx.fillRect(px + 6, py + 34, 36, 3);
+
+        // Basin interior
+        if (!isEmpty) {
+          var shimmer = prefersReducedMotion() ? 0 : Math.sin(now * 0.005 + px * 0.1) * 2;
+          ctx.fillStyle = '#2a7da6';
+          ctx.fillRect(px + 9, py + 16, 30, 12);
+          ctx.fillStyle = '#6ec8ed';
+          ctx.fillRect(px + 11, py + 17, 26, 6);
+          ctx.fillStyle = 'rgba(220, 248, 255, 0.78)';
+          ctx.fillRect(px + 14 + shimmer, py + 19, 10, 2);
+          ctx.fillRect(px + 24 - shimmer, py + 23, 8, 1.8);
+          ctx.strokeStyle = '#a8e4ff';
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(px + 9.5, py + 16.5, 29, 11);
+        } else {
+          ctx.fillStyle = '#1b1816';
+          ctx.fillRect(px + 9, py + 16, 30, 12);
+          ctx.strokeStyle = '#47403a';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(px + 14, py + 18);
+          ctx.lineTo(px + 22, py + 26);
+          ctx.moveTo(px + 31, py + 17);
+          ctx.lineTo(px + 26, py + 25);
+          ctx.stroke();
+        }
+      }
+
+      // Countdown badge on empty refilling trough
+      if (isEmpty && !exploredOnly) {
+        ctx.fillStyle = 'rgba(18, 28, 36, 0.9)';
+        ctx.strokeStyle = '#7ec8eb';
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(px + 15, py + 4, 18, 14);
+        ctx.strokeRect(px + 15.5, py + 4.5, 17, 13);
+        ctx.fillStyle = '#cbeeff';
+        ctx.font = 'bold 10.5px ' + CANVAS_FONT;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(refillTurns), px + 24, py + 11.5);
+      }
+      ctx.restore();
+    }
+
+    function drawAshPile(pile, px, py, now, exploredOnly) {
+      var S = getSpritesApi();
+      var reduced = prefersReducedMotion();
+      ctx.save();
+      if (exploredOnly) ctx.globalAlpha = 0.45;
+      var drewSprite = false;
+      if (S && S.isReady && S.isReady('cinder_pile')) {
+        var res = S.drawSingleSprite(ctx, 'cinder_pile', px + 24, py + 41, {
+          backingScale: backingScale
+        });
+        if (res) drewSprite = true;
+      }
+      if (!drewSprite) {
+        // Charred ash mound with glowing embers inside
+        ctx.fillStyle = 'rgba(14, 12, 11, 0.55)';
+        ctx.beginPath();
+        ctx.ellipse(px + 24, py + 38, 16, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#6e6964';
+        ctx.strokeStyle = '#c4bcb4';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(px + 9, py + 37);
+        ctx.quadraticCurveTo(px + 16, py + 22, px + 24, py + 21);
+        ctx.quadraticCurveTo(px + 33, py + 22, px + 39, py + 37);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing ember eye/core inside ash
+        var emberA = reduced ? 0.8 : 0.55 + 0.45 * Math.sin(now * 0.01 + pile.x * 2);
+        ctx.fillStyle = 'rgba(255, 142, 62, ' + emberA.toFixed(2) + ')';
+        ctx.beginPath();
+        ctx.arc(px + 24, py + 31, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 232, 150, ' + emberA.toFixed(2) + ')';
+        ctx.beginPath();
+        ctx.arc(px + 24, py + 31, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Always show turn counter on the pile
+      if (!exploredOnly) {
+        var turns = Math.max(1, pile.turnsRemaining || 1);
+        ctx.fillStyle = 'rgba(24, 18, 16, 0.92)';
+        ctx.strokeStyle = turns <= 1 ? '#ff9d4d' : '#d8cfc6';
+        ctx.lineWidth = 1.3;
+        ctx.fillRect(px + 15, py + 8, 18, 15);
+        ctx.strokeRect(px + 15.5, py + 8.5, 17, 14);
+        ctx.fillStyle = turns <= 1 ? '#ffe08a' : '#f2ece4';
+        ctx.font = 'bold 11px ' + CANVAS_FONT;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(turns), px + 24, py + 16);
+      }
+      ctx.restore();
     }
 
     function drawWaterHighlights(px, py, tx, ty, light, now) {
@@ -1622,6 +2060,30 @@
           ctx.fillStyle = '#f2ffcf';
           ctx.beginPath();
           ctx.arc(px + 24, py + 26, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (gid === 'ash_cloak') {
+          ctx.fillStyle = '#5a5450';
+          ctx.strokeStyle = '#dfd6cc';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(px + 18, py + 12);
+          ctx.lineTo(px + 30, py + 12);
+          ctx.lineTo(px + 37, py + 36);
+          ctx.lineTo(px + 24, py + 39);
+          ctx.lineTo(px + 11, py + 36);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = '#d98a4a';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(px + 13, py + 34);
+          ctx.lineTo(px + 24, py + 37);
+          ctx.lineTo(px + 35, py + 34);
+          ctx.stroke();
+          ctx.fillStyle = '#d9a441';
+          ctx.beginPath();
+          ctx.arc(px + 24, py + 16, 2.4, 0, Math.PI * 2);
           ctx.fill();
         } else {
           ctx.strokeStyle = '#bcd3e6';
@@ -2471,6 +2933,299 @@
       ctx.restore();
     }
 
+    function drawHoundFallback(m, px, py, now) {
+      var reduced = prefersReducedMotion();
+      var flicker = reduced ? 1 : 0.78 + 0.22 * Math.sin(now * 0.016);
+      ctx.save();
+      drawSoftShadow(px + 24, py + 41, 17, 4.5, 0.52);
+
+      // Fiery ember tail
+      ctx.strokeStyle = '#ff7b24';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(px + 11, py + 25);
+      ctx.quadraticCurveTo(px + 4, py + 18, px + 7, py + 12);
+      ctx.stroke();
+
+      // Charred dark hound body
+      ctx.fillStyle = '#3a2b26';
+      ctx.strokeStyle = '#ffad66';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(px + 10, py + 25);
+      ctx.quadraticCurveTo(px + 20, py + 18, px + 31, py + 19);
+      ctx.lineTo(px + 35, py + 12);
+      ctx.lineTo(px + 37, py + 18);
+      ctx.lineTo(px + 44, py + 22);
+      ctx.lineTo(px + 42, py + 26);
+      ctx.lineTo(px + 36, py + 27);
+      ctx.lineTo(px + 36, py + 40);
+      ctx.lineTo(px + 31, py + 40);
+      ctx.lineTo(px + 30, py + 31);
+      ctx.lineTo(px + 19, py + 31);
+      ctx.lineTo(px + 17, py + 40);
+      ctx.lineTo(px + 11, py + 40);
+      ctx.lineTo(px + 12, py + 30);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing ember spine & mane
+      ctx.strokeStyle = 'rgba(255, 130, 36, ' + flicker.toFixed(2) + ')';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(px + 13, py + 22);
+      ctx.lineTo(px + 20, py + 19);
+      ctx.lineTo(px + 29, py + 19);
+      ctx.stroke();
+
+      // Bright ember eyes & glowing jaws
+      ctx.fillStyle = '#ffe066';
+      ctx.fillRect(px + 35, py + 20, 3, 2.5);
+      ctx.fillStyle = '#ff6b1a';
+      ctx.fillRect(px + 39, py + 24.5, 3, 1.8);
+      ctx.restore();
+    }
+
+    function drawBountyFallback(m, px, py) {
+      var aiming = !!m.aim;
+      var reloading = !!m.reloading;
+      ctx.save();
+      drawSoftShadow(px + 24, py + 42, 14, 4.5, 0.52);
+
+      // Boots
+      ctx.fillStyle = '#241e1a';
+      ctx.strokeStyle = '#b0a292';
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(px + 16, py + 33, 6, 9);
+      ctx.strokeRect(px + 16, py + 33, 6, 9);
+      ctx.fillRect(px + 26, py + 33, 6, 9);
+      ctx.strokeRect(px + 26, py + 33, 6, 9);
+
+      // Dark crown-coat & crimson scarf
+      ctx.fillStyle = '#3b3330';
+      ctx.strokeStyle = aiming ? '#ff9f66' : '#e0d2c0';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(px + 13, py + 35);
+      ctx.lineTo(px + 14, py + 17);
+      ctx.quadraticCurveTo(px + 24, py + 11, px + 34, py + 17);
+      ctx.lineTo(px + 35, py + 35);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Crimson collar scarf
+      ctx.fillStyle = '#9e2e2b';
+      ctx.fillRect(px + 17, py + 16, 14, 4);
+
+      // Wide-brimmed hat & shadowed face
+      ctx.fillStyle = '#2a221d';
+      ctx.strokeStyle = '#d9c8b4';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.ellipse(px + 24, py + 11, 13, 3.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillRect(px + 18, py + 5, 12, 6);
+      ctx.strokeRect(px + 18, py + 5, 12, 6);
+
+      ctx.fillStyle = '#d9b892';
+      ctx.fillRect(px + 20, py + 12, 8, 4.5);
+      ctx.fillStyle = '#1a120e';
+      ctx.fillRect(px + 25, py + 13, 2, 2);
+
+      // Crossbow (raised with glowing fire bolt when aiming, lowered when reloading)
+      ctx.strokeStyle = '#785030';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      if (aiming) {
+        ctx.moveTo(px + 28, py + 22);
+        ctx.lineTo(px + 42, py + 22);
+      } else if (reloading) {
+        ctx.moveTo(px + 24, py + 26);
+        ctx.lineTo(px + 34, py + 34);
+      } else {
+        ctx.moveTo(px + 28, py + 24);
+        ctx.lineTo(px + 40, py + 27);
+      }
+      ctx.stroke();
+      if (aiming) {
+        ctx.fillStyle = '#ff6b1a';
+        ctx.beginPath();
+        ctx.arc(px + 43, py + 22, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffe680';
+        ctx.beginPath();
+        ctx.arc(px + 43, py + 22, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawCinderFallback(m, px, py, now) {
+      var reduced = prefersReducedMotion();
+      var pulse = reduced ? 0.85 : 0.65 + 0.35 * Math.sin(now * 0.011);
+      ctx.save();
+      ctx.fillStyle = 'rgba(180, 170, 160, 0.18)';
+      ctx.beginPath();
+      ctx.ellipse(px + 24, py + 41, 13, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Ash-grey spectral shroud
+      ctx.fillStyle = m.revived ? '#7c7470' : '#96908c';
+      ctx.strokeStyle = '#ece6de';
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.moveTo(px + 24, py + 6);
+      ctx.quadraticCurveTo(px + 37, py + 12, px + 36, py + 37);
+      ctx.lineTo(px + 31, py + 32);
+      ctx.lineTo(px + 28, py + 40);
+      ctx.lineTo(px + 24, py + 34);
+      ctx.lineTo(px + 19, py + 40);
+      ctx.lineTo(px + 16, py + 32);
+      ctx.lineTo(px + 12, py + 37);
+      ctx.quadraticCurveTo(px + 11, py + 12, px + 24, py + 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing cinder heart inside chest
+      ctx.fillStyle = 'rgba(255, 134, 48, ' + (0.55 + 0.4 * pulse).toFixed(2) + ')';
+      ctx.beginPath();
+      ctx.arc(px + 24, py + 26, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Hollow soot face & ember eyes
+      ctx.fillStyle = '#1c1816';
+      ctx.beginPath();
+      ctx.ellipse(px + 24, py + 16, 6.2, 6.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffbf66';
+      ctx.fillRect(px + 20, py + 14.5, 3, 2.5);
+      ctx.fillRect(px + 26, py + 14.5, 3, 2.5);
+      ctx.restore();
+    }
+
+    function drawSmithFallback(m, px, py, now) {
+      var cooled = NS.Smith && NS.Smith.isSmithCooled(m);
+      var isP2 = m.phase === 2;
+      var reduced = prefersReducedMotion();
+      var sway = reduced ? 0 : Math.sin(now * 0.0026) * 1.8;
+      var pulse = reduced ? 0.85 : 0.72 + 0.28 * Math.sin(now * 0.009);
+
+      ctx.save();
+      // Shadow
+      ctx.fillStyle = cooled ? 'rgba(18, 34, 48, 0.58)' : 'rgba(92, 28, 10, 0.58)';
+      ctx.beginPath();
+      ctx.ellipse(px + 48, py + 85, 38, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Heavy boots
+      ctx.fillStyle = '#242120';
+      ctx.strokeStyle = cooled ? '#8ab8d4' : '#e0b080';
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(px + 28, py + 72, 15, 14);
+      ctx.strokeRect(px + 28, py + 72, 15, 14);
+      ctx.fillRect(px + 53, py + 72, 15, 14);
+      ctx.strokeRect(px + 53, py + 72, 15, 14);
+
+      // Broad iron-clad torso & leather forge apron
+      ctx.fillStyle = cooled ? '#3a4a58' : '#4a2e24';
+      ctx.strokeStyle = cooled ? '#9ed4f2' : '#ffbd75';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(px + 48 + sway, py + 22);
+      ctx.lineTo(px + 76 + sway * 0.6, py + 34);
+      ctx.lineTo(px + 78, py + 76);
+      ctx.lineTo(px + 18, py + 76);
+      ctx.lineTo(px + 20 + sway * 0.6, py + 34);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Furnace chest glow (molten when Hot, quenched slate-blue when Cooled)
+      if (!cooled) {
+        var fGrad = ctx.createRadialGradient(px + 48 + sway * 0.4, py + 48, 4, px + 48 + sway * 0.4, py + 48, 24);
+        fGrad.addColorStop(0, 'rgba(255, 240, 150, ' + (0.9 * pulse).toFixed(2) + ')');
+        fGrad.addColorStop(0.5, 'rgba(255, 118, 32, ' + (0.72 * pulse).toFixed(2) + ')');
+        fGrad.addColorStop(1, 'rgba(180, 42, 10, 0)');
+        ctx.fillStyle = fGrad;
+        ctx.beginPath();
+        ctx.arc(px + 48 + sway * 0.4, py + 48, 24, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Glowing hot cracks across torso
+        ctx.strokeStyle = isP2 ? '#fff0a0' : '#ff8c2e';
+        ctx.lineWidth = isP2 ? 2.6 : 2;
+        ctx.beginPath();
+        ctx.moveTo(px + 34, py + 42);
+        ctx.lineTo(px + 48, py + 52);
+        ctx.lineTo(px + 62, py + 42);
+        ctx.moveTo(px + 48, py + 52);
+        ctx.lineTo(px + 48, py + 70);
+        ctx.stroke();
+      } else {
+        // Quenched steel plates & rising steam puffs
+        ctx.strokeStyle = '#7eb4d4';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(px + 34, py + 42, 28, 24);
+        if (!reduced) {
+          for (var sp = 0; sp < 3; sp++) {
+            var sph = (now * 0.0014 + sp * 0.33) % 1;
+            var sx = px + 34 + sp * 14 + Math.sin(sph * 5 + sp) * 4;
+            var sy = py + 54 - sph * 34;
+            ctx.fillStyle = 'rgba(210, 238, 252, ' + ((1 - sph) * 0.55).toFixed(2) + ')';
+            ctx.beginPath();
+            ctx.arc(sx, sy, 4 + sph * 5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      // Iron visor helm
+      ctx.fillStyle = cooled ? '#2c3a46' : '#33221c';
+      ctx.strokeStyle = cooled ? '#a6d8f5' : '#ffcf88';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(px + 48 + sway, py + 24, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Visor slit & glowing eyes
+      ctx.fillStyle = '#0e0b0a';
+      ctx.fillRect(px + 38 + sway, py + 21, 20, 6);
+      ctx.fillStyle = cooled ? '#8ed4ff' : '#ff942e';
+      ctx.fillRect(px + 41 + sway, py + 22.5, 4.5, 3);
+      ctx.fillRect(px + 50.5 + sway, py + 22.5, 4.5, 3);
+
+      // Great forge hammer on right side (molten head when Hot, dark steel when Cooled)
+      ctx.strokeStyle = '#6c4d32';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(px + 75, py + 76);
+      ctx.lineTo(px + 80 + sway, py + 18);
+      ctx.stroke();
+      ctx.fillStyle = cooled ? '#5b6c7a' : '#ff7b24';
+      ctx.strokeStyle = cooled ? '#b6d8eb' : '#ffe490';
+      ctx.lineWidth = 2;
+      ctx.fillRect(px + 66 + sway, py + 10, 26, 13);
+      ctx.strokeRect(px + 66 + sway, py + 10, 26, 13);
+
+      // Hanging chain shackle on left arm
+      ctx.strokeStyle = '#9aa8b4';
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(px + 20, py + 48);
+      ctx.lineTo(px + 12, py + 68);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(px + 12, py + 72, 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     function hasGearItem(player, id) {
       return player.gear.indexOf(id) !== -1;
     }
@@ -2684,6 +3439,7 @@
       var hasMask = hasGearItem(p, 'beaked_mask');
       var hasLantern = hasGearItem(p, 'bog_lantern');
       var hasMedallion = hasGearItem(p, 'silver_medallion');
+      var hasAshCloak = hasGearItem(p, 'ash_cloak');
       var isSilver = p.blade === 'silver';
       var isOiled = p.oilCharges[p.blade] > 0;
 
@@ -2721,8 +3477,8 @@
         ctx.strokeRect(25, 35, 6, 8);
       }
 
-      ctx.fillStyle = '#363029';
-      ctx.strokeStyle = '#e8d7bc';
+      ctx.fillStyle = hasAshCloak ? '#59534e' : '#363029';
+      ctx.strokeStyle = hasAshCloak ? '#f0d7b8' : '#e8d7bc';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(24, 6);
@@ -2733,6 +3489,14 @@
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      if (hasAshCloak) {
+        ctx.strokeStyle = '#d98a4a';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(14, 33);
+        ctx.lineTo(34, 33);
+        ctx.stroke();
+      }
 
       if (hasVest) {
         ctx.fillStyle = '#7c4c29';
@@ -2884,6 +3648,7 @@
       var hasBoots = hasGearItem(p, 'bog_boots');
       var hasWaders = hasGearItem(p, 'waders');
       var hasLantern = hasGearItem(p, 'bog_lantern');
+      var hasAshCloak = hasGearItem(p, 'ash_cloak');
       var isSilver = p.blade === 'silver';
       var isOiled = p.oilCharges[p.blade] > 0;
 
@@ -2929,8 +3694,8 @@
       }
 
       // 3. Back of cloak & shoulders
-      ctx.fillStyle = '#312b25';
-      ctx.strokeStyle = '#e8d7bc';
+      ctx.fillStyle = hasAshCloak ? '#59534e' : '#312b25';
+      ctx.strokeStyle = hasAshCloak ? '#f0d7b8' : '#e8d7bc';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(24, 7);
@@ -2941,6 +3706,14 @@
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      if (hasAshCloak) {
+        ctx.strokeStyle = '#d98a4a';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(13, 34);
+        ctx.lineTo(35, 34);
+        ctx.stroke();
+      }
 
       // Subtle back cloak fold
       ctx.strokeStyle = 'rgba(20, 16, 12, 0.55)';
@@ -3033,6 +3806,7 @@
       var hasMask = hasGearItem(p, 'beaked_mask');
       var hasLantern = hasGearItem(p, 'bog_lantern');
       var hasMedallion = hasGearItem(p, 'silver_medallion');
+      var hasAshCloak = hasGearItem(p, 'ash_cloak');
       var isSilver = p.blade === 'silver';
       var isOiled = p.oilCharges[p.blade] > 0;
 
@@ -3070,8 +3844,8 @@
       }
 
       // 2. Front cloak & torso
-      ctx.fillStyle = '#363029';
-      ctx.strokeStyle = '#e8d7bc';
+      ctx.fillStyle = hasAshCloak ? '#59534e' : '#363029';
+      ctx.strokeStyle = hasAshCloak ? '#f0d7b8' : '#e8d7bc';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(24, 6);
@@ -3636,6 +4410,18 @@
             ctx.fill();
             ctx.stroke();
           }
+          if (hasGearItem(p, 'ash_cloak') && overlays.beforeSword.indexOf('hunter_ash_cloak') === -1) {
+            ctx.fillStyle = 'rgba(92, 85, 80, 0.88)';
+            ctx.strokeStyle = '#d98a4a';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(-dirSign * 4, -metrics.drawH * 0.66);
+            ctx.lineTo(-dirSign * 13, -metrics.drawH * 0.24);
+            ctx.lineTo(-dirSign * 3, -metrics.drawH * 0.2);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
         }
 
         // 6. Sprite-shaped hit flash (source-atop on offscreen scratch canvas)
@@ -3758,11 +4544,13 @@
       });
 
       var isMist = m.kind === 'wraith' && m.intangibleTurns > 0;
-      var isAiming = !corpse && (m.kind === 'slinger' || m.kind === 'toad' || m.kind === 'ferryman') && !!m.aim;
+      var isSmithCooled = m.kind === 'smith' && NS.Smith && NS.Smith.isSmithCooled(m);
+      var isAiming = !corpse && (m.kind === 'slinger' || m.kind === 'toad' || m.kind === 'ferryman' || m.kind === 'bounty' || m.kind === 'smith') && !!m.aim;
       var selected = S
         ? S.selectMonsterSprite(m.kind, {
             attacking: !corpse && (tr.pose === 'atk' || isAiming),
-            enraged: enraged
+            enraged: enraged,
+            cooled: isSmithCooled
           })
         : { name: null, fallbackGlow: false };
 
@@ -3781,16 +4569,20 @@
           var shadowAlpha = (m.kind === 'wraith' ? 0.25 : 0.48) * tr.alpha;
           drawSoftShadow(footX + tr.dx * 0.35, footY, shadowRx, shadowRy, shadowAlpha);
 
-          // Enraged boss pulsing glow (green for Ferryman, orange for Boss 1)
-          if (m.isBoss && (enraged || selected.fallbackGlow)) {
+          // Boss aura glow (Smith hot/cooled, Ferryman green P2, Boss 1 orange P2)
+          if (m.isBoss && (m.kind === 'smith' || enraged || selected.fallbackGlow)) {
             var pulse = reduced ? 0.85 : 0.72 + 0.28 * Math.sin(now * 0.008);
-            var glowAlpha = (selected.fallbackGlow ? 0.42 : 0.28) * pulse * tr.alpha;
+            var glowAlpha = (selected.fallbackGlow ? 0.42 : 0.3) * pulse * tr.alpha;
             ctx.save();
             var gx = footX + tr.dx;
             var gy = footY + tr.dy - metrics.drawH * 0.48;
             var gr = Math.max(metrics.drawW, metrics.drawH) * 0.58;
             var rad = ctx.createRadialGradient(gx, gy, gr * 0.15, gx, gy, gr);
-            if (m.kind === 'ferryman') {
+            if (m.kind === 'smith' && isSmithCooled) {
+              rad.addColorStop(0, 'rgba(128, 204, 248, ' + (glowAlpha * 0.85).toFixed(2) + ')');
+              rad.addColorStop(0.55, 'rgba(62, 134, 186, ' + (glowAlpha * 0.45).toFixed(2) + ')');
+              rad.addColorStop(1, 'rgba(62, 134, 186, 0)');
+            } else if (m.kind === 'ferryman') {
               rad.addColorStop(0, 'rgba(92, 245, 128, ' + glowAlpha.toFixed(2) + ')');
               rad.addColorStop(0.55, 'rgba(38, 178, 92, ' + (glowAlpha * 0.55).toFixed(2) + ')');
               rad.addColorStop(1, 'rgba(38, 178, 92, 0)');
@@ -3861,6 +4653,8 @@
         ctx.translate(-(sz * TILE_SIZE) * 0.5, -(sz * TILE_SIZE - FOOT_OFFSET_Y));
         if (m.kind === 'ferryman') {
           drawFerrymanFallback(m, 0, 0, now);
+        } else if (m.kind === 'smith') {
+          drawSmithFallback(m, 0, 0, now);
         } else if (m.isBoss) {
           drawBossFallback(m, 0, 0, now);
         } else if (m.kind === 'drowned') {
@@ -3877,6 +4671,12 @@
           drawToadFallback(m, 0, 0, now);
         } else if (m.kind === 'wisp') {
           drawWispFallback(m, 0, 0, now);
+        } else if (m.kind === 'hound') {
+          drawHoundFallback(m, 0, 0, now);
+        } else if (m.kind === 'bounty') {
+          drawBountyFallback(m, 0, 0);
+        } else if (m.kind === 'cinder') {
+          drawCinderFallback(m, 0, 0, now);
         }
         ctx.restore();
         headTopY = py + tr.dy;
@@ -3923,7 +4723,7 @@
         var existing = monsterVisuals[m.id];
 
         var facing = existing ? existing.facing : 1;
-        if ((m.kind === 'slinger' || m.kind === 'toad' || m.kind === 'ferryman') && m.aim && m.aim.dx !== 0) {
+        if ((m.kind === 'slinger' || m.kind === 'toad' || m.kind === 'ferryman' || m.kind === 'bounty' || m.kind === 'smith') && m.aim && m.aim.dx !== 0) {
           facing = m.aim.dx > 0 ? 1 : -1;
         } else if (m.kind === 'ferryman' && m.stuckPost && m.stuckPost.x !== mcx) {
           facing = m.stuckPost.x > mcx ? 1 : -1;
@@ -4010,8 +4810,9 @@
           existing.seenLastFrame = vis;
         }
 
-        // Enraged boss drifting embers (green fire for Ferryman, orange for Boss 1)
-        if (m.isBoss && m.phase === 2 && vis && !reduced) {
+        // Boss drifting embers (Hot Smith always radiates sparks; Ferryman green P2; Boss 1 orange P2)
+        var emitBossEmbers = m.isBoss && vis && !reduced && (m.phase === 2 || (m.kind === 'smith' && !(NS.Smith && NS.Smith.isSmithCooled(m))));
+        if (emitBossEmbers) {
           if (now - existing.lastEmberAt >= 95) {
             existing.lastEmberAt = now;
             var isFerryE = m.kind === 'ferryman';
@@ -4067,22 +4868,32 @@
 
         var isTongue = aim.kind === 'toad_tongue';
         var isHook = aim.kind === 'ferry_hook';
-        // 1. Softly pulsing tiles (amber for slinger, rose-crimson for toad tongue, steel-blue for ferryman hook)
+        var isBountyBolt = aim.kind === 'bounty_bolt';
+        var isShackle = aim.kind === 'smith_shackle';
+        // 1. Softly pulsing tiles
         for (var vi = 0; vi < visTiles.length; vi++) {
           var vt = visTiles[vi];
           var tx = vt.x * TILE_SIZE - camX;
           var ty = vt.y * TILE_SIZE - camY;
           ctx.fillStyle = isHook
             ? 'rgba(116, 194, 238, ' + (0.16 + 0.14 * pulse).toFixed(2) + ')'
-            : isTongue
-              ? 'rgba(235, 86, 138, ' + (0.14 + 0.12 * pulse).toFixed(2) + ')'
-              : 'rgba(245, 184, 52, ' + (0.12 + 0.12 * pulse).toFixed(2) + ')';
+            : isBountyBolt
+              ? 'rgba(242, 82, 34, ' + (0.16 + 0.14 * pulse).toFixed(2) + ')'
+              : isShackle
+                ? 'rgba(196, 162, 108, ' + (0.16 + 0.14 * pulse).toFixed(2) + ')'
+                : isTongue
+                  ? 'rgba(235, 86, 138, ' + (0.14 + 0.12 * pulse).toFixed(2) + ')'
+                  : 'rgba(245, 184, 52, ' + (0.12 + 0.12 * pulse).toFixed(2) + ')';
           ctx.fillRect(tx + 3, ty + 3, TILE_SIZE - 6, TILE_SIZE - 6);
           ctx.strokeStyle = isHook
             ? 'rgba(182, 228, 255, ' + (0.34 + 0.22 * pulse).toFixed(2) + ')'
-            : isTongue
-              ? 'rgba(255, 138, 178, ' + (0.28 + 0.18 * pulse).toFixed(2) + ')'
-              : 'rgba(255, 206, 84, ' + (0.22 + 0.16 * pulse).toFixed(2) + ')';
+            : isBountyBolt
+              ? 'rgba(255, 146, 84, ' + (0.36 + 0.22 * pulse).toFixed(2) + ')'
+              : isShackle
+                ? 'rgba(226, 204, 166, ' + (0.34 + 0.22 * pulse).toFixed(2) + ')'
+                : isTongue
+                  ? 'rgba(255, 138, 178, ' + (0.28 + 0.18 * pulse).toFixed(2) + ')'
+                  : 'rgba(255, 206, 84, ' + (0.22 + 0.16 * pulse).toFixed(2) + ')';
           ctx.lineWidth = 1;
           ctx.strokeRect(tx + 4.5, ty + 4.5, TILE_SIZE - 9, TILE_SIZE - 9);
         }
@@ -4128,14 +4939,18 @@
           ctx.lineTo(x2, y2);
           ctx.stroke();
 
-          // Dashed aim line (amber for slinger, rose-crimson for toad tongue, steel-blue for ferryman hook)
+          // Dashed aim line
           ctx.strokeStyle = isHook
             ? 'rgba(164, 222, 252, ' + (0.84 + 0.16 * pulse).toFixed(2) + ')'
-            : isTongue
-              ? 'rgba(255, 118, 166, ' + (0.8 + 0.18 * pulse).toFixed(2) + ')'
-              : 'rgba(255, 198, 72, ' + (0.78 + 0.2 * pulse).toFixed(2) + ')';
-          ctx.lineWidth = isHook ? 2.8 : 2.4;
-          ctx.setLineDash(isHook ? [6, 4] : [7, 5]);
+            : isBountyBolt
+              ? 'rgba(255, 114, 56, ' + (0.84 + 0.16 * pulse).toFixed(2) + ')'
+              : isShackle
+                ? 'rgba(222, 198, 152, ' + (0.82 + 0.16 * pulse).toFixed(2) + ')'
+                : isTongue
+                  ? 'rgba(255, 118, 166, ' + (0.8 + 0.18 * pulse).toFixed(2) + ')'
+                  : 'rgba(255, 198, 72, ' + (0.78 + 0.2 * pulse).toFixed(2) + ')';
+          ctx.lineWidth = (isHook || isShackle) ? 2.8 : 2.4;
+          ctx.setLineDash((isHook || isShackle) ? [6, 4] : [7, 5]);
           ctx.beginPath();
           ctx.moveTo(x1, y1);
           ctx.lineTo(x2, y2);
@@ -4146,7 +4961,15 @@
           ctx.save();
           ctx.translate(x2, y2);
           ctx.rotate(ang);
-          ctx.fillStyle = isHook ? '#ccecff' : isTongue ? '#ff99bd' : '#ffd970';
+          ctx.fillStyle = isHook
+            ? '#ccecff'
+            : isBountyBolt
+              ? '#ff9852'
+              : isShackle
+                ? '#e8d7b2'
+                : isTongue
+                  ? '#ff99bd'
+                  : '#ffd970';
           ctx.strokeStyle = '#140e07';
           ctx.lineWidth = 1.4;
           ctx.beginPath();
@@ -4184,10 +5007,10 @@
           ex = sx + pr.dx * 18;
           ey = sy + pr.dy * 18;
         }
-        var isBolt = pr.projKind === 'bolt';
+        var isBolt = pr.projKind === 'bolt' || pr.projKind === 'bounty_bolt';
         var isTongue = pr.projKind === 'tongue';
-        var isHookProj = pr.projKind === 'hook';
-        var bType = pr.boltType || 'normal';
+        var isHookProj = pr.projKind === 'hook' || pr.projKind === 'shackle';
+        var bType = pr.projKind === 'bounty_bolt' ? 'fire' : (pr.boltType || 'normal');
 
         ctx.save();
         if (isHookProj) {
@@ -4444,13 +5267,142 @@
         strokeShape(reeds, camX, camY, 'rgba(3, 7, 4, 0.34)', 7);
         insideShape(reeds, seenTiles, camX, camY, function (t) {
           var open = tiles[t.i] !== T.WALL || (t.y + 1 < map.height && tiles[t.i + map.width] !== T.WALL);
-          if (!drawPaintedTileShaded('t_reeds', t.px, t.py, t.x, t.y, t.light, t.dim, true)) {
+          if (!drawPaintedTileShaded('t_reeds', t.px, t.py, t.x, t.y, t.light, t.dim, 'drowned_marsh')) {
             drawReedsWall(t.px, t.py, t.light, t.dim, t.hash);
           } else if (!open) {
             ctx.fillStyle = 'rgba(6, 12, 8, 0.34)';
             ctx.fillRect(t.px, t.py, TILE_SIZE, TILE_SIZE);
           }
         });
+      }
+      ctx.restore();
+    }
+
+    function drawForestShapes(state, seenTiles, camX, camY, now) {
+      var map = state.map;
+      var tiles = map.tiles;
+      var T = NS.MapGen.TILE;
+      if (seenTiles.length === 0) return;
+      var grass = map.grass;
+      var grassShape = grass
+        ? shapeCache('grass', map, state.visible, function (i) { return grass[i] === 1; }, 4)
+        : { loops: [] };
+      var trees = shapeCache('trees', map, state.visible, function (i) { return tiles[i] === T.WALL; }, 5);
+
+      ctx.save();
+      clipToSeen(seenTiles);
+      // Soft irregular dry grass patches (drawn like rounded water, never squares)
+      if (grassShape.loops && grassShape.loops.length > 0) {
+        strokeShape(grassShape, camX, camY, 'rgba(28, 22, 14, 0.30)', 10);
+        insideShape(grassShape, seenTiles, camX, camY, function (t) {
+          drawDryGrassTile(t.px, t.py, t.x, t.y, t.light, t.dim, t.hash, now);
+        });
+        strokeShape(grassShape, camX, camY, 'rgba(182, 158, 96, 0.28)', 2.5);
+      }
+      // Smooth irregular charred tree clumps
+      if (trees.loops && trees.loops.length > 0) {
+        strokeShape(trees, camX, camY, 'rgba(6, 5, 4, 0.32)', 16);
+        strokeShape(trees, camX, camY, 'rgba(6, 5, 4, 0.44)', 7);
+        insideShape(trees, seenTiles, camX, camY, function (t) {
+          var open = tiles[t.i] !== T.WALL || (t.y + 1 < map.height && tiles[t.i + map.width] !== T.WALL);
+          if (!drawPaintedTileShaded('t_trees', t.px, t.py, t.x, t.y, t.light, t.dim, 'ash_forest')) {
+            drawForestTreesWall(t.px, t.py, t.light, t.dim, t.hash);
+          } else if (!open) {
+            ctx.fillStyle = 'rgba(12, 10, 9, 0.34)';
+            ctx.fillRect(t.px, t.py, TILE_SIZE, TILE_SIZE);
+          }
+        });
+      }
+      ctx.restore();
+    }
+
+    function drawForestFireAndAshPiles(state, seenTiles, camX, camY, now) {
+      var map = state.map;
+      if (!map) return;
+      var fire = map.fire;
+      var grass = map.grass;
+      if (fire) {
+        for (var b = 0; b < seenTiles.length; b++) {
+          var bt = seenTiles[b];
+          if (!bt.dim && fire[bt.i] > 0) drawBurningGroundBed(bt.px, bt.py, bt.x, bt.y, fire[bt.i], now);
+        }
+      }
+      if (fire || grass) {
+        for (var i = 0; i < seenTiles.length; i++) {
+          var t = seenTiles[i];
+          if (t.dim) continue;
+          if (fire && fire[t.i] > 0) {
+            drawBurningGroundTile(t.px, t.py, t.x, t.y, fire[t.i], now);
+          } else if (
+            grass &&
+            grass[t.i] === 1 &&
+            NS.ForestRules &&
+            NS.ForestRules.willGrassCatchAt &&
+            NS.ForestRules.willGrassCatchAt(map, t.x, t.y)
+          ) {
+            drawGrassWillCatchEdge(t.px, t.py, t.x, t.y, now);
+          }
+        }
+      }
+      if (map.ashPiles && map.ashPiles.length > 0) {
+        for (var p = 0; p < map.ashPiles.length; p++) {
+          var pile = map.ashPiles[p];
+          var pi = pile.y * map.width + pile.x;
+          var vis = state.visible[pi] === 1;
+          var exp = map.explored[pi] === 1;
+          if (!vis && !exp) continue;
+          var px = pile.x * TILE_SIZE - camX;
+          var py = pile.y * TILE_SIZE - camY;
+          if (px + TILE_SIZE < 0 || px > LOGICAL_W || py + TILE_SIZE < 0 || py > LOGICAL_H) continue;
+          drawAshPile(pile, px, py, now, !vis);
+        }
+      }
+    }
+
+    function drawSlamBursts(camX, camY, now) {
+      if (!effects.slamBursts || effects.slamBursts.length === 0) return;
+      var active = [];
+      for (var i = 0; i < effects.slamBursts.length; i++) {
+        var sb = effects.slamBursts[i];
+        var age = (now - sb.start) / sb.duration;
+        if (age >= 1 || age < 0) continue;
+        active.push(sb);
+        var fade = 1 - age;
+        ctx.save();
+        for (var ti = 0; ti < sb.tiles.length; ti++) {
+          var tp = sb.tiles[ti];
+          var px = tp.x * TILE_SIZE - camX;
+          var py = tp.y * TILE_SIZE - camY;
+          ctx.fillStyle = sb.hot
+            ? 'rgba(255, 114, 34, ' + (fade * 0.62).toFixed(2) + ')'
+            : 'rgba(176, 206, 226, ' + (fade * 0.54).toFixed(2) + ')';
+          ctx.fillRect(px + 2, py + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+          ctx.strokeStyle = sb.hot
+            ? 'rgba(255, 224, 128, ' + (fade * 0.88).toFixed(2) + ')'
+            : 'rgba(232, 246, 255, ' + (fade * 0.85).toFixed(2) + ')';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(px + 3, py + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+        }
+        ctx.restore();
+      }
+      effects.slamBursts = active;
+    }
+
+    function drawForestDuskEmbers(now) {
+      if (prefersReducedMotion()) return;
+      ctx.save();
+      for (var i = 0; i < 16; i++) {
+        var seed = i * 97 + 13;
+        var period = 7200 + (i % 5) * 1400;
+        var u = ((now + seed * 313) % period) / period;
+        var ex = ((seed * 53) % LOGICAL_W) + Math.sin(u * Math.PI * 2 + i) * 28;
+        var ey = LOGICAL_H + 10 - u * (LOGICAL_H + 24);
+        var alpha = Math.sin(u * Math.PI) * 0.52;
+        var sz = i % 3 === 0 ? 2.6 : 1.9;
+        ctx.fillStyle = i % 2 === 0
+          ? 'rgba(255, 158, 72, ' + alpha.toFixed(2) + ')'
+          : 'rgba(240, 212, 165, ' + (alpha * 0.8).toFixed(2) + ')';
+        ctx.fillRect(Math.round(ex), Math.round(ey), sz, sz);
       }
       ctx.restore();
     }
@@ -4530,19 +5482,33 @@
       var pulse = prefersReducedMotion() ? 0.78 : 0.5 + 0.45 * Math.sin(now * 0.011);
       ctx.save();
       for (var bi = 0; bi < bursts.length; bi++) {
+        var isSlam = bursts[bi].kind === 'smith_slam';
         var tiles = bursts[bi].tiles || [];
         for (var ti = 0; ti < tiles.length; ti++) {
           var tp = tiles[ti];
           if (tp.x < startCol - 1 || tp.x > endCol + 1 || tp.y < startRow - 1 || tp.y > endRow + 1) continue;
           var px = tp.x * TILE_SIZE - camX;
           var py = tp.y * TILE_SIZE - camY;
-          ctx.fillStyle = 'rgba(54, 218, 206, ' + (0.18 + 0.16 * pulse).toFixed(2) + ')';
-          ctx.fillRect(px + 2, py + 2, TILE_SIZE - 4, TILE_SIZE - 4);
-          ctx.strokeStyle = 'rgba(130, 250, 240, ' + (0.35 + 0.2 * pulse).toFixed(2) + ')';
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.arc(px + TILE_SIZE / 2, py + TILE_SIZE / 2, 11, 0, Math.PI * 2);
-          ctx.stroke();
+          if (isSlam) {
+            ctx.fillStyle = 'rgba(235, 84, 28, ' + (0.24 + 0.18 * pulse).toFixed(2) + ')';
+            ctx.fillRect(px + 2, py + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+            ctx.strokeStyle = 'rgba(255, 178, 72, ' + (0.45 + 0.24 * pulse).toFixed(2) + ')';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(px + 10, py + 10);
+            ctx.lineTo(px + TILE_SIZE - 10, py + TILE_SIZE - 10);
+            ctx.moveTo(px + TILE_SIZE - 10, py + 10);
+            ctx.lineTo(px + 10, py + TILE_SIZE - 10);
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = 'rgba(54, 218, 206, ' + (0.18 + 0.16 * pulse).toFixed(2) + ')';
+            ctx.fillRect(px + 2, py + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+            ctx.strokeStyle = 'rgba(130, 250, 240, ' + (0.35 + 0.2 * pulse).toFixed(2) + ')';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(px + TILE_SIZE / 2, py + TILE_SIZE / 2, 11, 0, Math.PI * 2);
+            ctx.stroke();
+          }
         }
       }
       ctx.restore();
@@ -4554,6 +5520,7 @@
       ctx.save();
       for (var bi = 0; bi < bursts.length; bi++) {
         var br = bursts[bi];
+        var isSlam = br.kind === 'smith_slam';
         var tiles = br.tiles || [];
         var turns = br.turnsRemaining || 1;
         for (var ti = 0; ti < tiles.length; ti++) {
@@ -4561,8 +5528,8 @@
           if (tp.x < startCol - 1 || tp.x > endCol + 1 || tp.y < startRow - 1 || tp.y > endRow + 1) continue;
           var px = tp.x * TILE_SIZE - camX;
           var py = tp.y * TILE_SIZE - camY;
-          ctx.strokeStyle = '#6cf7eb';
-          ctx.lineWidth = 2.1;
+          ctx.strokeStyle = isSlam ? '#ff9d3b' : '#6cf7eb';
+          ctx.lineWidth = isSlam ? 2.4 : 2.1;
           ctx.setLineDash([5, 3]);
           ctx.strokeRect(px + 3, py + 3, TILE_SIZE - 6, TILE_SIZE - 6);
           ctx.setLineDash([]);
@@ -4571,18 +5538,18 @@
             ctx.font = 'bold 16px ' + CANVAS_FONT;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.strokeStyle = 'rgba(8, 22, 24, 0.92)';
+            ctx.strokeStyle = isSlam ? 'rgba(28, 10, 4, 0.94)' : 'rgba(8, 22, 24, 0.92)';
             ctx.lineWidth = 3.5;
             ctx.strokeText(String(turns), px + TILE_SIZE / 2, py + TILE_SIZE / 2);
-            ctx.fillStyle = '#d4fffb';
+            ctx.fillStyle = isSlam ? '#ffe496' : '#d4fffb';
             ctx.fillText(String(turns), px + TILE_SIZE / 2, py + TILE_SIZE / 2);
             drawStateTag(
               px + TILE_SIZE / 2,
               py,
               py + TILE_SIZE,
-              t(lang, 'canvas.burst_warn', { turns: turns }),
-              '#0d3438',
-              '#8afff5'
+              t(lang, isSlam ? 'canvas.slam_warn' : 'canvas.burst_warn', { turns: turns }),
+              isSlam ? '#4a1808' : '#0d3438',
+              isSlam ? '#ffd670' : '#8afff5'
             );
           }
         }
@@ -5157,21 +6124,29 @@
         var ay = cy + dy * scale;
         var angle = Math.atan2(dy, dx);
 
-        var color = m.isBoss
-          ? '#ffad3b'
-          : m.kind === 'wraith'
-            ? '#9ed5f5'
-            : m.kind === 'slinger'
-              ? '#f0ba54'
-              : m.kind === 'wolf'
-                ? '#dbb079'
-                : m.kind === 'leech'
-                  ? '#d96b75'
-                  : m.kind === 'toad'
-                    ? '#e87ca0'
-                    : m.kind === 'wisp'
-                      ? '#62e8dc'
-                      : '#7ec2a1';
+        var color = m.kind === 'smith'
+          ? (NS.Smith && NS.Smith.isSmithCooled(m) ? '#82c4e8' : '#ff7b24')
+          : m.isBoss
+            ? '#ffad3b'
+            : m.kind === 'wraith'
+              ? '#9ed5f5'
+              : m.kind === 'slinger'
+                ? '#f0ba54'
+                : m.kind === 'wolf'
+                  ? '#dbb079'
+                  : m.kind === 'leech'
+                    ? '#d96b75'
+                    : m.kind === 'toad'
+                      ? '#e87ca0'
+                      : m.kind === 'wisp'
+                        ? '#62e8dc'
+                        : m.kind === 'hound'
+                          ? '#ff8b3d'
+                          : m.kind === 'bounty'
+                            ? '#e85a4a'
+                            : m.kind === 'cinder'
+                              ? '#d2ccc4'
+                              : '#7ec2a1';
 
         ctx.save();
         ctx.translate(Math.round(ax), Math.round(ay));
@@ -5219,7 +6194,9 @@
       ctx.lineWidth = 1;
       ctx.strokeRect(boxX + 0.5, topY + 0.5, boxW - 1, boxH - 1);
 
-      var isMarshMm = map.areaId === 'drowned_marsh' || state.floor >= 6;
+      var mmAreaId = getAreaId(map, state.floor);
+      var isMarshMm = mmAreaId === 'drowned_marsh';
+      var isForestMm = mmAreaId === 'ash_forest';
       for (var y = 0; y < map.height; y++) {
         for (var x = 0; x < map.width; x++) {
           var i = y * map.width + x;
@@ -5229,19 +6206,33 @@
           if (tile === MapGen.TILE.WALL) {
             ctx.fillStyle = isMarshMm
               ? (vis ? '#394c34' : '#222e20')
-              : (vis ? '#544a3d' : '#35312c');
+              : isForestMm
+                ? (vis ? '#4a433d' : '#2b2724')
+                : (vis ? '#544a3d' : '#35312c');
           } else if (tile === MapGen.TILE.STAIRS) {
             ctx.fillStyle = '#f5d06b';
           } else if (tile === MapGen.TILE.POST) {
             ctx.fillStyle = vis ? '#d4a66a' : '#876a44';
+          } else if (tile === MapGen.TILE.TROUGH) {
+            ctx.fillStyle = vis ? '#56b4dc' : '#2d627a';
           } else if (tile === MapGen.TILE.WATER) {
             ctx.fillStyle = vis ? '#1f5a6e' : '#13303d';
           } else {
             ctx.fillStyle = isMarshMm
               ? (vis ? '#2a3324' : '#181e18')
-              : (vis ? '#2f281f' : '#1b1a1d');
+              : isForestMm
+                ? (vis ? '#332f2b' : '#1f1c1a')
+                : (vis ? '#2f281f' : '#1b1a1d');
           }
           ctx.fillRect(ox + x * MINIMAP_TILE, oy + y * MINIMAP_TILE, MINIMAP_TILE, MINIMAP_TILE);
+          if (map.grass && map.grass[i] === 1) {
+            ctx.fillStyle = vis ? 'rgba(176, 152, 88, 0.52)' : 'rgba(104, 92, 56, 0.35)';
+            ctx.fillRect(ox + x * MINIMAP_TILE, oy + y * MINIMAP_TILE, MINIMAP_TILE, MINIMAP_TILE);
+          }
+          if (map.fire && map.fire[i] > 0) {
+            ctx.fillStyle = vis ? '#ff7b24' : 'rgba(210, 96, 32, 0.55)';
+            ctx.fillRect(ox + x * MINIMAP_TILE, oy + y * MINIMAP_TILE, MINIMAP_TILE, MINIMAP_TILE);
+          }
           if (map.gas && map.gas[i] === 1) {
             ctx.fillStyle = vis ? 'rgba(132, 224, 78, 0.7)' : 'rgba(84, 146, 52, 0.42)';
             ctx.fillRect(ox + x * MINIMAP_TILE, oy + y * MINIMAP_TILE, MINIMAP_TILE, MINIMAP_TILE);
@@ -5318,20 +6309,34 @@
         : boss.name;
       var isP2 = boss.phase === 2;
       var isFerryBar = boss.kind === 'ferryman';
-      var titleText = isP2
-        ? bossName + ' — ' + t(lang, 'canvas.boss_phase2')
-        : bossName;
+      var isSmithBar = boss.kind === 'smith';
+      var isSmithCooledBar = isSmithBar && NS.Smith && NS.Smith.isSmithCooled(boss);
+      var titleText = isSmithBar
+        ? bossName + ' — ' + (isSmithCooledBar
+            ? t(lang, 'canvas.smith_bar_cooled', { turns: boss.cooledTurns })
+            : t(lang, 'canvas.smith_bar_hot'))
+        : isP2
+          ? bossName + ' — ' + t(lang, 'canvas.boss_phase2')
+          : bossName;
       var ratio = Math.max(0, Math.min(1, boss.hp / boss.maxHp));
 
       ctx.save();
       ctx.fillStyle = 'rgba(15, 11, 8, 0.88)';
       ctx.fillRect(x, y, barW, barH);
-      ctx.strokeStyle = isP2 ? (isFerryBar ? '#52e876' : '#ff8542') : '#c99c4e';
+      ctx.strokeStyle = isSmithBar
+        ? (isSmithCooledBar ? '#7ec8eb' : '#ff8542')
+        : isP2
+          ? (isFerryBar ? '#52e876' : '#ff8542')
+          : '#c99c4e';
       ctx.lineWidth = 1.6;
       ctx.strokeRect(x + 0.5, y + 0.5, barW - 1, barH - 1);
 
       ctx.font = 'bold 12px ' + CANVAS_FONT;
-      ctx.fillStyle = isP2 ? (isFerryBar ? '#a6ffb8' : '#ffc18c') : '#f5ddb0';
+      ctx.fillStyle = isSmithBar
+        ? (isSmithCooledBar ? '#bce8ff' : '#ffc18c')
+        : isP2
+          ? (isFerryBar ? '#a6ffb8' : '#ffc18c')
+          : '#f5ddb0';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(titleText, x + 10, y + 12);
@@ -5346,7 +6351,11 @@
       var trackH = 10;
       ctx.fillStyle = '#0c0907';
       ctx.fillRect(trackX, trackY, trackW, trackH);
-      ctx.fillStyle = isP2 ? (isFerryBar ? '#32b85c' : '#e04f26') : (isFerryBar ? '#3d8f96' : '#c96f2d');
+      ctx.fillStyle = isSmithBar
+        ? (isSmithCooledBar ? '#4794c4' : '#e05824')
+        : isP2
+          ? (isFerryBar ? '#32b85c' : '#e04f26')
+          : (isFerryBar ? '#3d8f96' : '#c96f2d');
       ctx.fillRect(trackX, trackY, Math.round(trackW * ratio), trackH);
 
       ctx.fillStyle = '#ffe599';
@@ -5400,8 +6409,10 @@
       var camX = view.camX + shakeX;
       var camY = view.camY + shakeY;
 
-      var isMarsh = map.areaId === 'drowned_marsh' || state.floor >= 6;
-      ctx.fillStyle = isMarsh ? '#0a110d' : '#0d0c0a';
+      var areaId = getAreaId(map, state.floor);
+      var isMarsh = areaId === 'drowned_marsh';
+      var isForest = areaId === 'ash_forest';
+      ctx.fillStyle = isMarsh ? '#0a110d' : isForest ? '#151312' : '#0d0c0a';
       ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
       var startCol = Math.max(0, Math.floor(camX / TILE_SIZE));
@@ -5409,9 +6420,33 @@
       var startRow = Math.max(0, Math.floor(camY / TILE_SIZE));
       var endRow = Math.min(h - 1, Math.floor((camY + LOGICAL_H - 1) / TILE_SIZE));
 
-      // 1. Ground in view (mooring posts draw marsh ground here and timber bollard in Y-sorted pass)
+      // Collect visible burning tiles in/near viewport so fire casts light on surrounding ground
+      var burningLights = [];
+      if (map.fire) {
+        var fMinX = Math.max(0, startCol - 2);
+        var fMaxX = Math.min(w - 1, endCol + 2);
+        var fMinY = Math.max(0, startRow - 2);
+        var fMaxY = Math.min(h - 1, endRow + 2);
+        for (var fy = fMinY; fy <= fMaxY; fy++) {
+          for (var fx = fMinX; fx <= fMaxX; fx++) {
+            if (map.fire[fy * w + fx] > 0) {
+              burningLights.push({ x: fx, y: fy });
+            }
+          }
+        }
+      }
+
+      // 1. Ground in view (mooring posts & water troughs draw ground here and props in Y-sorted pass)
       var DD = getDecorDrawApi();
       var visiblePosts = [];
+      var visibleTroughs = [];
+      var troughMap = {};
+      if (map.troughs) {
+        for (var tri = 0; tri < map.troughs.length; tri++) {
+          var trObj = map.troughs[tri];
+          troughMap[trObj.x + ',' + trObj.y] = trObj;
+        }
+      }
       var seenTiles = [];
       for (var y = startRow; y <= endRow; y++) {
         for (var x = startCol; x <= endCol; x++) {
@@ -5428,16 +6463,25 @@
           var light = 0;
           if (vis) {
             var d = state.distMap[i];
-            var minLight = isMarsh ? 0.32 : 0.18;
+            var minLight = isForest ? 0.36 : isMarsh ? 0.32 : 0.18;
             light = Math.max(minLight, Math.min(1, (1 - d / (stats.visionRadius + 1.6)) * flicker));
+            if (burningLights.length > 0) {
+              for (var bl = 0; bl < burningLights.length; bl++) {
+                var bd = Math.abs(burningLights[bl].x - x) + Math.abs(burningLights[bl].y - y);
+                if (bd <= 2) {
+                  var fBoost = bd === 0 ? 1 : bd === 1 ? 0.86 : 0.68;
+                  if (fBoost > light) light = fBoost;
+                }
+              }
+            }
           }
-          if (isMarsh) {
+          if (isMarsh || isForest) {
             seenTiles.push({ x: x, y: y, i: i, px: px, py: py, light: light, dim: !vis, hash: hash });
           }
 
-          if (tile === MapGen.TILE.WALL && !isMarsh) {
+          if (tile === MapGen.TILE.WALL && !isMarsh && !isForest) {
             var below = y + 1 < h ? map.tiles[i + w] : MapGen.TILE.WALL;
-            if (!drawPaintedWall(px, py, x, y, light, !vis, below !== MapGen.TILE.WALL, false)) {
+            if (!drawPaintedWall(px, py, x, y, light, !vis, below !== MapGen.TILE.WALL, areaId)) {
               drawWall(px, py, light, !vis, hash);
             }
             if (state.isTutorial && NS.Tutorial && NS.Tutorial.findClosedDoorAt(state, x, y)) {
@@ -5451,33 +6495,46 @@
             ctx.lineWidth = 1.5;
             ctx.strokeRect(px + 0.5, py + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
           } else {
-            // Marsh water and reeds get plain ground here; their smooth shapes follow below
-            var wallAbove = !isMarsh && y > 0 && map.tiles[i - w] === MapGen.TILE.WALL;
-            if (!drawPaintedFloor(px, py, x, y, light, !vis, wallAbove, isMarsh)) {
+            // Marsh water/reeds and Forest grass/trees get plain ground here; their smooth shapes follow below
+            var wallAbove = !isMarsh && !isForest && y > 0 && map.tiles[i - w] === MapGen.TILE.WALL;
+            if (!drawPaintedFloor(px, py, x, y, light, !vis, wallAbove, areaId)) {
               if (isMarsh) drawMarshFloor(px, py, light, !vis, hash);
+              else if (isForest) drawForestFloor(px, py, light, !vis, hash);
               else drawFloor(px, py, light, !vis, hash);
             }
             if (tile === MapGen.TILE.POST) {
               visiblePosts.push({ x: x, y: y, light: light, exploredOnly: !vis });
+            } else if (tile === MapGen.TILE.TROUGH) {
+              var trRec = troughMap[x + ',' + y];
+              visibleTroughs.push({
+                x: x,
+                y: y,
+                light: light,
+                exploredOnly: !vis,
+                refillTurns: trRec ? trRec.refillTurns || 0 : 0
+              });
             }
           }
         }
       }
       if (isMarsh) drawMarshShapes(state, seenTiles, camX, camY, now);
+      if (isForest) drawForestShapes(state, seenTiles, camX, camY, now);
 
-      // 1a. Scenery & additive glows (directly after ground & water, under gas, items, warnings, creatures)
+      // 1a. Scenery & additive glows (directly after ground & water, under gas, fire, items, warnings, creatures)
       if (DD && DD.drawSceneryAndGlows) {
         DD.drawSceneryAndGlows(ctx, state, startCol, endCol, startRow, endRow, camX, camY, now, {
           reducedMotion: prefersReducedMotion(),
           backingScale: backingScale,
           isMarsh: isMarsh,
+          areaId: areaId,
           flicker: flicker,
           visionRadius: stats.visionRadius
         });
       }
 
-      // 1b. Bog gas clouds over ground & scenery (stay readable without hiding characters)
+      // 1b. Bog gas clouds (marsh) & burning ground / catching edges / ash piles (forest)
       drawBogGas(state, seenTiles, camX, camY, now);
+      if (isForest) drawForestFireAndAshPiles(state, seenTiles, camX, camY, now);
 
       // 2. Items in view
       for (var ii = 0; ii < map.items.length; ii++) {
@@ -5519,11 +6576,12 @@
       drawTutorialMarker(state, camX, camY, now);
       drawDoorFlashes(camX, camY, now);
 
-      // 4. Fire cone, gas blast, flood splash & wisp burst animations
+      // 4. Fire cone, gas blast, flood splash, wisp burst & smith slam animations
       drawFireCones(camX, camY, now);
       drawGasBlasts(camX, camY, now);
       drawFloodSplashes(camX, camY, now);
       drawWispBursts(camX, camY, now);
+      drawSlamBursts(camX, camY, now);
 
       // 5. Level-up golden rings (under hunter feet)
       drawRings(camX, camY, now);
@@ -5599,6 +6657,18 @@
           footY: (vp.y + 1) * TILE_SIZE - FOOT_OFFSET_Y
         });
       }
+      for (var tvi = 0; tvi < visibleTroughs.length; tvi++) {
+        var vt = visibleTroughs[tvi];
+        renderables.push({
+          type: 'trough',
+          id: 'trough_' + vt.x + '_' + vt.y,
+          sortKey: 'z_trough_' + vt.y + '_' + vt.x,
+          layerBias: -0.5,
+          trough: vt,
+          footX: vt.x * TILE_SIZE + TILE_SIZE * 0.5,
+          footY: (vt.y + 1) * TILE_SIZE - FOOT_OFFSET_Y
+        });
+      }
 
       var playerScreenX = Math.round(view.playerWorldX - camX);
       var playerScreenY = Math.round(view.playerWorldY - camY);
@@ -5625,6 +6695,15 @@
             ent.post.y * TILE_SIZE - camY,
             ent.post.light,
             ent.post.exploredOnly
+          );
+        } else if (ent.type === 'trough') {
+          drawWaterTrough(
+            ent.trough.x * TILE_SIZE - camX,
+            ent.trough.y * TILE_SIZE - camY,
+            ent.trough.light,
+            ent.trough.exploredOnly,
+            ent.trough.refillTurns,
+            now
           );
         } else if (ent.type === 'player') {
           playerOverlay = drawPlayerEntity(
@@ -5778,57 +6857,82 @@
         }
 
         // Small letter badge above the head so it doesn't cover the art
+        var smithCooledHud = mObj.kind === 'smith' && NS.Smith && NS.Smith.isSmithCooled(mObj);
         var badgeChar = mObj.kind === 'ferryman'
           ? 'N'
-          : mObj.isBoss
-            ? 'B'
-            : mObj.kind === 'drowned'
-              ? 'D'
-              : mObj.kind === 'wolf'
-                ? 'W'
-                : mObj.kind === 'slinger'
-                  ? 'S'
-                  : mObj.kind === 'leech'
-                    ? 'L'
-                    : mObj.kind === 'toad'
-                      ? 'T'
-                      : mObj.kind === 'wisp'
-                        ? 'F'
-                        : 'R';
+          : mObj.kind === 'smith'
+            ? 'M'
+            : mObj.isBoss
+              ? 'B'
+              : mObj.kind === 'drowned'
+                ? 'D'
+                : mObj.kind === 'wolf'
+                  ? 'W'
+                  : mObj.kind === 'slinger'
+                    ? 'S'
+                    : mObj.kind === 'leech'
+                      ? 'L'
+                      : mObj.kind === 'toad'
+                        ? 'T'
+                        : mObj.kind === 'wisp'
+                          ? 'F'
+                          : mObj.kind === 'hound'
+                            ? 'H'
+                            : mObj.kind === 'bounty'
+                              ? 'U'
+                              : mObj.kind === 'cinder'
+                                ? 'G'
+                                : 'R';
         var badgeBg = mObj.kind === 'ferryman'
           ? '#112e30'
-          : mObj.isBoss
-            ? '#331c10'
-            : mObj.kind === 'drowned'
-              ? '#1a2822'
-              : mObj.kind === 'wolf'
-                ? '#261e16'
-                : mObj.kind === 'slinger'
-                  ? '#2d210f'
-                  : mObj.kind === 'leech'
-                    ? '#38151a'
-                    : mObj.kind === 'toad'
-                      ? '#381728'
-                      : mObj.kind === 'wisp'
-                        ? '#103236'
-                        : '#152530';
+          : mObj.kind === 'smith'
+            ? (smithCooledHud ? '#162d3d' : '#4a1b0c')
+            : mObj.isBoss
+              ? '#331c10'
+              : mObj.kind === 'drowned'
+                ? '#1a2822'
+                : mObj.kind === 'wolf'
+                  ? '#261e16'
+                  : mObj.kind === 'slinger'
+                    ? '#2d210f'
+                    : mObj.kind === 'leech'
+                      ? '#38151a'
+                      : mObj.kind === 'toad'
+                        ? '#381728'
+                        : mObj.kind === 'wisp'
+                          ? '#103236'
+                          : mObj.kind === 'hound'
+                            ? '#3d1c0c'
+                            : mObj.kind === 'bounty'
+                              ? '#381818'
+                              : mObj.kind === 'cinder'
+                                ? '#2b2826'
+                                : '#152530';
         var badgeFg = mObj.kind === 'ferryman'
           ? '#9ef5b4'
-          : mObj.isBoss
-            ? '#ffe08a'
-            : mObj.kind === 'drowned'
-              ? '#cde6d8'
-              : mObj.kind === 'wolf'
-                ? '#f2dec0'
-                : mObj.kind === 'slinger'
-                  ? '#ffd978'
-                  : mObj.kind === 'leech'
-                    ? '#ffb3ba'
-                    : mObj.kind === 'toad'
-                      ? '#ffb0cd'
-                      : mObj.kind === 'wisp'
-                        ? '#8ffcf2'
-                        : '#d4f0ff';
+          : mObj.kind === 'smith'
+            ? (smithCooledHud ? '#9edcff' : '#ffcf70')
+            : mObj.isBoss
+              ? '#ffe08a'
+              : mObj.kind === 'drowned'
+                ? '#cde6d8'
+                : mObj.kind === 'wolf'
+                  ? '#f2dec0'
+                  : mObj.kind === 'slinger'
+                    ? '#ffd978'
+                    : mObj.kind === 'leech'
+                      ? '#ffb3ba'
+                      : mObj.kind === 'toad'
+                        ? '#ffb0cd'
+                        : mObj.kind === 'wisp'
+                          ? '#8ffcf2'
+                          : mObj.kind === 'hound'
+                            ? '#ffb36b'
+                            : mObj.kind === 'bounty'
+                              ? '#ffad9e'
+                              : mObj.kind === 'cinder'
+                                ? '#ede6dd'
+                                : '#d4f0ff';
         var badgeTop = drawHeadBadge(inf.footX, inf.headTopY, badgeChar, badgeBg, badgeFg);
 
         // Wrong-sword key cap hint beside letter badge (never covers badge, HP bar, or warnings)
@@ -5841,7 +6945,36 @@
 
         // State tags above the badge
         var tagTop = badgeTop;
-        if (mObj.kind === 'ferryman' && (mObj.stuckTurns || 0) > 0) {
+        if (mObj.kind === 'smith') {
+          if ((mObj.stunTurns || 0) > 0) {
+            drawStateTag(
+              inf.footX,
+              tagTop,
+              inf.bottomY,
+              t(lang, 'canvas.stunned', { turns: mObj.stunTurns }),
+              '#173347',
+              '#b3e6ff'
+            );
+            tagTop -= 17;
+          }
+          if (smithCooledHud) {
+            drawStateTag(
+              inf.footX,
+              tagTop,
+              inf.bottomY,
+              t(lang, 'canvas.cooled', { turns: mObj.cooledTurns }),
+              '#142d3e',
+              '#9edcff'
+            );
+            tagTop -= 17;
+          } else if (mObj.aim) {
+            drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.shackle_aim'), '#3d2810', '#ffe0a3');
+            tagTop -= 17;
+          } else {
+            drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.hot'), '#4a1b0c', '#ffbd66');
+            tagTop -= 17;
+          }
+        } else if (mObj.kind === 'ferryman' && (mObj.stuckTurns || 0) > 0) {
           drawStateTag(
             inf.footX,
             tagTop,
@@ -5853,6 +6986,12 @@
           tagTop -= 17;
         } else if (mObj.kind === 'ferryman' && mObj.aim) {
           drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.hook_aim'), '#142f42', '#a8e2ff');
+          tagTop -= 17;
+        } else if (mObj.kind === 'bounty' && mObj.aim) {
+          drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.bounty_aim'), '#52180c', '#ffaa66');
+          tagTop -= 17;
+        } else if (mObj.kind === 'bounty' && mObj.reloading) {
+          drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.reloading'), '#2b241d', '#dfd1bd');
           tagTop -= 17;
         } else if (mObj.kind === 'leech' && mObj.latched) {
           drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.latched'), '#59141c', '#ffb5bd');
@@ -5958,7 +7097,7 @@
       drawWispBurstWarningsOver(state, startCol, endCol, startRow, endRow, camX, camY, lang);
       drawFloodWarningsOver(state, startCol, endCol, startRow, endRow, camX, camY, lang);
 
-      // 13. Ambient torchlight vignette (slightly brighter and greener in the marsh)
+      // 13. Ambient dusk/torchlight vignette & drifting forest embers
       var plx = playerScreenX + TILE_SIZE / 2;
       var ply = playerScreenY + TILE_SIZE / 2;
       var glowRadius = (stats.visionRadius + 1.5) * TILE_SIZE;
@@ -5967,6 +7106,10 @@
         grad.addColorStop(0, 'rgba(185, 232, 155, 0.11)');
         grad.addColorStop(0.65, 'rgba(95, 165, 110, 0.045)');
         grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      } else if (isForest) {
+        grad.addColorStop(0, 'rgba(242, 204, 154, 0.095)');
+        grad.addColorStop(0.65, 'rgba(176, 146, 122, 0.04)');
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       } else {
         grad.addColorStop(0, 'rgba(255, 200, 110, 0.09)');
         grad.addColorStop(0.65, 'rgba(220, 145, 55, 0.035)');
@@ -5974,6 +7117,9 @@
       }
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+      if (isForest) {
+        drawForestDuskEmbers(now);
+      }
 
       // 14. Floating damage numbers & status popups
       var activeFloats = [];

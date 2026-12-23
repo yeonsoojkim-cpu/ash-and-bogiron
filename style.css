@@ -994,7 +994,7 @@ html[lang='ko'] .summary-val {
 .village-subtitle {
   margin: 3px 0 0;
   font-size: 12px;
-  color: var(--muted);
+  color: #cdb894;
   font-style: italic;
 }
 
@@ -1091,6 +1091,19 @@ html[lang='ko'] .summary-val {
   font-size: 14px;
   letter-spacing: 0.8px;
   color: #f3d79e;
+}
+
+.npc-say {
+  min-height: 34px;
+}
+
+.npc-say,
+.bestiary-lore {
+  margin: 0;
+  font-size: 12px;
+  font-style: italic;
+  line-height: 1.4;
+  color: #cdb894;
 }
 
 .npc-portrait {
@@ -1856,8 +1869,8 @@ html[lang='ko'] .summary-val {
 }
 
 .bestiary-modal {
-  max-width: 820px;
-  padding: 14px 18px;
+  max-width: 880px;
+  padding: 13px 16px;
 }
 
 .bestiary-head {
@@ -1895,29 +1908,29 @@ html[lang='ko'] .summary-val {
 
 .bestiary-body {
   display: grid;
-  grid-template-columns: 282px 1fr;
+  grid-template-columns: 344px 1fr;
   gap: 14px;
   align-items: start;
 }
 
 .bestiary-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 7px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
 }
 
 .bestiary-cell {
   background: #191510;
   border: 1px solid var(--border);
   border-radius: 4px;
-  padding: 6px 4px;
+  padding: 5px 3px;
   color: var(--text);
   cursor: pointer;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  min-height: 86px;
+  gap: 3px;
+  min-height: 70px;
   font-family: inherit;
 }
 
@@ -1933,8 +1946,8 @@ html[lang='ko'] .summary-val {
 }
 
 .bestiary-cell-art {
-  width: 50px;
-  height: 50px;
+  width: 40px;
+  height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;

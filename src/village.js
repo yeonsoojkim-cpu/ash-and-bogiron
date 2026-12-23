@@ -18,6 +18,27 @@
     return player.upgrades;
   }
 
+  var SECOND_VILLAGE_EXTRA_CAP_KEYS = {
+    steel: true,
+    silver: true,
+    armor: true,
+    crossbow: true
+  };
+
+  function getItemMaxPerRun(state, item) {
+    if (!item || typeof item.maxPerRun !== 'number') return null;
+    var villageArea =
+      state && state.village && typeof state.village.areaIndex === 'number'
+        ? state.village.areaIndex
+        : state && typeof state.areaIndex === 'number'
+          ? state.areaIndex
+          : 0;
+    if (villageArea >= 1 && item.upgradeKey && SECOND_VILLAGE_EXTRA_CAP_KEYS[item.upgradeKey]) {
+      return item.maxPerRun + 1;
+    }
+    return item.maxPerRun;
+  }
+
   function isItemUnlocked(state, item) {
     if (!item || !item.requiresUnlock) return true;
     var unlocked = state && Array.isArray(state.unlocked) ? state.unlocked : [];
@@ -57,7 +78,8 @@
 
     var p = state.player;
     var owned = getOwnedCount(state, item);
-    var max = typeof item.maxPerRun === 'number' ? item.maxPerRun : item.carryLimit || null;
+    var maxPerRun = getItemMaxPerRun(state, item);
+    var max = typeof maxPerRun === 'number' ? maxPerRun : item.carryLimit || null;
     var price = item.price || 0;
 
     if (!isItemUnlocked(state, item)) {
@@ -76,8 +98,8 @@
       return { ok: true, reason: null, owned: owned, max: 1, price: 0, item: item };
     }
 
-    if (typeof item.maxPerRun === 'number' && owned >= item.maxPerRun) {
-      return { ok: false, reason: 'maxed', owned: owned, max: item.maxPerRun, price: price, item: item };
+    if (typeof maxPerRun === 'number' && owned >= maxPerRun) {
+      return { ok: false, reason: 'maxed', owned: owned, max: maxPerRun, price: price, item: item };
     }
 
     if (item.effect && item.effect.boltsFire) {
@@ -239,6 +261,9 @@
         ? 'floor.note.' + (state.floor - 1)
         : 'floor.note.default';
     Engine.addLog(state, noteKey, {}, 'story');
+    if (NS.Hints && NS.Hints.applyRunHints) {
+      NS.Hints.applyRunHints(state, Engine.addLog);
+    }
 
     return {
       ok: true,
@@ -249,6 +274,7 @@
   }
 
   NS.Village = {
+    getItemMaxPerRun: getItemMaxPerRun,
     isItemUnlocked: isItemUnlocked,
     getOwnedCount: getOwnedCount,
     canBuyItem: canBuyItem,

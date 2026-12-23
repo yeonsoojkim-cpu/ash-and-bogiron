@@ -1892,6 +1892,7 @@
             moveTo: noop,
             lineTo: noop,
             quadraticCurveTo: noop,
+            bezierCurveTo: noop,
             arc: noop,
             ellipse: noop,
             fill: noop,
@@ -2618,6 +2619,7 @@
           save: noop, restore: noop, translate: noop, rotate: noop, scale: noop, setTransform: noop,
           fillRect: noop, rect: noop, clip: noop, strokeRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
           moveTo: noop, lineTo: noop, quadraticCurveTo: noop, arc: noop, ellipse: noop,
+ bezierCurveTo: noop, arc: noop, ellipse: noop,
           fill: noop, stroke: noop, setLineDash: noop, fillText: noop, strokeText: noop,
           drawImage: noop,
           measureText: function (s) { return { width: String(s || '').length * 8 }; },
@@ -3494,6 +3496,7 @@
           save: noop, restore: noop, translate: noop, rotate: noop, scale: noop, setTransform: noop,
           fillRect: noop, rect: noop, clip: noop, strokeRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
           moveTo: noop, lineTo: noop, quadraticCurveTo: noop, arc: noop, ellipse: noop,
+ bezierCurveTo: noop, arc: noop, ellipse: noop,
           fill: noop, stroke: noop, setLineDash: noop, fillText: noop, strokeText: noop,
           drawImage: noop,
           measureText: function (s) { return { width: String(s || '').length * 8 }; },
@@ -4553,6 +4556,7 @@
           save: noop, restore: noop, translate: noop, rotate: noop, scale: noop, setTransform: noop,
           fillRect: noop, rect: noop, clip: noop, strokeRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
           moveTo: noop, lineTo: noop, quadraticCurveTo: noop, arc: noop, ellipse: noop,
+ bezierCurveTo: noop, arc: noop, ellipse: noop,
           fill: noop, stroke: noop, setLineDash: noop, fillText: noop, strokeText: noop,
           drawImage: noop,
           measureText: function (s) { return { width: String(s || '').length * 8 }; },
@@ -5391,7 +5395,7 @@
       }
     },
     {
-      name: 'Ferryman victory, 60+kills payout, cleanup, Lantern Glass unlock & Smith purchase in later run, save deleted',
+      name: 'Ferryman defeat leads to second village with 60+kills payout, cleanup, Lantern Glass unlock & Smith purchase in later run',
       run: function () {
         function makeStore() {
           var data = {};
@@ -5428,16 +5432,15 @@
         assertEqual(Save.saveGame(st, store), true, 'Save before kill');
         Engine.stepTurn(st, { type: 'move', dx: 1, dy: 0 });
 
-        assertEqual(st.status, 'victory', 'Killing Ferryman ends run in victory (no second village)');
-        assertEqual(st.victoryAreaId, 'drowned_marsh', 'Victory area is drowned_marsh');
+        assertEqual(st.status, 'village', 'Killing Ferryman leads to the second village (Ash Forest follows)');
+        assert(st.village !== null, 'village payload populated');
         // Payout: 60 + (7 + 1 boss kill = 8) = 68 coins -> total coins = 10 + 68 = 78
-        assert(st.victoryPayout !== null, 'victoryPayout populated');
-        assertEqual(st.victoryPayout.baseCoins, 60, 'Ferryman base payout is 60');
-        assertEqual(st.victoryPayout.killCoins, 8, 'Kill coins = 7 marsh kills + 1 Ferryman kill');
-        assertEqual(st.victoryPayout.totalEarned, 68, 'Total payout = 68');
+        assertEqual(st.village.contractCoins, 60, 'Ferryman base payout is 60');
+        assertEqual(st.village.killCoins, 8, 'Kill coins = 7 marsh kills + 1 Ferryman kill');
+        assertEqual(st.village.totalEarned, 68, 'Total payout = 68');
         assertEqual(st.player.coins, 78, 'Coins added to player');
-        assertEqual(st.victoryPayout.areaUnlockId, 'lantern_glass', 'Unlock ID is lantern_glass');
-        assertEqual(st.victoryPayout.earnedUnlockId, 'lantern_glass', 'Newly earned unlock is lantern_glass');
+        assertEqual(st.village.areaUnlockId, 'lantern_glass', 'Unlock ID is lantern_glass');
+        assertEqual(st.village.earnedUnlockId, 'lantern_glass', 'Newly earned unlock is lantern_glass');
 
         // Boss death clears pending hooks, floods, bells, bursts, and gas!
         assertEqual(st.pendingAims.length, 0, 'Pending hooks cleared on boss death');
@@ -5448,12 +5451,10 @@
         for (var gi = 0; gi < st.map.gas.length; gi++) if (st.map.gas[gi]) gasLeft++;
         assertEqual(gasLeft, 0, 'All gas cleared on boss death');
 
-        // Persist unlock & clear save on victory
-        var grantRes = Storage.grantUnlock(st.victoryPayout.areaUnlockId, store);
+        // Persist unlock
+        var grantRes = Storage.grantUnlock(st.village.areaUnlockId, store);
         assertEqual(grantRes.isNew, true, 'lantern_glass stored as new unlock');
         assertEqual(Storage.hasUnlock('lantern_glass', store), true, 'Storage reports lantern_glass unlocked');
-        Save.clearSave(store);
-        assertEqual(Save.loadGame(store), null, 'Save deleted on victory');
 
         // Locked in a run that didn't start with it; buyable in a later run for 30 coins, once per run, +3 fire dmg!
         var lockedRun = Engine.createGame('LG-LOCKED', { unlocked: [] });
@@ -5703,6 +5704,7 @@
           save: noop, restore: noop, translate: noop, rotate: noop, scale: noop, setTransform: noop,
           fillRect: noop, rect: noop, clip: noop, strokeRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
           moveTo: noop, lineTo: noop, quadraticCurveTo: noop, arc: noop, ellipse: noop,
+ bezierCurveTo: noop, arc: noop, ellipse: noop,
           fill: noop, stroke: noop, setLineDash: noop, fillText: noop, strokeText: noop,
           drawImage: noop,
           measureText: function (s) { return { width: String(s || '').length * 8 }; },

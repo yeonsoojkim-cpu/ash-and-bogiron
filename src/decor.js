@@ -10,6 +10,7 @@
   var STAIRS_TILE = 2;
   var WATER_TILE = 3;
   var POST_TILE = 4;
+  var TROUGH_TILE = 5;
 
   var DIRS4 = [
     [1, 0],
@@ -29,8 +30,18 @@
       FLOOR: FLOOR_TILE,
       STAIRS: STAIRS_TILE,
       WATER: WATER_TILE,
-      POST: POST_TILE
+      POST: POST_TILE,
+      TROUGH: TROUGH_TILE
     };
+  }
+
+  function getAreaId(map, floor) {
+    if (map && typeof map.areaId === 'string' && map.areaId) return map.areaId;
+    if (typeof floor === 'number') {
+      if (floor >= 10) return 'ash_forest';
+      if (floor >= 6) return 'drowned_marsh';
+    }
+    return 'bog_ruins';
   }
 
   function idx(x, y, w) {
@@ -108,7 +119,7 @@
     var h = map.height;
     if (!inBounds(x, y, w, h)) return true;
     var tile = map.tiles[idx(x, y, w)];
-    if (tile === T.STAIRS || tile === T.POST) return true;
+    if (tile === T.STAIRS || tile === T.POST || tile === T.TROUGH) return true;
     if (map.startPos && map.startPos.x === x && map.startPos.y === y) return true;
     if (map.stairsPos && map.stairsPos.x === x && map.stairsPos.y === y) return true;
     if (itemSet[x + ',' + y]) return true;
@@ -1012,17 +1023,219 @@
     return {
       pieces: pieces,
       themes: [],
+      areaId: 'drowned_marsh',
       isMarsh: true,
+      isForest: false,
       isBoss: isFerryman
+    };
+  }
+
+  function placeForestDecor(map, floor, rng, itemSet) {
+    var T = getTileConstants();
+    var w = map.width;
+    var h = map.height;
+    var isBoss = floor === 12 || (!map.stairsPos && !!map.bossPos);
+
+    var pieces = [];
+    var occupied = {};
+
+    function addForestPiece(p) {
+      pieces.push(p);
+      occupied[p.x + ',' + p.y] = p;
+    }
+
+    function hasGrass(x, y) {
+      return !!(map.grass && map.grass[idx(x, y, w)] === 1);
+    }
+
+    function isValidForestFloor(x, y, allowCorridor) {
+      if (!inBounds(x, y, w, h)) return false;
+      if (map.tiles[idx(x, y, w)] !== T.FLOOR) return false;
+      if (occupied[x + ',' + y]) return false;
+      if (hasGrass(x, y)) return false;
+      if (isTileProtected(x, y, map, itemSet)) return false;
+      if (isBossFootprint(x, y, map)) return false;
+      if (!allowCorridor && isOneWideCorridor(x, y, map)) return false;
+      return true;
+    }
+
+    var treeEdgeFloor = [];
+    var allBareFloor = [];
+    for (var y = 1; y < h - 1; y++) {
+      for (var x = 1; x < w - 1; x++) {
+        if (!isValidForestFloor(x, y, false)) continue;
+        var pt = { x: x, y: y };
+        allBareFloor.push(pt);
+        if (countAdjacentTiles(map, x, y, T.WALL) > 0) {
+          treeEdgeFloor.push(pt);
+        }
+      }
+    }
+
+    // Floor 12 Forge Clearing: place the blacksmith anvil prominently in the arena
+    if (isBoss) {
+      var anvilCands = [];
+      var cxTarget = map.bossPos ? map.bossPos.x - 3 : Math.floor(w / 2);
+      var cyTarget = map.bossPos ? map.bossPos.y : Math.floor(h / 2);
+      for (var ai = 0; ai < allBareFloor.length; ai++) {
+        var ap = allBareFloor[ai];
+        if (countAdjacentTiles(map, ap.x, ap.y, T.TROUGH) > 0) continue;
+        if (countAdjacentTiles(map, ap.x, ap.y, T.WALL) > 0) continue;
+        if (map.startPos && manhattan(ap.x, ap.y, map.startPos.x, map.startPos.y) < 3) continue;
+        anvilCands.push({
+          x: ap.x,
+          y: ap.y,
+          score: manhattan(ap.x, ap.y, cxTarget, cyTarget)
+        });
+      }
+      anvilCands.sort(function (a, b) { return a.score - b.score; });
+      if (anvilCands.length > 0) {
+        var av = anvilCands[0];
+        addForestPiece({
+          kind: 'd_anvil',
+          x: av.x,
+          y: av.y,
+          layer: 'floor_flat',
+          spanW: 1,
+          variant: 0,
+          phase: 0,
+          glow: null
+        });
+      }
+    } else {
+      // Floors 10-11: occasional gibbet (1-2) and broken cart (1-2)
+      var gibbetPool = rng.shuffle(allBareFloor);
+      var targetGibbets = rng.int(1, 2);
+      var gibbets = [];
+      for (var gi = 0; gi < gibbetPool.length && gibbets.length < targetGibbets; gi++) {
+        var gp = gibbetPool[gi];
+        if (!isValidForestFloor(gp.x, gp.y, false)) continue;
+        var closeG = false;
+        for (var g2 = 0; g2 < gibbets.length; g2++) {
+          if (manhattan(gp.x, gp.y, gibbets[g2].x, gibbets[g2].y) < 8) {
+            closeG = true;
+            break;
+          }
+        }
+        if (closeG) continue;
+        var gPiece = {
+          kind: 'd_gibbet',
+          x: gp.x,
+          y: gp.y,
+          layer: 'floor_flat',
+          spanW: 1,
+          variant: hashInt(gp.x, gp.y, 41) % 2,
+          phase: (hashInt(gp.x, gp.y, 43) % 628) / 100,
+          glow: null
+        };
+        addForestPiece(gPiece);
+        gibbets.push(gPiece);
+      }
+
+      var cartPool = rng.shuffle(allBareFloor);
+      var targetCarts = rng.int(1, 2);
+      var carts = [];
+      for (var ci = 0; ci < cartPool.length && carts.length < targetCarts; ci++) {
+        var cp = cartPool[ci];
+        if (!isValidForestFloor(cp.x, cp.y, false)) continue;
+        var closeC = false;
+        for (var c2 = 0; c2 < carts.length; c2++) {
+          if (manhattan(cp.x, cp.y, carts[c2].x, carts[c2].y) < 8) {
+            closeC = true;
+            break;
+          }
+        }
+        if (closeC) continue;
+        var cPiece = {
+          kind: 'd_cart',
+          x: cp.x,
+          y: cp.y,
+          layer: 'floor_flat',
+          spanW: 1,
+          variant: hashInt(cp.x, cp.y, 47) % 2,
+          phase: 0,
+          glow: null
+        };
+        addForestPiece(cPiece);
+        carts.push(cPiece);
+      }
+    }
+
+    // Burnt stumps near trees and clearings
+    var targetStumps = isBoss ? rng.int(2, 4) : rng.int(5, 8);
+    var stumpPool = rng.shuffle(treeEdgeFloor).concat(rng.shuffle(allBareFloor));
+    var stumps = [];
+    for (var si = 0; si < stumpPool.length && stumps.length < targetStumps; si++) {
+      var sp = stumpPool[si];
+      if (!isValidForestFloor(sp.x, sp.y, false)) continue;
+      if (countAdjacentTiles(map, sp.x, sp.y, T.TROUGH) > 0) continue;
+      var closeS = false;
+      for (var s2 = 0; s2 < stumps.length; s2++) {
+        if (manhattan(sp.x, sp.y, stumps[s2].x, stumps[s2].y) < 4) {
+          closeS = true;
+          break;
+        }
+      }
+      if (closeS) continue;
+      var sPiece = {
+        kind: 'd_burnt_stump',
+        x: sp.x,
+        y: sp.y,
+        layer: 'floor_flat',
+        spanW: 1,
+        variant: hashInt(sp.x, sp.y, 61) % 3,
+        phase: (hashInt(sp.x, sp.y, 67) % 628) / 100,
+        glow: null
+      };
+      addForestPiece(sPiece);
+      stumps.push(sPiece);
+    }
+
+    // Ash heaps sparse across bare ground
+    var targetHeaps = isBoss ? rng.int(3, 5) : rng.int(5, 8);
+    var heapPool = rng.shuffle(allBareFloor);
+    var heaps = [];
+    for (var hi = 0; hi < heapPool.length && heaps.length < targetHeaps; hi++) {
+      var hp = heapPool[hi];
+      if (!isValidForestFloor(hp.x, hp.y, false)) continue;
+      var closeH = false;
+      for (var h2 = 0; h2 < heaps.length; h2++) {
+        if (manhattan(hp.x, hp.y, heaps[h2].x, heaps[h2].y) < 4) {
+          closeH = true;
+          break;
+        }
+      }
+      if (closeH) continue;
+      var hPiece = {
+        kind: 'd_ash_heap',
+        x: hp.x,
+        y: hp.y,
+        layer: 'floor_flat',
+        spanW: 1,
+        variant: hashInt(hp.x, hp.y, 71) % 3,
+        phase: 0,
+        glow: null
+      };
+      addForestPiece(hPiece);
+      heaps.push(hPiece);
+    }
+
+    return {
+      pieces: pieces,
+      themes: [],
+      areaId: 'ash_forest',
+      isMarsh: false,
+      isForest: true,
+      isBoss: isBoss
     };
   }
 
   function placeDecor(map, floor, seed) {
     if (!map || !map.tiles || !(map.width > 0) || !(map.height > 0)) {
-      return { pieces: [], themes: [], isMarsh: false, isBoss: false };
+      return { pieces: [], themes: [], areaId: 'bog_ruins', isMarsh: false, isForest: false, isBoss: false };
     }
     var fl = typeof floor === 'number' ? floor : (typeof map.floor === 'number' ? map.floor : 1);
-    var isMarsh = map.areaId === 'drowned_marsh' || fl >= 6;
+    var areaId = getAreaId(map, fl);
     var seedStr = buildDecorSeedString(map, fl, seed);
     var rng = createDecorRng(seedStr);
 
@@ -1033,9 +1246,13 @@
       }
     }
 
-    return isMarsh
-      ? placeMarshDecor(map, fl, rng, itemSet)
-      : placeDungeonDecor(map, fl, rng, itemSet);
+    if (areaId === 'ash_forest') {
+      return placeForestDecor(map, fl, rng, itemSet);
+    }
+    if (areaId === 'drowned_marsh') {
+      return placeMarshDecor(map, fl, rng, itemSet);
+    }
+    return placeDungeonDecor(map, fl, rng, itemSet);
   }
 
   function getDecorForMap(map, floor, seed) {

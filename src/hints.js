@@ -5,6 +5,8 @@
   var Content = NS.Content || (typeof require === 'function' ? require('./content.js') : null);
   var MapGen = NS.MapGen || (typeof require === 'function' ? require('./mapgen.js') : null);
   var MarshRules = NS.MarshRules || (typeof require === 'function' ? require('./marsh-rules.js') : null);
+  var ForestRules = NS.ForestRules || (typeof require === 'function' ? require('./forest-rules.js') : null);
+  var Smith = NS.Smith || (typeof require === 'function' ? require('./smith.js') : null);
   var Engine = NS.Engine || (typeof require === 'function' ? require('./engine.js') : null);
   var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
 
@@ -22,6 +24,10 @@
     var dist = MapGen.distanceToMonster(monster, state.player.x, state.player.y);
     if (dist > 2) return null;
 
+    if (monster.kind === 'smith' && (NS.Smith || Smith)) {
+      (NS.Smith || Smith).syncSmithCategory(monster);
+    }
+
     if (Engine.isBladeEffective(state.player.blade, monster.category)) {
       return null;
     }
@@ -30,6 +36,86 @@
       return { key: '2', blade: 'silver' };
     }
     return { key: '1', blade: 'steel' };
+  }
+
+  /**
+   * Checks one-time-per-run forest hints (first seen grass, first standing in fire,
+   * first bounty hunter aim, first ash pile, first cooled smith) and logs each once.
+   * Returns an array of newly triggered hint keys.
+   */
+  function applyRunHints(state, addLogFn) {
+    var triggered = [];
+    if (!state || state.isTutorial || state.status !== 'playing' || !state.map || !state.player) {
+      return triggered;
+    }
+    if (!state.hintFlags || typeof state.hintFlags !== 'object') {
+      state.hintFlags = { wrongBladeExplained: false };
+    }
+    var flags = state.hintFlags;
+    var map = state.map;
+    var p = state.player;
+    var logFn = typeof addLogFn === 'function' ? addLogFn : Engine ? Engine.addLog : null;
+
+    function emit(flagName, logKey) {
+      if (flags[flagName]) return;
+      flags[flagName] = true;
+      triggered.push(logKey);
+      if (logFn) {
+        logFn(state, logKey, {}, 'warn');
+      }
+    }
+
+    // 1. First time seeing dry grass
+    if (!flags.seenGrass && map.grass && state.visible) {
+      for (var gi = 0; gi < map.grass.length; gi++) {
+        if (map.grass[gi] === 1 && state.visible[gi] === 1) {
+          emit('seenGrass', 'hint.forest_grass');
+          break;
+        }
+      }
+    }
+
+    // 2. First time standing in burning ground
+    if (!flags.stoodInFire && map.fire && map.fire[MapGen.idx(p.x, p.y, map.width)] > 0) {
+      emit('stoodInFire', 'hint.forest_fire');
+    }
+
+    // 3. First time seeing a bounty hunter aim
+    if (!flags.seenBountyAim && Array.isArray(state.pendingAims)) {
+      for (var ai = 0; ai < state.pendingAims.length; ai++) {
+        if (state.pendingAims[ai].kind === 'bounty_bolt') {
+          emit('seenBountyAim', 'hint.forest_bounty_aim');
+          break;
+        }
+      }
+    }
+
+    // 4. First time seeing an ash pile
+    if (!flags.seenAshPile && Array.isArray(map.ashPiles) && map.ashPiles.length > 0) {
+      for (var pi = 0; pi < map.ashPiles.length; pi++) {
+        var pile = map.ashPiles[pi];
+        if (state.visible && state.visible[MapGen.idx(pile.x, pile.y, map.width)] === 1) {
+          emit('seenAshPile', 'hint.forest_ash_pile');
+          break;
+        }
+      }
+    }
+
+    // 5. First time seeing the Shackle Smith (first sight hint) & first time cooled
+    if (Array.isArray(map.monsters)) {
+      for (var mi = 0; mi < map.monsters.length; mi++) {
+        var m = map.monsters[mi];
+        if (m.hp <= 0 || m.kind !== 'smith') continue;
+        if (!flags.seenSmith && Engine && Engine.isMonsterVisible(state, m)) {
+          emit('seenSmith', 'hint.forest_smith_sight');
+        }
+        if (!flags.seenCooledSmith && (m.cooledTurns || 0) > 0) {
+          emit('seenCooledSmith', 'hint.forest_smith_cooled');
+        }
+      }
+    }
+
+    return triggered;
   }
 
   /**
@@ -133,11 +219,31 @@
     if (causeKey === 'death.gas') {
       return { id: 'gas', key: 'tip.death_gas', params: {} };
     }
+    if (causeKey === 'death.ground_fire') {
+      return { id: 'ground_fire', key: 'tip.death_ground_fire', params: {} };
+    }
     if (causeKey === 'death.wisp_burst') {
       return { id: 'wisp', key: 'tip.death_wisp', params: {} };
     }
     if (causeKey === 'death.slinger_shot') {
       return { id: 'slinger', key: 'tip.death_slinger', params: {} };
+    }
+    if (causeKey === 'death.bounty_bolt' || killerKind === 'bounty') {
+      return { id: 'bounty', key: 'tip.death_bounty', params: {} };
+    }
+    if (
+      causeKey === 'death.smith_slam' ||
+      causeKey === 'death.smith_shackle' ||
+      causeKey === 'death.smith_melee' ||
+      killerKind === 'smith'
+    ) {
+      return { id: 'smith', key: 'tip.death_smith', params: {} };
+    }
+    if (killerKind === 'hound') {
+      return { id: 'hound', key: 'tip.death_hound', params: {} };
+    }
+    if (killerKind === 'cinder') {
+      return { id: 'cinder', key: 'tip.death_cinder', params: {} };
     }
     if (
       causeKey === 'death.ferryman_hook' ||
@@ -236,6 +342,7 @@
 
   NS.Hints = {
     getEnemySwordHint: getEnemySwordHint,
+    applyRunHints: applyRunHints,
     countVisibleEnemiesInFireCone: countVisibleEnemiesInFireCone,
     getHudHintPill: getHudHintPill,
     pickDeathTip: pickDeathTip,
