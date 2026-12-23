@@ -4,6 +4,7 @@
   var NS = (root.AshBogiron = root.AshBogiron || {});
   var RNG = NS.RNG || (typeof require === 'function' ? require('./rng.js') : null);
   var Content = NS.Content || (typeof require === 'function' ? require('./content.js') : null);
+  var Progress = NS.Progress || (typeof require === 'function' ? require('./progress.js') : null);
   var Engine = NS.Engine || (typeof require === 'function' ? require('./engine.js') : null);
 
   var SAVE_STORAGE_KEY = 'ash_bogiron_save_v1';
@@ -12,6 +13,7 @@
   var VALID_STATUSES = {
     playing: true,
     levelup: true,
+    waypoint: true,
     village: true
   };
   var VALID_BOLT_TYPES = {
@@ -113,6 +115,7 @@
     if (m.burnTurns > 0) out.burnTurns = m.burnTurns;
     if (m.burnByPlayer === false) out.burnByPlayer = false;
     if (m.pinnedTurns > 0) out.pinnedTurns = m.pinnedTurns;
+    if (m.emberMarkTurns > 0) out.emberMarkTurns = m.emberMarkTurns;
     return out;
   }
 
@@ -322,6 +325,7 @@
       v: SAVE_VERSION,
       seed: String(state.seed),
       difficulty: state.difficulty === 'easy' ? 'easy' : 'normal',
+      kit: typeof state.kit === 'string' && state.kit ? state.kit : 'prisoner',
       rngState: state.rng.getState() >>> 0,
       floorSeeds: state.floorSeeds.slice(),
       contract: {
@@ -345,10 +349,19 @@
       },
       areaIndex: typeof state.areaIndex === 'number' ? state.areaIndex : 0,
       areaKills: typeof state.areaKills === 'number' ? state.areaKills : 0,
+      bossesSlain: isFiniteInt(state.bossesSlain) ? state.bossesSlain : 0,
       floor: state.floor,
       turns: state.turns,
       kills: state.kills,
       status: state.status,
+      waypointDone: !!state.waypointDone,
+      pendingWaypoint:
+        state.pendingWaypoint && typeof state.pendingWaypoint === 'object'
+          ? {
+              floor: isFiniteInt(state.pendingWaypoint.floor) ? state.pendingWaypoint.floor : 3,
+              relicId: state.pendingWaypoint.relicId || null
+            }
+          : null,
       spawnedGearIds: spawnedGearIds,
       unlocked: Array.isArray(state.unlocked) ? state.unlocked.slice() : [],
       village: villageCopy,
@@ -430,6 +443,9 @@
     }
     if (isFiniteInt(p.stubbornUsedFloor)) {
       payload.player.stubbornUsedFloor = p.stubbornUsedFloor;
+    }
+    if (isFiniteInt(p.swapBonusTurns) && p.swapBonusTurns > 0) {
+      payload.player.swapBonusTurns = p.swapBonusTurns;
     }
 
     if (state.hintFlags && typeof state.hintFlags === 'object') {
@@ -583,6 +599,20 @@
       }
     }
 
+    // Validate & rebuild pendingWaypoint when status === 'waypoint'
+    var pendingWaypoint = null;
+    if (data.status === 'waypoint') {
+      if (!data.pendingWaypoint || typeof data.pendingWaypoint !== 'object') return null;
+      var wpRelic = data.pendingWaypoint.relicId || null;
+      if (wpRelic !== null) {
+        if (typeof wpRelic !== 'string' || !Content.getGearById(wpRelic)) return null;
+      }
+      pendingWaypoint = {
+        floor: isFiniteInt(data.pendingWaypoint.floor) ? data.pendingWaypoint.floor : data.floor,
+        relicId: wpRelic
+      };
+    }
+
     // Validate village data when status === 'village'
     var village = null;
     if (data.status === 'village') {
@@ -689,6 +719,9 @@
       }
       if (isFiniteInt(rawM.pinnedTurns) && rawM.pinnedTurns > 0) {
         mon.pinnedTurns = rawM.pinnedTurns;
+      }
+      if (isFiniteInt(rawM.emberMarkTurns) && rawM.emberMarkTurns > 0) {
+        mon.emberMarkTurns = rawM.emberMarkTurns;
       }
       monsters.push(mon);
       monsterById[mon.id] = mon;
@@ -872,6 +905,18 @@
 
     var upg = p.upgrades && typeof p.upgrades === 'object' ? p.upgrades : {};
     var restoredDiff = data.difficulty === 'easy' ? 'easy' : 'normal';
+    var progressApi = NS.Progress || Progress;
+    var restoredKit =
+      typeof data.kit === 'string' && (!progressApi || progressApi.getKitById(data.kit))
+        ? data.kit
+        : 'prisoner';
+    var restoredBossesSlain = isFiniteInt(data.bossesSlain) && data.bossesSlain >= 0
+      ? data.bossesSlain
+      : (data.floor >= 6 || data.status === 'village' ? 1 : 0);
+    var restoredWaypointDone =
+      typeof data.waypointDone === 'boolean'
+        ? data.waypointDone
+        : data.floor >= 3;
     var restoredHintFlags = {
       wrongBladeExplained: !!(data.hintFlags && data.hintFlags.wrongBladeExplained)
     };
@@ -896,6 +941,7 @@
     var restored = {
       seed: data.seed,
       difficulty: restoredDiff,
+      kit: restoredKit,
       rng: RNG.fromState(data.seed, data.rngState),
       floorSeeds: data.floorSeeds.slice(),
       contract: {
@@ -919,10 +965,14 @@
       },
       areaIndex: data.areaIndex,
       areaKills: data.areaKills,
+      bossesSlain: restoredBossesSlain,
       floor: data.floor,
       turns: data.turns,
       kills: data.kills,
       status: data.status,
+      waypointDone: restoredWaypointDone,
+      pendingWaypoint: pendingWaypoint,
+      meritAwarded: false,
       causeOfDeath: null,
       causeOfDeathInfo: null,
       hintFlags: restoredHintFlags,
@@ -1018,6 +1068,9 @@
     if (isFiniteInt(p.stubbornUsedFloor)) {
       restored.player.stubbornUsedFloor = p.stubbornUsedFloor;
     }
+    if (isFiniteInt(p.swapBonusTurns) && p.swapBonusTurns > 0) {
+      restored.player.swapBonusTurns = p.swapBonusTurns;
+    }
 
     if (Array.isArray(data.areas) && data.areas.length > 0) {
       restored.areas = data.areas;
@@ -1060,6 +1113,7 @@
       level: restored.player.level,
       seed: restored.seed,
       difficulty: restored.difficulty || 'normal',
+      kit: restored.kit || 'prisoner',
       status: restored.status,
       turns: restored.turns,
       villageIndex: restored.contract.villageIndex

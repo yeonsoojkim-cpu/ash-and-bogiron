@@ -56,6 +56,25 @@
 
     var scroll = isScrollKey(code, key);
 
+    if (ctx.bestiaryOpen) {
+      if (code === 'Escape' || key === 'Escape') {
+        return { type: 'close_bestiary', preventDefault: true };
+      }
+      if (code === 'ArrowLeft' || code === 'KeyA' || (!code && key === 'ArrowLeft')) {
+        return { type: 'bestiary_move', dx: -1, dy: 0, preventDefault: true };
+      }
+      if (code === 'ArrowRight' || code === 'KeyD' || (!code && key === 'ArrowRight')) {
+        return { type: 'bestiary_move', dx: 1, dy: 0, preventDefault: true };
+      }
+      if (code === 'ArrowUp' || code === 'KeyW' || (!code && key === 'ArrowUp')) {
+        return { type: 'bestiary_move', dx: 0, dy: -1, preventDefault: true };
+      }
+      if (code === 'ArrowDown' || code === 'KeyS' || (!code && key === 'ArrowDown')) {
+        return { type: 'bestiary_move', dx: 0, dy: 1, preventDefault: true };
+      }
+      return scroll ? { type: 'noop', preventDefault: true } : null;
+    }
+
     // Help toggle (?) works via physical Shift+Slash or '?' key
     if ((code === 'Slash' && ev.shiftKey) || (!code && key === '?') || key === '?') {
       if (ctx.screen !== 'title') {
@@ -109,6 +128,19 @@
         return { type: 'village_escape', preventDefault: true };
       }
       return null;
+    }
+
+    if (ctx.screen === 'waypoint') {
+      if (code === 'Digit1' || code === 'Numpad1' || (!code && key === '1')) {
+        return { type: 'choose_waypoint', index: 0, preventDefault: true };
+      }
+      if (code === 'Digit2' || code === 'Numpad2' || (!code && key === '2')) {
+        return { type: 'choose_waypoint', index: 1, preventDefault: true };
+      }
+      if (code === 'Digit3' || code === 'Numpad3' || (!code && key === '3')) {
+        return { type: 'choose_waypoint', index: 2, preventDefault: true };
+      }
+      return scroll ? { type: 'noop', preventDefault: true } : null;
     }
 
     if (ctx.screen === 'levelup') {

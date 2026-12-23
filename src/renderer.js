@@ -5736,6 +5736,35 @@
           ctx.restore();
         }
 
+        if ((mObj.emberMarkTurns || 0) > 0) {
+          var emX = inf.footX - (mObj.isBoss ? 24 : 13);
+          var emY = inf.footY - (mObj.isBoss ? 28 : 16);
+          var emScale = reducedHud ? 1 : 0.9 + 0.14 * Math.sin(now * 0.014 + mo * 1.7);
+          ctx.save();
+          ctx.translate(emX, emY);
+          ctx.scale(emScale, emScale);
+          ctx.fillStyle = '#3b1206';
+          ctx.strokeStyle = '#ff7d24';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(0, -7);
+          ctx.lineTo(6, 0);
+          ctx.lineTo(0, 7);
+          ctx.lineTo(-6, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#ffe48f';
+          ctx.beginPath();
+          ctx.moveTo(0, -3.5);
+          ctx.lineTo(3, 0);
+          ctx.lineTo(0, 3.5);
+          ctx.lineTo(-3, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+
         // Health bar at feet for wounded non-boss monsters (always on top of sprites)
         if (!mObj.isBoss && mObj.hp < mObj.maxHp) {
           var hpRatio = Math.max(0, mObj.hp / mObj.maxHp);
@@ -5845,15 +5874,17 @@
           tagTop -= 17;
         }
 
-        // Burn & Pin status tags
+        // Burn, Pin & Ember Mark status tags
         var isBurning = (mObj.burnTurns || 0) > 0;
         var isPinned = (mObj.pinnedTurns || 0) > 0;
+        var isMarked = (mObj.emberMarkTurns || 0) > 0;
         if (isBurning && isPinned) {
           var combined =
             t(lang, 'canvas.burn_turns', { turns: mObj.burnTurns }) +
             ' · ' +
             t(lang, 'canvas.pin_turns', { turns: mObj.pinnedTurns });
           drawStateTag(inf.footX, tagTop, inf.bottomY, combined, '#451d0d', '#ffd480');
+          tagTop -= 17;
         } else if (isBurning) {
           drawStateTag(
             inf.footX,
@@ -5863,6 +5894,7 @@
             '#4a1c0a',
             '#ffad4d'
           );
+          tagTop -= 17;
         } else if (isPinned) {
           drawStateTag(
             inf.footX,
@@ -5871,6 +5903,17 @@
             t(lang, 'canvas.pin_turns', { turns: mObj.pinnedTurns }),
             '#1d2a38',
             '#c5e2f7'
+          );
+          tagTop -= 17;
+        }
+        if (isMarked) {
+          drawStateTag(
+            inf.footX,
+            tagTop,
+            inf.bottomY,
+            t(lang, 'canvas.mark_turns', { turns: mObj.emberMarkTurns }),
+            '#4a1f08',
+            '#ffd87a'
           );
         }
       }

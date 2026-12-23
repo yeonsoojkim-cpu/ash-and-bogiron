@@ -4,8 +4,9 @@
 var TestsCore = require('./src/tests-core.js');
 var TestsDecor = require('./src/tests-decor.js');
 var TestsTutorial = require('./src/tests-tutorial.js');
+var TestsProgress = require('./src/tests-progress.js');
 
-var suites = [TestsCore.runAllTests(), TestsDecor.runAllTests(), TestsTutorial.runAllTests()];
+var suites = [TestsCore.runAllTests(), TestsDecor.runAllTests(), TestsTutorial.runAllTests(), TestsProgress.runAllTests()];
 var total = 0;
 var passed = 0;
 var failed = 0;

@@ -32,6 +32,9 @@
       diffNormalBtn: document.getElementById('diff-normal-btn'),
       diffEasyBtn: document.getElementById('diff-easy-btn'),
       diffDesc: document.getElementById('diff-desc'),
+      kitButtons: document.getElementById('kit-buttons'),
+      kitDesc: document.getElementById('kit-desc'),
+      titleBestiaryBtn: document.getElementById('title-bestiary-btn'),
       titleHintsBtn: document.getElementById('title-hints-btn'),
       continueWrap: document.getElementById('continue-wrap'),
       continueBtn: document.getElementById('continue-btn'),
@@ -90,6 +93,15 @@
       perkOverlay: document.getElementById('perk-overlay'),
       perkCards: document.getElementById('perk-cards'),
 
+      waypointOverlay: document.getElementById('waypoint-overlay'),
+      waypointCards: document.getElementById('waypoint-cards'),
+
+      bestiaryOverlay: document.getElementById('bestiary-overlay'),
+      bestiaryKnownBadge: document.getElementById('bestiary-known-badge'),
+      bestiaryCloseBtn: document.getElementById('bestiary-close-btn'),
+      bestiaryGrid: document.getElementById('bestiary-grid'),
+      bestiaryDetail: document.getElementById('bestiary-detail'),
+
       villageOverlay: document.getElementById('village-overlay'),
       villageBox: document.getElementById('village-box'),
       villageBg: document.getElementById('village-bg'),
@@ -112,6 +124,7 @@
       helpOverlay: document.getElementById('help-overlay'),
       helpCloseBtn: document.getElementById('help-close-btn'),
       helpHintsBtn: document.getElementById('help-hints-btn'),
+      helpBestiaryBtn: document.getElementById('help-bestiary-btn'),
       helpTab0: document.getElementById('help-tab-0'),
       helpTab1: document.getElementById('help-tab-1'),
       helpPage0: document.getElementById('help-page-0'),
@@ -137,6 +150,14 @@
       endTipBox: document.getElementById('end-tip-box'),
       endTipText: document.getElementById('end-tip-text'),
       endStats: document.getElementById('end-stats'),
+      endMerit: document.getElementById('end-merit'),
+      meritEarnedText: document.getElementById('merit-earned-text'),
+      meritBreakdownText: document.getElementById('merit-breakdown-text'),
+      meritBarWrap: document.getElementById('merit-bar-wrap'),
+      meritBarFill: document.getElementById('merit-bar-fill'),
+      meritNextText: document.getElementById('merit-next-text'),
+      meritCompleteText: document.getElementById('merit-complete-text'),
+      meritUnlocksList: document.getElementById('merit-unlocks-list'),
       endBest: document.getElementById('end-best'),
       endRestartBtn: document.getElementById('end-restart-btn'),
       endTryEasyBtn: document.getElementById('end-try-easy-btn'),
@@ -147,13 +168,20 @@
     var currentLang = I18n.detectInitialLanguage();
     var showMinimap = NS.Storage.loadMinimapVisible();
     var selectedDifficulty = NS.Storage.loadDifficulty();
+    var selectedKit = NS.Progress
+      ? NS.Progress.resolveStartingKit(NS.Storage.loadSelectedKit(), NS.Storage.loadUnlocks()).id
+      : 'prisoner';
+    var lockedKitHintId = null;
     var hintsEnabled = NS.Storage.loadHintsEnabled();
     var previewSeed = generateRandomSeedLabel();
     var state = null;
     var helpOpen = false;
     var helpTab = 0;
+    var bestiaryOpen = false;
+    var bestiarySelectedIdx = 0;
     var runRecorded = false;
     var lastSavedBest = null;
+    var lastMeritSummary = null;
     var lastEarlyDeaths = 0;
     var villageDelayTimer = null;
     var villageTransitionPending = false;
@@ -312,14 +340,268 @@
         .replace(/"/g, '&quot;');
     }
 
+    function updateKitUI() {
+      if (!NS.Progress || !els.kitButtons) return;
+      var unlocks = NS.Storage.loadUnlocks();
+      var resolved = NS.Progress.resolveStartingKit(selectedKit, unlocks);
+      selectedKit = resolved.id;
+
+      var html = '';
+      for (var i = 0; i < NS.Progress.KITS.length; i++) {
+        var kit = NS.Progress.KITS[i];
+        var unlocked = NS.Progress.isKitUnlocked(kit.id, unlocks);
+        var isActive = unlocked && kit.id === selectedKit;
+        var cls = 'btn kit-btn' + (isActive ? ' active' : '') + (unlocked ? '' : ' kit-locked');
+        html +=
+          '<button class="' +
+          cls +
+          '" type="button" data-kit-id="' +
+          escapeHtml(kit.id) +
+          '" aria-pressed="' +
+          (isActive ? 'true' : 'false') +
+          '"' +
+          (unlocked ? '' : ' aria-disabled="true"') +
+          '>' +
+          (unlocked ? '' : '<span class="kit-lock-icon" aria-hidden="true">🔒</span>') +
+          '<span>' +
+          escapeHtml(t('kit.' + kit.id + '.name')) +
+          '</span></button>';
+      }
+      els.kitButtons.innerHTML = html;
+
+      if (els.kitDesc) {
+        if (lockedKitHintId && !NS.Progress.isKitUnlocked(lockedKitHintId, unlocks)) {
+          var entry = NS.Progress.getTrackEntryForKit(lockedKitHintId);
+          var meritRec = NS.Storage.loadMerit();
+          if (entry && entry.firstRunUnlock) {
+            els.kitDesc.textContent = t('title.kit_locked_first');
+          } else if (entry) {
+            els.kitDesc.textContent = t('title.kit_locked_merit', {
+              current: meritRec.merit,
+              target: entry.threshold
+            });
+          } else {
+            els.kitDesc.textContent = t('kit.' + selectedKit + '.desc');
+          }
+          els.kitDesc.classList.add('kit-desc-locked');
+        } else {
+          lockedKitHintId = null;
+          els.kitDesc.textContent = t('kit.' + selectedKit + '.desc');
+          els.kitDesc.classList.remove('kit-desc-locked');
+        }
+      }
+    }
+
+    function selectKitChoice(kitId) {
+      if (!NS.Progress) return;
+      var unlocks = NS.Storage.loadUnlocks();
+      if (!NS.Progress.isKitUnlocked(kitId, unlocks)) {
+        lockedKitHintId = kitId;
+        updateKitUI();
+        return;
+      }
+      lockedKitHintId = null;
+      selectedKit = kitId;
+      NS.Storage.saveSelectedKit(selectedKit);
+      updateKitUI();
+    }
+
+    function syncBestiary(curState, events) {
+      if (!NS.Bestiary || !curState || curState.isTutorial) return;
+      NS.Bestiary.syncTurnToStorage(curState, events || []);
+    }
+
+    function renderBestiary() {
+      if (!NS.Bestiary || !els.bestiaryGrid || !els.bestiaryDetail) return;
+      var data = NS.Storage.loadBestiary();
+      var order = NS.Bestiary.ORDER;
+      if (bestiarySelectedIdx < 0 || bestiarySelectedIdx >= order.length) {
+        bestiarySelectedIdx = 0;
+      }
+
+      if (els.bestiaryKnownBadge) {
+        els.bestiaryKnownBadge.textContent = t('bestiary.known_count', {
+          known: NS.Bestiary.countKnown(data),
+          total: NS.Bestiary.TOTAL
+        });
+      }
+
+      var gridHtml = '';
+      for (var i = 0; i < order.length; i++) {
+        var kind = order[i];
+        var det = NS.Bestiary.getMonsterDetails(data, kind);
+        var unseen = det.level === 0;
+        var isSel = i === bestiarySelectedIdx;
+        var sprUrl = NS.Sprites && NS.Sprites.getSpriteUrl ? NS.Sprites.getSpriteUrl(kind) : null;
+        var artHtml = sprUrl
+          ? '<img class="bestiary-sprite' +
+            (unseen ? ' bestiary-silhouette' : '') +
+            '" src="' +
+            escapeHtml(sprUrl) +
+            '" alt="" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'inline\';" />' +
+            '<span class="bestiary-glyph' +
+            (unseen ? ' bestiary-silhouette-glyph' : '') +
+            '" style="display:none">' +
+            escapeHtml(det.glyph) +
+            '</span>'
+          : '<span class="bestiary-glyph' +
+            (unseen ? ' bestiary-silhouette-glyph' : '') +
+            '">' +
+            escapeHtml(det.glyph) +
+            '</span>';
+        var label = unseen ? t('bestiary.unknown_name') : t('monster.' + kind + '.name');
+        gridHtml +=
+          '<button class="bestiary-cell' +
+          (isSel ? ' selected' : '') +
+          (unseen ? ' unseen' : '') +
+          '" type="button" role="option" aria-selected="' +
+          (isSel ? 'true' : 'false') +
+          '" data-bestiary-idx="' +
+          i +
+          '">' +
+          '<div class="bestiary-cell-art">' +
+          artHtml +
+          '</div>' +
+          '<span class="bestiary-cell-name">' +
+          escapeHtml(label) +
+          '</span></button>';
+      }
+      els.bestiaryGrid.innerHTML = gridHtml;
+
+      var selKind = order[bestiarySelectedIdx];
+      var sel = NS.Bestiary.getMonsterDetails(data, selKind);
+      var selUnseen = sel.level === 0;
+      var selSprUrl = NS.Sprites && NS.Sprites.getSpriteUrl ? NS.Sprites.getSpriteUrl(selKind) : null;
+      var selArtHtml = selSprUrl
+        ? '<img class="bestiary-sprite' +
+          (selUnseen ? ' bestiary-silhouette' : '') +
+          '" src="' +
+          escapeHtml(selSprUrl) +
+          '" alt="" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'inline\';" />' +
+          '<span class="bestiary-glyph' +
+          (selUnseen ? ' bestiary-silhouette-glyph' : '') +
+          '" style="display:none">' +
+          escapeHtml(sel.glyph) +
+          '</span>'
+        : '<span class="bestiary-glyph' +
+          (selUnseen ? ' bestiary-silhouette-glyph' : '') +
+          '">' +
+          escapeHtml(sel.glyph) +
+          '</span>';
+
+      var selName = selUnseen ? t('bestiary.unknown_name') : t('monster.' + selKind + '.name');
+      var detailHtml =
+        '<div class="bestiary-detail-top">' +
+        '<div class="bestiary-detail-art">' +
+        selArtHtml +
+        '</div>' +
+        '<div class="bestiary-detail-head">' +
+        '<h2>' +
+        escapeHtml(selName) +
+        '</h2>' +
+        '<div class="bestiary-detail-record">' +
+        escapeHtml(t('bestiary.label_record')) +
+        ': ' +
+        escapeHtml(t('bestiary.record_val', { kills: sel.kills, deaths: sel.deaths })) +
+        '</div>' +
+        '</div></div>';
+
+      if (sel.level === 0) {
+        detailHtml += '<div class="bestiary-note">' + escapeHtml(t('bestiary.unseen_hint')) + '</div>';
+      } else {
+        var swordStr = sel.sword === 'silver' ? t('bestiary.sword_silver') : t('bestiary.sword_steel');
+        detailHtml +=
+          '<div class="bestiary-info-row">' +
+          '<span class="bestiary-info-label">' +
+          escapeHtml(t('bestiary.label_sword')) +
+          '</span>' +
+          '<span class="bestiary-info-val">' +
+          escapeHtml(swordStr) +
+          '</span></div>' +
+          '<div class="bestiary-info-row">' +
+          '<span class="bestiary-info-label">' +
+          escapeHtml(t('bestiary.label_habitat')) +
+          '</span>' +
+          '<span class="bestiary-info-val">' +
+          escapeHtml(t(sel.locKey)) +
+          '</span></div>';
+
+        if (sel.level >= 2) {
+          detailHtml +=
+            '<div class="bestiary-info-row">' +
+            '<span class="bestiary-info-label">' +
+            escapeHtml(t('bestiary.label_hp')) +
+            '</span>' +
+            '<span class="bestiary-info-val">' +
+            escapeHtml(String(sel.hp)) +
+            '</span></div>' +
+            '<div class="bestiary-info-row">' +
+            '<span class="bestiary-info-label">' +
+            escapeHtml(t('bestiary.label_attacks')) +
+            '</span>' +
+            '<span class="bestiary-info-val">' +
+            escapeHtml(t(sel.attackKey, sel.attackParams)) +
+            '</span></div>' +
+            '<div class="bestiary-tip-box"><strong>' +
+            escapeHtml(t('bestiary.label_tip')) +
+            ':</strong> ' +
+            escapeHtml(t(sel.tipKey)) +
+            '</div>';
+        } else {
+          detailHtml +=
+            '<div class="bestiary-note">' + escapeHtml(t('bestiary.seen_more_hint')) + '</div>';
+        }
+      }
+
+      els.bestiaryDetail.innerHTML = detailHtml;
+    }
+
+    function openBestiary() {
+      if (!els.bestiaryOverlay) return;
+      bestiaryOpen = true;
+      renderBestiary();
+      els.bestiaryOverlay.classList.remove('hidden');
+      var selBtn = els.bestiaryGrid ? els.bestiaryGrid.querySelector('.bestiary-cell.selected') : null;
+      if (selBtn && typeof selBtn.focus === 'function') selBtn.focus();
+    }
+
+    function closeBestiary() {
+      if (!els.bestiaryOverlay) return;
+      bestiaryOpen = false;
+      els.bestiaryOverlay.classList.add('hidden');
+    }
+
+    function moveBestiarySelection(dx, dy) {
+      var cols = 3;
+      var total = NS.Bestiary ? NS.Bestiary.TOTAL : 9;
+      var row = Math.floor(bestiarySelectedIdx / cols);
+      var col = bestiarySelectedIdx % cols;
+      col = (col + dx + cols) % cols;
+      var rows = Math.ceil(total / cols);
+      row = (row + dy + rows) % rows;
+      var next = row * cols + col;
+      if (next >= 0 && next < total) {
+        bestiarySelectedIdx = next;
+        renderBestiary();
+      }
+    }
+
     function formatBestRun(best) {
       if (!best) return t('best.none');
       var tag = best.victory
         ? t('best.cleared')
         : t('best.fallen', { floor: best.floor || 1 });
-      var key = best.difficulty === 'easy' ? 'best.line_easy' : 'best.line';
+      var hasCustomKit = !!(best.kit && best.kit !== 'prisoner' && NS.Progress && NS.Progress.getKitById(best.kit));
+      var key = hasCustomKit
+        ? best.difficulty === 'easy'
+          ? 'best.line_easy_kit'
+          : 'best.line_kit'
+        : best.difficulty === 'easy'
+          ? 'best.line_easy'
+          : 'best.line';
       return t(key, {
         tag: tag,
+        kit: hasCustomKit ? t('kit.' + best.kit + '.name') : '',
         kills: best.kills || 0,
         turns: best.turns || 0,
         seed: best.seed || '—'
@@ -376,6 +658,7 @@
       }
       updateLangToggleButtons();
       updateSettingsUI();
+      updateKitUI();
     }
 
     function updateContractPreview(seedStr) {
@@ -409,7 +692,7 @@
       els.contractBest.textContent = formatBestRun(NS.Storage.loadBestRun());
     }
 
-    function renderEndScreen() {
+    function renderEndScreen(animateMeritBar) {
       if (!state || (state.status !== 'dead' && state.status !== 'victory')) return;
       var isWin = state.status === 'victory';
       var isMarshWin = isWin && (state.victoryAreaId === 'drowned_marsh' || state.floor >= 6);
@@ -439,7 +722,7 @@
       var payout = state.victoryPayout || null;
       var payoutRow =
         isWin && payout
-          ? '<div class="end-row"><span>' +
+          ? '<div class="end-row end-row-full"><span>' +
             escapeHtml(t('end.boss_payout')) +
             '</span><strong>' +
             escapeHtml(
@@ -451,7 +734,7 @@
             ) +
             '</strong></div>' +
             (payout.earnedUnlockId
-              ? '<div class="end-row"><span>' +
+              ? '<div class="end-row end-row-full"><span>' +
                 escapeHtml(t('end.unlock_earned')) +
                 '</span><strong>' +
                 escapeHtml(
@@ -467,7 +750,7 @@
         ? payoutRow +
           (payout
             ? ''
-            : '<div class="end-row"><span>' +
+            : '<div class="end-row end-row-full"><span>' +
               escapeHtml(t('end.pay')) +
               '</span><strong>' +
               escapeHtml(contract.reward) +
@@ -477,7 +760,7 @@
           '</span><strong>' +
           escapeHtml(t('end.coins_val', { coins: state.player.coins || 0 })) +
           '</strong></div>'
-        : '<div class="end-row"><span>' +
+        : '<div class="end-row end-row-full"><span>' +
           escapeHtml(t('end.cause')) +
           '</span><strong>' +
           escapeHtml(causeText) +
@@ -485,6 +768,14 @@
 
       var maxFloorDisplay = NS.Content.getMaxFloor(NS.Engine.getAreas(state));
       var diffLabel = state.difficulty === 'easy' ? t('end.diff_easy') : t('end.diff_normal');
+      var kitRow =
+        state.kit && state.kit !== 'prisoner'
+          ? '<div class="end-row"><span>' +
+            escapeHtml(t('end.kit')) +
+            '</span><strong>' +
+            escapeHtml(t('kit.' + state.kit + '.name')) +
+            '</strong></div>'
+          : '';
       els.endStats.innerHTML =
         '<div class="end-row"><span>' +
         escapeHtml(t('end.difficulty')) +
@@ -513,6 +804,7 @@
         '</span><strong>' +
         state.turns +
         '</strong></div>' +
+        kitRow +
         causeRow;
 
       if (els.endTipBox && els.endTipText) {
@@ -523,6 +815,70 @@
         } else {
           els.endTipBox.classList.add('hidden');
         }
+      }
+
+      if (els.endMerit && lastMeritSummary) {
+        var ms = lastMeritSummary;
+        els.meritEarnedText.textContent = t('end.merit_earned', { total: ms.earned });
+        els.meritBreakdownText.textContent = t('end.merit_breakdown', {
+          floors: ms.breakdown.floorPoints,
+          kills: ms.breakdown.killPoints,
+          bosses: ms.breakdown.bossPoints
+        });
+
+        if (ms.progress.complete) {
+          els.meritBarWrap.classList.add('hidden');
+          els.meritCompleteText.textContent = t('end.merit_complete');
+          els.meritCompleteText.classList.remove('hidden');
+        } else {
+          els.meritCompleteText.classList.add('hidden');
+          els.meritBarWrap.classList.remove('hidden');
+          var nextId = ms.progress.nextEntry.id;
+          els.meritNextText.textContent = t('end.merit_next', {
+            name: t('unlock.' + nextId + '.name'),
+            missing: ms.progress.missing
+          });
+          var shouldAnim = animateMeritBar !== false && !prefersReducedMotion();
+          if (shouldAnim) {
+            els.meritBarFill.style.transition = 'none';
+            els.meritBarFill.style.width = ms.barFromPct.toFixed(1) + '%';
+            requestAnimationFrame(function () {
+              requestAnimationFrame(function () {
+                if (!els.meritBarFill) return;
+                els.meritBarFill.style.transition = 'width 0.55s ease-out';
+                els.meritBarFill.style.width = ms.barToPct.toFixed(1) + '%';
+              });
+            });
+          } else {
+            els.meritBarFill.style.transition = 'none';
+            els.meritBarFill.style.width = ms.barToPct.toFixed(1) + '%';
+          }
+        }
+
+        if (ms.newUnlocks && ms.newUnlocks.length > 0) {
+          var uHtml = '';
+          for (var ui = 0; ui < ms.newUnlocks.length; ui++) {
+            var uId = ms.newUnlocks[ui].id;
+            uHtml +=
+              '<div class="merit-unlock-item">' +
+              escapeHtml(
+                t('end.merit_unlocked', {
+                  name: t('unlock.' + uId + '.name'),
+                  desc: t('unlock.' + uId + '.desc')
+                })
+              ) +
+              '</div>';
+          }
+          els.meritUnlocksList.innerHTML = uHtml;
+          els.meritUnlocksList.classList.remove('hidden');
+        } else {
+          els.meritUnlocksList.innerHTML = '';
+          els.meritUnlocksList.classList.add('hidden');
+        }
+
+        els.endMerit.classList.remove('hidden');
+      } else if (els.endMerit) {
+        els.endMerit.classList.add('hidden');
       }
 
       if (els.endTryEasyBtn) {
@@ -671,13 +1027,16 @@
       applyStaticTranslations();
       updateContractPreview(els.seedInput.value.trim() || previewSeed);
       updateTitleSaveUI();
+      if (bestiaryOpen) {
+        renderBestiary();
+      }
       if (state) {
         updateHud();
         if (state.status === 'village' && !villageTransitionPending) {
           renderVillageScreen();
         }
         if (state.status === 'dead' || state.status === 'victory') {
-          renderEndScreen();
+          renderEndScreen(false);
         }
       }
     }
@@ -842,12 +1201,18 @@
       leaveConfirmOpen = false;
       tutSkipConfirmOpen = false;
       var unlocked = NS.Storage.loadUnlocks();
-      state = NS.Engine.createGame(chosenSeed, { unlocked: unlocked, difficulty: diff });
+      var kitId = NS.Progress ? NS.Progress.resolveStartingKit(selectedKit, unlocked).id : 'prisoner';
+      selectedKit = kitId;
+      state = NS.Engine.createGame(chosenSeed, { unlocked: unlocked, difficulty: diff, kit: kitId });
       runRecorded = false;
       lastSavedBest = null;
+      lastMeritSummary = null;
       helpOpen = false;
+      bestiaryOpen = false;
       renderer.clearEffects();
       renderer.snapCamera(state);
+
+      syncBestiary(state, []);
 
       if (NS.Save) {
         NS.Save.saveGame(state);
@@ -858,6 +1223,8 @@
       els.endOverlay.classList.add('hidden');
       els.helpOverlay.classList.add('hidden');
       els.perkOverlay.classList.add('hidden');
+      if (els.waypointOverlay) els.waypointOverlay.classList.add('hidden');
+      if (els.bestiaryOverlay) els.bestiaryOverlay.classList.add('hidden');
       if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
       if (els.tutorialPanel) els.tutorialPanel.classList.add('hidden');
       if (els.tutorialCompleteOverlay) els.tutorialCompleteOverlay.classList.add('hidden');
@@ -876,17 +1243,25 @@
       pendingNewSeed = null;
       leaveConfirmOpen = false;
       state = restored;
+      if (state.kit && NS.Progress && NS.Progress.getKitById(state.kit)) {
+        selectedKit = state.kit;
+      }
       runRecorded = false;
       lastSavedBest = null;
+      lastMeritSummary = null;
       helpOpen = false;
+      bestiaryOpen = false;
       renderer.clearEffects();
       renderer.snapCamera(state);
+      syncBestiary(state, []);
 
       els.titleOverlay.classList.add('hidden');
       if (els.overwriteConfirm) els.overwriteConfirm.classList.add('hidden');
       els.endOverlay.classList.add('hidden');
       els.helpOverlay.classList.add('hidden');
       els.perkOverlay.classList.add('hidden');
+      if (els.waypointOverlay) els.waypointOverlay.classList.add('hidden');
+      if (els.bestiaryOverlay) els.bestiaryOverlay.classList.add('hidden');
       if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
       if (els.tutorialPanel) els.tutorialPanel.classList.add('hidden');
       if (els.tutorialCompleteOverlay) els.tutorialCompleteOverlay.classList.add('hidden');
@@ -902,6 +1277,8 @@
       cancelVillageDelay();
       leaveConfirmOpen = false;
       tutSkipConfirmOpen = false;
+      bestiaryOpen = false;
+      lockedKitHintId = null;
       pendingNewSeed = null;
       previewSeed = generateRandomSeedLabel();
       els.seedInput.value = '';
@@ -909,8 +1286,11 @@
       if (els.overwriteConfirm) els.overwriteConfirm.classList.add('hidden');
       updateTitleSaveUI();
       updateSettingsUI();
+      updateKitUI();
       els.endOverlay.classList.add('hidden');
       els.perkOverlay.classList.add('hidden');
+      if (els.waypointOverlay) els.waypointOverlay.classList.add('hidden');
+      if (els.bestiaryOverlay) els.bestiaryOverlay.classList.add('hidden');
       els.helpOverlay.classList.add('hidden');
       if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
       if (els.tutorialPanel) els.tutorialPanel.classList.add('hidden');
@@ -1073,6 +1453,13 @@
       }
       pills.push('<span class="pill">' + escapeHtml(t('hud.pill_atk', { val: stats.meleeDamage })) + '</span>');
       pills.push('<span class="pill">' + escapeHtml(t('hud.pill_arm', { val: stats.armor })) + '</span>');
+      if ((p.swapBonusTurns || 0) > 0) {
+        pills.push(
+          '<span class="pill pill-buff">' +
+            escapeHtml(t('hud.pill_turn_blade', { turns: p.swapBonusTurns })) +
+            '</span>'
+        );
+      }
       if (p.rootedTurns > 0) {
         pills.push(
           '<span class="pill pill-warn">' +
@@ -1315,6 +1702,85 @@
         els.perkOverlay.classList.add('hidden');
       }
 
+      // Wayside Shrine modal (Floor 3)
+      if (els.waypointOverlay && els.waypointCards) {
+        if (state.status === 'waypoint' && state.pendingWaypoint && NS.Waypoint) {
+          var wpChoices = NS.Waypoint.getWaypointChoices(state);
+          var wpHtml = '';
+          for (var wi = 0; wi < wpChoices.length; wi++) {
+            var ch = wpChoices[wi];
+            var pr = ch.preview;
+            var previewLine = '';
+            var extraBox = '';
+            if (ch.id === 'rest') {
+              previewLine = t('waypoint.rest.preview', {
+                hpBefore: pr.hpBefore,
+                hpAfter: pr.hpAfter,
+                maxHp: pr.maxHp,
+                toxBefore: pr.toxBefore
+              });
+            } else if (ch.id === 'supplies') {
+              previewLine = t('waypoint.supplies.preview', {
+                potBefore: pr.potBefore,
+                potAfter: pr.potAfter,
+                oilBefore: pr.oilBefore,
+                oilAfter: pr.oilAfter,
+                boltsBefore: pr.boltsBefore,
+                boltsAfter: pr.boltsAfter,
+                maxBolts: pr.maxBolts
+              });
+            } else if (ch.id === 'offering') {
+              if (ch.disabled || !ch.relic) {
+                previewLine = t('waypoint.offering.none');
+              } else {
+                var rText = I18n.resolveGear(currentLang, ch.relic.id);
+                previewLine = t('waypoint.offering.preview', {
+                  maxBefore: pr.maxHpBefore,
+                  maxAfter: pr.maxHpFinal,
+                  hpBefore: pr.hpBefore,
+                  hpAfter: pr.hpFinal
+                });
+                extraBox =
+                  '<div class="waypoint-relic-box">' +
+                  escapeHtml(
+                    t('waypoint.offering.relic_line', {
+                      name: rText.name,
+                      summary: rText.summary
+                    })
+                  ) +
+                  '</div>';
+              }
+            }
+
+            wpHtml +=
+              '<button class="perk-card" type="button" data-waypoint-index="' +
+              wi +
+              '"' +
+              (ch.disabled ? ' disabled' : '') +
+              '>' +
+              '<div class="perk-card-head"><span class="perk-key">[' +
+              (wi + 1) +
+              ']</span><span class="perk-tag">' +
+              escapeHtml(t('waypoint.' + ch.id + '.tag')) +
+              '</span></div>' +
+              '<div class="perk-card-title">' +
+              escapeHtml(t('waypoint.' + ch.id + '.title')) +
+              '</div>' +
+              '<div class="perk-card-desc">' +
+              escapeHtml(t('waypoint.' + ch.id + '.desc')) +
+              '</div>' +
+              extraBox +
+              '<div class="waypoint-card-preview">' +
+              escapeHtml(previewLine) +
+              '</div></button>';
+          }
+          els.waypointCards.innerHTML = wpHtml;
+          els.waypointOverlay.classList.remove('hidden');
+        } else {
+          els.waypointOverlay.classList.add('hidden');
+        }
+      }
+
       // End screen (never triggered by tutorial)
       if (!state.isTutorial && (state.status === 'dead' || state.status === 'victory') && !runRecorded) {
         runRecorded = true;
@@ -1322,12 +1788,15 @@
           var vGrant = NS.Storage.grantUnlock(state.victoryPayout.areaUnlockId);
           state.victoryPayout.earnedUnlockId = vGrant.isNew ? state.victoryPayout.areaUnlockId : null;
         }
+        syncBestiary(state, []);
+        lastMeritSummary = NS.Progress ? NS.Progress.awardRunMerit(state) : null;
         if (NS.Save) {
           NS.Save.clearSave();
         }
         var runRecord = {
           victory: state.status === 'victory',
           difficulty: state.difficulty || 'normal',
+          kit: state.kit || 'prisoner',
           seed: state.seed,
           floor: state.floor,
           kills: state.kills,
@@ -1337,7 +1806,7 @@
         };
         lastEarlyDeaths = NS.Storage.recordRunForEasyOffer(runRecord);
         lastSavedBest = NS.Storage.saveRunResult(runRecord);
-        renderEndScreen();
+        renderEndScreen(true);
       }
 
       updateTutorialPanel();
@@ -1373,7 +1842,7 @@
     }
 
     function dispatchAction(action) {
-      if (!state || state.status !== 'playing' || helpOpen || villageTransitionPending) return;
+      if (!state || state.status !== 'playing' || helpOpen || bestiaryOpen || villageTransitionPending) return;
       if (state.isTutorial && NS.Tutorial) {
         if (tutSkipConfirmOpen) {
           tutSkipConfirmOpen = false;
@@ -1401,6 +1870,8 @@
         renderer.spawnEvents(res.events, state);
       }
 
+      syncBestiary(state, res.events);
+
       if (prevStatus !== 'village' && state.status === 'village') {
         if (state.village && state.village.areaUnlockId) {
           var grantRes = NS.Storage.grantUnlock(state.village.areaUnlockId);
@@ -1416,6 +1887,16 @@
         persistCurrentRun();
       }
       updateHud();
+    }
+
+    function handleWaypointChoice(index) {
+      if (!state || state.status !== 'waypoint' || helpOpen || bestiaryOpen) return;
+      var res = NS.Engine.chooseWaypoint(state, index);
+      if (res && res.ok) {
+        syncBestiary(state, []);
+        persistCurrentRun();
+        updateHud();
+      }
     }
 
     function handleCycleBolt() {
@@ -1462,6 +1943,7 @@
       if (res.outcome === 'next_area') {
         renderer.clearEffects();
         renderer.snapCamera(state);
+        syncBestiary(state, []);
       }
       persistCurrentRun();
       updateHud();
@@ -1497,6 +1979,7 @@
       if (state.status === 'tutorial_complete') return 'tutorial_complete';
       if (state.status === 'dead' || state.status === 'victory') return 'end';
       if (state.status === 'village') return 'village';
+      if (state.status === 'waypoint') return 'waypoint';
       if (state.status === 'levelup') return 'levelup';
       return 'playing';
     }
@@ -1562,6 +2045,48 @@
     }
     if (els.helpHintsBtn) {
       els.helpHintsBtn.addEventListener('click', toggleHintsSetting);
+    }
+    if (els.kitButtons) {
+      els.kitButtons.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-kit-id]');
+        if (!btn) return;
+        selectKitChoice(btn.getAttribute('data-kit-id'));
+      });
+      els.kitButtons.addEventListener('keydown', function (ev) {
+        if (ev.code !== 'ArrowLeft' && ev.code !== 'ArrowRight') return;
+        var btns = Array.prototype.slice.call(els.kitButtons.querySelectorAll('[data-kit-id]'));
+        var idx = btns.indexOf(document.activeElement);
+        if (idx === -1 || btns.length === 0) return;
+        ev.preventDefault();
+        var next = ev.code === 'ArrowRight'
+          ? (idx + 1) % btns.length
+          : (idx - 1 + btns.length) % btns.length;
+        btns[next].focus();
+      });
+    }
+    if (els.titleBestiaryBtn) {
+      els.titleBestiaryBtn.addEventListener('click', openBestiary);
+    }
+    if (els.helpBestiaryBtn) {
+      els.helpBestiaryBtn.addEventListener('click', openBestiary);
+    }
+    if (els.bestiaryCloseBtn) {
+      els.bestiaryCloseBtn.addEventListener('click', closeBestiary);
+    }
+    if (els.bestiaryGrid) {
+      els.bestiaryGrid.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-bestiary-idx]');
+        if (!btn) return;
+        bestiarySelectedIdx = parseInt(btn.getAttribute('data-bestiary-idx'), 10) || 0;
+        renderBestiary();
+      });
+    }
+    if (els.waypointCards) {
+      els.waypointCards.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-waypoint-index]');
+        if (!btn || btn.disabled) return;
+        handleWaypointChoice(parseInt(btn.getAttribute('data-waypoint-index'), 10));
+      });
     }
     if (els.tutSkipBtn) {
       els.tutSkipBtn.addEventListener('click', function () {
@@ -1746,6 +2271,7 @@
       var mapped = NS.Input.mapKeyEvent(ev, {
         screen: screen,
         helpOpen: helpOpen,
+        bestiaryOpen: bestiaryOpen,
         isTutorial: !!(state && state.isTutorial),
         inTextInput: document.activeElement === els.seedInput
       });
@@ -1753,7 +2279,11 @@
       if (mapped.preventDefault) {
         ev.preventDefault();
       }
-      if (mapped.type === 'toggle_help') {
+      if (mapped.type === 'close_bestiary') {
+        closeBestiary();
+      } else if (mapped.type === 'bestiary_move') {
+        moveBestiarySelection(mapped.dx, mapped.dy);
+      } else if (mapped.type === 'toggle_help') {
         toggleHelp();
       } else if (mapped.type === 'close_help') {
         toggleHelp(false);
@@ -1785,6 +2315,8 @@
         startNewRun(generateRandomSeedLabel(), selectedDifficulty);
       } else if (mapped.type === 'choose_perk') {
         handlePerkChoice(mapped.index);
+      } else if (mapped.type === 'choose_waypoint') {
+        handleWaypointChoice(mapped.index);
       } else if (mapped.type === 'action') {
         dispatchAction(mapped.action);
       }

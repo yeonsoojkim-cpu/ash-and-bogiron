@@ -41,7 +41,16 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
     - **Marsh Veterans**: Drowned Ones, Bog Slingers, and Wolves in the marsh gain +6 HP, +1 attack, and double XP.
     - **Floor 9 — The Ferryman (`N`, cursed 2×2 boss)**: Waits across deep-water channels dotted with **mooring posts** (block movement and projectiles, not sight). Aims an iron hook (2–7 tiles)—lure it into a mooring post to leave him stuck for 2 turns, taking **+50% damage** from melee, bolts, and fire. Rings his iron bell to raise drowned from deep water after a 1-turn ripple warning. At half health his lantern shatters: he floods dry patches (2-turn warning), raises bog gas clouds, summons up to 2 drowned at once, and hooks more often. Slaying him pays 60 coins plus area kills, unlocks **Lantern Glass**, and completes the run.
   - **Marsh Gear & Perks**: Find **Eel-Skin Waders** (1-turn water steps), **Beaked Mask** (half damage from gas and wisp bursts, rounded up), and **Bog Lantern** (+1 vision, +8 max HP). From Floor 6 on, three additional perks enter the level-up pool (**Pitch Heart**, **Headsman**, and **Stubborn**).
-- **Levels, Perks & Loot**: Pick up potions (`!`), oils (`%`), crossbow bolts (`/`), and unique pieces of relic gear (`♦`) by walking over them. Gaining enough XP levels you up and lets you choose 1 of 3 perks (13 perks total; +6 max HP and heal 6 if none remain).
+- **Levels, Perks & Loot**: Pick up potions (`!`), oils (`%`), crossbow bolts (`/`), and unique pieces of relic gear (`♦`) by walking over them. Gaining enough XP levels you up and lets you choose 1 of 3 perks (13 base perks plus 3 unlockable perks: **Ember Mark**, **Turning Blade**, and **Hunter's Rhythm**; +6 max HP and heal 6 if none remain).
+- **Merit Track & Starting Kits**: Every finished run (death or victory, Normal or Easy) awards **Merit** (`10` per floor reached, `2` per kill, `40` per area boss slain) that automatically fills a 6-level track with new options rather than permanent stat boosts:
+  1. **Swordsman** start (first finished run): `8` base damage, `3` oils; crossbow unloaded with `0` bolts.
+  2. **Fire-keeper** start (`60` merit): `13` max stamina, `3` potions; `0` oils, `2` bolts.
+  3. **Crossbowman** start (`130` merit): `10` normal, `3` fire, and `3` barbed bolts; `6` base damage, `0` oils.
+  4. **Ember Mark** perk (`220` merit): Hearthspark marks hit enemies for 3 turns so the next melee or bolt hit deals `+7` and consumes the mark.
+  5. **Turning Blade** perk (`330` merit): the first melee hit within 2 turns after swapping blades deals `+7`.
+  6. **Hunter's Rhythm** perk (`460` merit): crossbow `+3` damage, and killing an enemy with a bolt reloads the crossbow for free if a bolt remains.
+- **Wayside Shrine (Floor 3)**: On arriving on Floor 3 for the first time in a run, pick one of three cards (`1`/`2`/`3` or click; no turn passes): **Rest** (heal 20, toxicity to 0), **Supplies** (`+1` potion, `+1` oil, `+3` bolts up to carry cap), or **Offering** (`-6` max HP for a named unowned non-marsh relic).
+- **Bestiary**: Open the **Bestiary** from the title screen or the Help sheet (`?`) and browse all 9 monsters with arrow keys or mouse (`Esc` to close). Unseen monsters appear as dark silhouettes (`???`); spotting one in a real run records its sprite, name, effective sword, and habitat; slaying one (or falling to it) unlocks its health, attack breakdown, and a concrete counter tip, alongside lifetime kills and deaths.
 
 ## Controls
 
@@ -73,7 +82,10 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - `src/rng.js` — Single seeded PRNG (FNV-1a hash + Mulberry32) used for all rule randomness.
 - `src/i18n.js` — English/Korean localization tables, particle helper (`을/를`, `이/가`, `은/는`, `과/와`, `으로/로`), and language detection/persistence.
 - `src/input.js` — Pure DOM-free keyboard mapper using physical `ev.code` (Hangul IME-safe) and respecting modifier keys.
-- `src/content.js` — Original folklore contracts, area descriptors, village shop table, monster definitions, 13 perks, and 9 pieces of gear.
+- `src/content.js` — Original folklore contracts, area descriptors, village shop table, monster definitions, 16 perks (13 base + 3 unlockable), and 9 pieces of gear.
+- `src/progress.js` — Pure DOM-free merit calculation, 6-level progression track, and 4 starting kits.
+- `src/waypoint.js` — Pure DOM-free Floor 3 wayside shrine choice rules and deterministic relic offering.
+- `src/bestiary.js` — Pure DOM-free 9-monster bestiary knowledge tiers and sighting/kill/death tracking.
 - `src/fov.js` — Deterministic recursive shadowcasting field of view and torch distance map.
 - `src/mapgen.js` — Seeded 5-floor room-and-corridor generator with BFS reachability guarantees.
 - `src/marsh.js` — Seeded organic cellular generator for Floors 6–8 (Drowned Marsh: reed thickets, deep water pools, bog gas clouds, marsh monsters & gear).
@@ -90,6 +102,7 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - `src/tests-core.js` — Shared headless rule test suite.
 - `src/tests-decor.js` — Scenery, shoreline, and directional sprite test suite.
 - `src/tests-tutorial.js` — Tutorial, fuzzing, hints, death tips, Easy mode, and Floor 1 test suite.
+- `src/tests-progress.js` — Merit track, starting kits, unlockable perks, Floor 3 wayside shrine, bestiary, 200-seed regression, and random-input fuzz test suite.
 - `tests.js` — CLI runner for `bun tests.js` / `node tests.js`.
 - `tests.html` — Browser test runner for `file://`.
 
@@ -107,6 +120,9 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - **살아 있는 배경**: 횃불, 감옥, 술통, 부들, 가라앉은 배, 등불 기둥은 순수한 장식이라 길을 막지 않습니다. 사냥꾼은 이동하는 방향에 따라 앞·뒤·옆모습으로 바뀝니다.
 - **잠긴 늪 (6~9층)**: **깊은 물**에 들어가면 2턴이 지나고 화덕불꽃을 쓸 수 없으며, **늪 가스**는 화염·불화살·도깨비불 폭발·불타는 적에 닿으면 연결된 구름 전체가 연쇄 폭발합니다. 새 괴물 **거머리(`L`)**, **부푼 두꺼비(`T`)**, **도깨비불(`F`)**과 강화된 고참 괴물들이 등장하며, **장어가죽 바지장화**, **부리 가면**, **늪 등불** 장비와 6층 이상 전용 재주 3종(**역청 심장**, **마무리 일격**, **악착같이**)을 얻을 수 있습니다. 9층 나루터에서는 우두머리 **나루지기(`N`)**가 기다립니다. 쇠갈고리를 **말뚝**에 걸리게 유도하면 2턴 동안 묶여 근접·석궁·화염 피해가 50% 늘어나며, 체력 절반 이하에서는 땅 침수와 늪 가스가 시작됩니다.
 - **마을과 영구 해금**: 여관(무료 휴식), 대장간(무기·갑옷·석궁 강화), 약초상(물약·특수 볼트)에서 은화를 쓸 수 있습니다. 구역 우두머리를 처음 처치하면 영구 해금(1구역: 사슴뿔 부적, 2구역: 등잔 유리)이 기록되어 다음 청부부터 대장간에서 구입할 수 있습니다.
+- **공적 트랙과 시작 장비**: 사망이든 승리든 보통·쉬움 구분 없이 청부를 끝낼 때마다 **공적**(도달 층당 `10`, 처치당 `2`, 구역 우두머리당 `40`)이 쌓이며, 영구 능력치가 아닌 6단계 선택지가 자동으로 해금됩니다. 첫 완주·사망 후 **검객**(기본 공격 8·기름 3·빈 석궁/볼트 0), 공적 60 **불지기**(최대 기력 13·물약 3·기름 0·볼트 2), 130 **석궁수**(볼트 10·불화살 3·갈고리 3·기본 공격 6·기름 0), 220 **그을린 표식**(화염 적중 시 3턴 표식, 다음 근접·볼트 +7), 330 **돌려베기**(검 교체 후 2턴 안 첫 근접 +7), 460 **사냥의 박자**(석궁 피해 +3, 볼트 처치 시 남은 볼트로 무료 재장전).
+- **지하 3층 길목 사당**: 지하 3층에 처음 도착하면 첫 턴 전에 3장의 카드 중 하나를 고릅니다(`1`/`2`/`3` 또는 클릭, 턴 소모 없음). **휴식**(체력 20 회복·독성 0), **보급**(물약 +1·기름 +1·볼트 +3), **제물**(최대 체력 -6으로 미소지 폐허 유물 1개 획득).
+- **괴물 도감**: 타이틀과 도움말(`?`)에서 **괴물 도감**을 열어 9종 괴물을 방향키·마우스로 살펴볼 수 있습니다(`Esc` 닫기). 못 본 괴물은 검은 실루엣(`???`)으로 표시되고, 본 게임에서 마주치면 모습·이름·유효한 검·출몰 구역이, 처치하거나 사망하면 체력·공격 방식·대처법과 누적 처치·사망 기록이 채워집니다. 튜토리얼에서는 공적·도감·해금이 기록되지 않습니다.
 - **한글 입력기 지원**: 물리 키(`ev.code`) 기준으로 조작을 인식하므로 한글 입력 상태에서도 `WASD`, `X`(석궁), `C`(볼트 전환), `Q`(물약), `O`(기름), `F`(화덕불꽃), `E`(계단), `M`(미니맵 켜기/끄기), `R`(새 청부), `?`(도움말)가 정상 작동합니다.
 - **테스트 실행**: 브라우저에서 `tests.html`을 열거나, `monster-hunter-roguelike` 폴더에서 `bun tests.js`를 실행하세요.
 

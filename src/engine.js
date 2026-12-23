@@ -9,6 +9,8 @@
   var Marsh = NS.Marsh || (typeof require === 'function' ? require('./marsh.js') : null);
   var MarshRules = NS.MarshRules || (typeof require === 'function' ? require('./marsh-rules.js') : null);
   var Ferryman = NS.Ferryman || (typeof require === 'function' ? require('./ferryman.js') : null);
+  var Progress = NS.Progress || (typeof require === 'function' ? require('./progress.js') : null);
+  var Waypoint = NS.Waypoint || (typeof require === 'function' ? require('./waypoint.js') : null);
   var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
 
   var MAX_FLOOR = 5;
@@ -19,6 +21,14 @@
   var BURN_TURNS = 3;
   var PIN_TURNS_NORMAL = 2;
   var PIN_TURNS_BOSS = 1;
+  var emberPerkDef = Content && Content.getPerkById ? Content.getPerkById('ember_mark') : null;
+  var turnPerkDef = Content && Content.getPerkById ? Content.getPerkById('turning_blade') : null;
+  var EMBER_MARK_TURNS = emberPerkDef && emberPerkDef.markTurns ? emberPerkDef.markTurns : 3;
+  var EMBER_MARK_BONUS = emberPerkDef && emberPerkDef.bonusDamage ? emberPerkDef.bonusDamage : 7;
+  var TURNING_BLADE_TURNS = turnPerkDef && turnPerkDef.windowTurns ? turnPerkDef.windowTurns : 2;
+  var TURNING_BLADE_BONUS = turnPerkDef && turnPerkDef.bonusDamage ? turnPerkDef.bonusDamage : 7;
+  var rhythmPerkDef = Content && Content.getPerkById ? Content.getPerkById('hunters_rhythm') : null;
+  var HUNTERS_RHYTHM_BOLT_BONUS = rhythmPerkDef && rhythmPerkDef.boltDamage ? rhythmPerkDef.boltDamage : 3;
   var EVENT_FIRE_AT = 'fire_at';
   var BOLT_ORDER = ['normal', 'fire', 'barbed'];
 
@@ -172,6 +182,9 @@
     }
     if (hasPerk(player, 'bogstrider')) {
       rootReduction += 1;
+    }
+    if (hasPerk(player, 'hunters_rhythm')) {
+      crossbowDamage += HUNTERS_RHYTHM_BOLT_BONUS;
     }
     if (hasPerk(player, 'steady_hands')) {
       crossbowDamage += 4;
@@ -329,6 +342,14 @@
     if (hasPerk(player, 'headsman') && monster.hp * 2 < monster.maxHp) {
       raw += MarshRules ? MarshRules.HEADSMAN_BONUS : 5;
     }
+    var emberMarkActive = (monster.emberMarkTurns || 0) > 0;
+    if (emberMarkActive) {
+      raw += EMBER_MARK_BONUS;
+    }
+    var turningBladeActive = hasPerk(player, 'turning_blade') && (player.swapBonusTurns || 0) > 0;
+    if (turningBladeActive) {
+      raw += TURNING_BLADE_BONUS;
+    }
     var oilActive = player.oilCharges[player.blade] > 0;
     var damage;
     if (effective) {
@@ -342,7 +363,9 @@
     return {
       damage: damage,
       effective: effective,
-      oilActive: oilActive
+      oilActive: oilActive,
+      emberMarkActive: emberMarkActive,
+      turningBladeActive: turningBladeActive
     };
   }
 
@@ -395,20 +418,31 @@
     }
     var unlocked = Array.isArray(options.unlocked) ? options.unlocked.slice() : [];
     var difficulty = options.difficulty === 'easy' ? 'easy' : 'normal';
-    var startHp = difficulty === 'easy' ? 63 : 42;
+    var progressApi = NS.Progress || Progress;
+    var kitDef = progressApi ? progressApi.resolveStartingKit(options.kit, unlocked) : null;
+    var kitId = kitDef ? kitDef.id : 'prisoner';
+    var startHp = difficulty === 'easy'
+      ? (kitDef ? kitDef.easyHp : 63)
+      : (kitDef ? kitDef.hp : 42);
+    var startStamina = kitDef ? kitDef.maxStamina : 10;
 
     var state = {
       seed: seedStr,
       rng: rng,
       difficulty: difficulty,
+      kit: kitId,
       floorSeeds: floorSeeds,
       contract: contract,
       areaIndex: 0,
       areaKills: 0,
+      bossesSlain: 0,
       floor: 1,
       turns: 0,
       kills: 0,
-      status: 'playing', // 'playing' | 'levelup' | 'village' | 'dead' | 'victory'
+      status: 'playing', // 'playing' | 'levelup' | 'waypoint' | 'village' | 'dead' | 'victory'
+      waypointDone: false,
+      pendingWaypoint: null,
+      meritAwarded: false,
       causeOfDeath: null,
       causeOfDeathInfo: null,
       hintFlags: {
@@ -434,22 +468,22 @@
         y: 0,
         hp: startHp,
         maxHp: startHp,
-        stamina: 10,
-        maxStamina: 10,
+        stamina: startStamina,
+        maxStamina: startStamina,
         toxicity: 0,
         level: 1,
         xp: 0,
         nextXp: 35,
         blade: 'steel',
         oilCharges: { steel: 0, silver: 0 },
-        potions: 2,
-        oils: 2,
-        crossbowLoaded: true,
-        loadedBolt: 'normal',
+        potions: kitDef ? kitDef.potions : 2,
+        oils: kitDef ? kitDef.oils : 2,
+        crossbowLoaded: kitDef ? !!kitDef.crossbowLoaded : true,
+        loadedBolt: kitDef ? kitDef.loadedBolt : 'normal',
         selectedBolt: 'normal',
-        bolts: 5,
-        boltsFire: 0,
-        boltsBarbed: 0,
+        bolts: kitDef ? kitDef.bolts : 5,
+        boltsFire: kitDef ? kitDef.boltsFire : 0,
+        boltsBarbed: kitDef ? kitDef.boltsBarbed : 0,
         coins: 0,
         upgrades: {
           steel: 0,
@@ -458,7 +492,7 @@
           crossbow: 0,
           antler_charm: 0
         },
-        baseDamage: 7,
+        baseDamage: kitDef ? kitDef.baseDamage : 7,
         baseArmor: 0,
         facing: { dx: 1, dy: 0 },
         rootedTurns: 0,
@@ -730,6 +764,7 @@
       kind: monster.kind,
       bossIndex: monster.bossIndex,
       isBoss: !!monster.isBoss,
+      countKill: !!(countKill || monster.isBoss),
       phase: monster.phase || 1,
       intangibleTurns: monster.intangibleTurns || 0,
       fromX: fromX,
@@ -737,6 +772,7 @@
     });
 
     if (monster.isBoss) {
+      state.bossesSlain = (state.bossesSlain || 0) + 1;
       var curArea = getCurrentArea(state);
       var unlockedList = Array.isArray(state.unlocked) ? state.unlocked : [];
 
@@ -843,10 +879,14 @@
     player.maxHp += 5;
     player.hp = Math.min(player.maxHp, player.hp + 8);
 
+    var unlocked = Array.isArray(state.unlocked) ? state.unlocked : [];
     var pool = [];
     for (var i = 0; i < Content.PERKS.length; i++) {
       var pkDef = Content.PERKS[i];
       var minFloor = pkDef.minFloor || 1;
+      if (pkDef.requiresUnlock && unlocked.indexOf(pkDef.requiresUnlock) === -1) {
+        continue;
+      }
       if (state.floor >= minFloor && !hasPerk(player, pkDef.id)) {
         pool.push(pkDef);
       }
@@ -936,6 +976,12 @@
     }
 
     var calc = computePlayerMeleeDamage(state, monster);
+    if (calc.emberMarkActive) {
+      monster.emberMarkTurns = 0;
+    }
+    if (calc.turningBladeActive) {
+      delete player.swapBonusTurns;
+    }
     monster.hp = Math.max(0, monster.hp - calc.damage);
     monster.awake = true;
 
@@ -1305,6 +1351,7 @@
     }
 
     var hasPitchHeart = hasPerk(player, 'pitch_heart');
+    var hasEmberMark = hasPerk(player, 'ember_mark');
     var hitCount = 0;
     var hitIds = {};
     for (var i = 0; i < cone.length; i++) {
@@ -1357,6 +1404,18 @@
             y: m.y,
             size: MapGen.getMonsterSize(m),
             textKey: 'canvas.burn',
+            tone: 'fire'
+          });
+        }
+        if (hasEmberMark) {
+          m.emberMarkTurns = EMBER_MARK_TURNS;
+          m._emberFresh = true;
+          addLog(state, 'log.ember_mark_applied', monsterParams(m), 'fire');
+          pushEvent(events, 'float_text', {
+            x: m.x,
+            y: m.y,
+            size: MapGen.getMonsterSize(m),
+            textKey: 'canvas.marked',
             tone: 'fire'
           });
         }
@@ -1541,7 +1600,12 @@
       return true;
     }
 
-    var dmg = Ferryman ? Ferryman.applyStuckBonus(stats.crossbowDamage, hitMonster) : stats.crossbowDamage;
+    var boltRaw = stats.crossbowDamage;
+    if ((hitMonster.emberMarkTurns || 0) > 0) {
+      boltRaw += EMBER_MARK_BONUS;
+      hitMonster.emberMarkTurns = 0;
+    }
+    var dmg = Ferryman ? Ferryman.applyStuckBonus(boltRaw, hitMonster) : boltRaw;
     hitMonster.hp = Math.max(0, hitMonster.hp - dmg);
     hitMonster.awake = true;
 
@@ -1578,6 +1642,33 @@
         fromY: player.y,
         grantXp: true
       });
+      if (hasPerk(player, 'hunters_rhythm') && !player.crossbowLoaded) {
+        var rhythmType = player.selectedBolt || 'normal';
+        if (getBoltCount(player, rhythmType) <= 0) {
+          if (getBoltCount(player, 'normal') > 0) rhythmType = 'normal';
+          else if (getBoltCount(player, 'fire') > 0) rhythmType = 'fire';
+          else if (getBoltCount(player, 'barbed') > 0) rhythmType = 'barbed';
+          else rhythmType = null;
+        }
+        if (rhythmType) {
+          var rRem = getBoltCount(player, rhythmType) - 1;
+          setBoltCount(player, rhythmType, rRem);
+          player.crossbowLoaded = true;
+          player.loadedBolt = rhythmType;
+          if (rRem <= 0 && rhythmType !== 'normal') {
+            player.selectedBolt = 'normal';
+          } else {
+            player.selectedBolt = rhythmType;
+          }
+          addLog(state, 'log.hunters_rhythm_reload', { boltType: rhythmType, bolts: rRem }, 'good');
+          pushEvent(events, 'float_text', {
+            x: player.x,
+            y: player.y,
+            textKey: 'canvas.reloaded',
+            tone: 'good'
+          });
+        }
+      }
     } else {
       cancelSlingerAimOnDamage(state, hitMonster, events);
       checkBossPhase2(state, hitMonster, events);
@@ -1708,6 +1799,28 @@
       player.rootedTurns = Math.max(0, player.rootedTurns - 1);
       if (player.rootedTurns === 0) {
         addLog(state, 'log.root_freed', {}, 'info');
+      }
+    }
+
+    // Turning Blade swap window countdown
+    if (actionType !== 'swap_blade' && (player.swapBonusTurns || 0) > 0) {
+      var nextSwapTurns = Math.max(0, player.swapBonusTurns - 1);
+      if (nextSwapTurns > 0) {
+        player.swapBonusTurns = nextSwapTurns;
+      } else {
+        delete player.swapBonusTurns;
+      }
+    }
+
+    // Ember Mark countdown on living monsters (skip marks applied on this exact turn)
+    if (state.map && Array.isArray(state.map.monsters)) {
+      for (var emi = 0; emi < state.map.monsters.length; emi++) {
+        var em = state.map.monsters[emi];
+        if (em._emberFresh) {
+          delete em._emberFresh;
+        } else if (em.hp > 0 && (em.emberMarkTurns || 0) > 0) {
+          em.emberMarkTurns = Math.max(0, em.emberMarkTurns - 1);
+        }
       }
     }
 
@@ -2903,6 +3016,9 @@
         return { acted: false, events: events };
       }
       player.blade = targetBlade;
+      if (hasPerk(player, 'turning_blade')) {
+        player.swapBonusTurns = TURNING_BLADE_TURNS;
+      }
       acted = true;
       addLog(state, 'log.blade_swap', { bladeKey: targetBlade }, 'info');
       pushEvent(events, 'blade_swap', { blade: targetBlade });
@@ -2992,6 +3108,11 @@
           : 'floor.note.default';
         addLog(state, noteKey, {}, 'story');
         pushEvent(events, 'descend', { floor: state.floor });
+        var waypointApi = NS.Waypoint || Waypoint;
+        if (waypointApi && waypointApi.shouldTriggerWaypoint(state)) {
+          waypointApi.openWaypoint(state);
+          pushEvent(events, 'waypoint_open', { floor: state.floor });
+        }
       }
     }
 
@@ -3002,7 +3123,7 @@
     state.turns += 1;
     recomputeFov(state);
 
-    // If victory, death, levelup, or stairs descent happened, skip monster counter-turn on this tick
+    // If victory, death, levelup, waypoint, or stairs descent happened, skip monster counter-turn on this tick
     if (state.status === 'playing' && !descended) {
       for (var tStep = 0; tStep < turnCost && state.status === 'playing'; tStep++) {
         if (tStep > 0) {
@@ -3016,7 +3137,25 @@
       }
     }
 
+    // Never leave transient _emberFresh flag on any monster after stepTurn returns
+    if (state.map && Array.isArray(state.map.monsters)) {
+      for (var cf = 0; cf < state.map.monsters.length; cf++) {
+        if (state.map.monsters[cf]._emberFresh) {
+          delete state.map.monsters[cf]._emberFresh;
+        }
+      }
+    }
+
     return { acted: true, events: events };
+  }
+
+  function chooseWaypoint(state, index) {
+    var waypointApi = NS.Waypoint || Waypoint;
+    if (!waypointApi) return { ok: false, reason: 'missing_waypoint' };
+    return waypointApi.chooseWaypoint(state, index, {
+      addLog: addLog,
+      recomputeFov: recomputeFov
+    });
   }
 
   NS.Engine = {
@@ -3027,10 +3166,15 @@
     BURN_TURNS: BURN_TURNS,
     PIN_TURNS_NORMAL: PIN_TURNS_NORMAL,
     PIN_TURNS_BOSS: PIN_TURNS_BOSS,
+    EMBER_MARK_TURNS: EMBER_MARK_TURNS,
+    EMBER_MARK_BONUS: EMBER_MARK_BONUS,
+    TURNING_BLADE_TURNS: TURNING_BLADE_TURNS,
+    TURNING_BLADE_BONUS: TURNING_BLADE_BONUS,
     EVENT_FIRE_AT: EVENT_FIRE_AT,
     createGame: createGame,
     stepTurn: stepTurn,
     choosePerk: choosePerk,
+    chooseWaypoint: chooseWaypoint,
     cycleBoltType: cycleBoltType,
     getBoltCount: getBoltCount,
     setBoltCount: setBoltCount,

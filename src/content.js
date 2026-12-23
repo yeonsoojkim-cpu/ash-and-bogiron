@@ -406,6 +406,32 @@
       tag: 'VIT',
       minFloor: 6,
       summary: 'Once per floor, a killing blow leaves you at 1 HP and heals 10.'
+    },
+    {
+      id: 'ember_mark',
+      name: 'Ember Mark',
+      tag: 'FIR',
+      requiresUnlock: 'perk_ember_mark',
+      markTurns: 3,
+      bonusDamage: 7,
+      summary: 'Fire skill marks hit foes for 3 turns; the next melee or bolt hit deals +7 and consumes the mark.'
+    },
+    {
+      id: 'turning_blade',
+      name: 'Turning Blade',
+      tag: 'ATK',
+      requiresUnlock: 'perk_turning_blade',
+      windowTurns: 2,
+      bonusDamage: 7,
+      summary: 'The first melee hit within 2 turns after swapping blades deals +7 damage.'
+    },
+    {
+      id: 'hunters_rhythm',
+      name: 'Hunter\'s Rhythm',
+      tag: 'BOW',
+      requiresUnlock: 'perk_hunters_rhythm',
+      boltDamage: 3,
+      summary: 'Crossbow +3 damage; killing an enemy with a bolt reloads it for free if a bolt is left.'
     }
   ];
 

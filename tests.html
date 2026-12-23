@@ -69,6 +69,9 @@
   <script src="src/i18n.js"></script>
   <script src="src/input.js"></script>
   <script src="src/content.js"></script>
+  <script src="src/progress.js"></script>
+  <script src="src/waypoint.js"></script>
+  <script src="src/bestiary.js"></script>
   <script src="src/fov.js"></script>
   <script src="src/mapgen.js"></script>
   <script src="src/marsh.js"></script>
@@ -89,16 +92,18 @@
   <script src="src/tests-core.js"></script>
   <script src="src/tests-decor.js"></script>
   <script src="src/tests-tutorial.js"></script>
+  <script src="src/tests-progress.js"></script>
   <script>
     (function () {
       var coreSummary = window.AshBogiron.TestsCore.runAllTests();
       var decorSummary = window.AshBogiron.TestsDecor.runAllTests();
       var tutorialSummary = window.AshBogiron.TestsTutorial.runAllTests();
+      var progressSummary = window.AshBogiron.TestsProgress.runAllTests();
       var summary = {
-        total: coreSummary.total + decorSummary.total + tutorialSummary.total,
-        passed: coreSummary.passed + decorSummary.passed + tutorialSummary.passed,
-        failed: coreSummary.failed + decorSummary.failed + tutorialSummary.failed,
-        results: coreSummary.results.concat(decorSummary.results, tutorialSummary.results)
+        total: coreSummary.total + decorSummary.total + tutorialSummary.total + progressSummary.total,
+        passed: coreSummary.passed + decorSummary.passed + tutorialSummary.passed + progressSummary.passed,
+        failed: coreSummary.failed + decorSummary.failed + tutorialSummary.failed + progressSummary.failed,
+        results: coreSummary.results.concat(decorSummary.results, tutorialSummary.results, progressSummary.results)
       };
       var summaryEl = document.getElementById('summary');
       var resultsEl = document.getElementById('results');

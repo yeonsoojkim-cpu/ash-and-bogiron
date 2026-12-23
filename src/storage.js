@@ -9,6 +9,9 @@
   var HINTS_ENABLED_KEY = 'ash_bogiron_hints_v1';
   var DIFFICULTY_KEY = 'ash_bogiron_difficulty_v1';
   var EARLY_DEATHS_KEY = 'ash_bogiron_early_deaths_v1';
+  var MERIT_STORAGE_KEY = 'ash_bogiron_merit_v1';
+  var SELECTED_KIT_KEY = 'ash_bogiron_kit_v1';
+  var BESTIARY_STORAGE_KEY = 'ash_bogiron_bestiary_v1';
   var memoryFallback = null;
   var minimapFallback = true;
   var unlocksFallback = [];
@@ -16,6 +19,9 @@
   var hintsEnabledFallback = true;
   var difficultyFallback = 'normal';
   var earlyDeathsFallback = 0;
+  var meritFallback = { merit: 0, runsFinished: 0 };
+  var selectedKitFallback = 'prisoner';
+  var bestiaryFallback = {};
 
   function loadMinimapVisible(storageOverride) {
     var store = storageOverride !== undefined ? storageOverride : safeGetLocalStorage();
@@ -111,32 +117,39 @@
   }
 
   function loadUnlocks(storageOverride) {
-    var store = storageOverride !== undefined ? storageOverride : safeGetLocalStorage();
+    var hasOverride = storageOverride !== undefined;
+    var store = hasOverride ? storageOverride : safeGetLocalStorage();
     if (!store) return unlocksFallback.slice();
     try {
       var raw = store.getItem(UNLOCKS_STORAGE_KEY);
-      if (!raw) return unlocksFallback.slice();
+      if (!raw) return hasOverride ? [] : unlocksFallback.slice();
       var parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        unlocksFallback = normalizeUnlocksList(parsed);
-        return unlocksFallback.slice();
+        var clean = normalizeUnlocksList(parsed);
+        if (!hasOverride) {
+          unlocksFallback = clean;
+        }
+        return clean.slice();
       }
     } catch (err) {
-      return unlocksFallback.slice();
+      return hasOverride ? [] : unlocksFallback.slice();
     }
-    return unlocksFallback.slice();
+    return hasOverride ? [] : unlocksFallback.slice();
   }
 
   function grantUnlock(unlockId, storageOverride) {
     if (typeof unlockId !== 'string' || !unlockId) {
       return { unlocks: loadUnlocks(storageOverride), isNew: false };
     }
+    var hasOverride = storageOverride !== undefined;
     var current = loadUnlocks(storageOverride);
     var isNew = current.indexOf(unlockId) === -1;
     if (isNew) {
       current.push(unlockId);
-      unlocksFallback = current.slice();
-      var store = storageOverride !== undefined ? storageOverride : safeGetLocalStorage();
+      var store = hasOverride ? storageOverride : safeGetLocalStorage();
+      if (!hasOverride || !store) {
+        unlocksFallback = current.slice();
+      }
       if (store) {
         try {
           store.setItem(UNLOCKS_STORAGE_KEY, JSON.stringify(current));
@@ -296,6 +309,160 @@
     }
   }
 
+  function sanitizeMeritRecord(obj) {
+    if (!obj || typeof obj !== 'object') {
+      return { merit: 0, runsFinished: 0 };
+    }
+    var m = parseInt(obj.merit, 10);
+    var r = parseInt(obj.runsFinished, 10);
+    return {
+      merit: !isNaN(m) && isFinite(m) && m > 0 ? m : 0,
+      runsFinished: !isNaN(r) && isFinite(r) && r > 0 ? r : 0
+    };
+  }
+
+  function loadMerit(storageOverride) {
+    var hasOverride = storageOverride !== undefined;
+    var store = hasOverride ? storageOverride : safeGetLocalStorage();
+    if (!store) {
+      return { merit: meritFallback.merit, runsFinished: meritFallback.runsFinished };
+    }
+    try {
+      var raw = store.getItem(MERIT_STORAGE_KEY);
+      if (!raw) {
+        return hasOverride
+          ? { merit: 0, runsFinished: 0 }
+          : { merit: meritFallback.merit, runsFinished: meritFallback.runsFinished };
+      }
+      var parsed = JSON.parse(raw);
+      var clean = sanitizeMeritRecord(parsed);
+      if (!hasOverride) {
+        meritFallback = {
+          merit: Math.max(meritFallback.merit, clean.merit),
+          runsFinished: Math.max(meritFallback.runsFinished, clean.runsFinished)
+        };
+        return { merit: meritFallback.merit, runsFinished: meritFallback.runsFinished };
+      }
+      return clean;
+    } catch (err) {
+      return hasOverride
+        ? { merit: 0, runsFinished: 0 }
+        : { merit: meritFallback.merit, runsFinished: meritFallback.runsFinished };
+    }
+  }
+
+  function saveMerit(record, storageOverride) {
+    var hasOverride = storageOverride !== undefined;
+    var current = loadMerit(storageOverride);
+    var incoming = sanitizeMeritRecord(record);
+    var merged = {
+      merit: Math.max(current.merit, incoming.merit),
+      runsFinished: Math.max(current.runsFinished, incoming.runsFinished)
+    };
+    var store = hasOverride ? storageOverride : safeGetLocalStorage();
+    if (!hasOverride || !store) {
+      meritFallback = {
+        merit: Math.max(meritFallback.merit, merged.merit),
+        runsFinished: Math.max(meritFallback.runsFinished, merged.runsFinished)
+      };
+    }
+    if (!store) return false;
+    try {
+      store.setItem(MERIT_STORAGE_KEY, JSON.stringify(merged));
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function loadSelectedKit(storageOverride) {
+    var hasOverride = storageOverride !== undefined;
+    var store = hasOverride ? storageOverride : safeGetLocalStorage();
+    if (!store) return selectedKitFallback;
+    try {
+      var raw = store.getItem(SELECTED_KIT_KEY);
+      if (typeof raw === 'string' && raw.length > 0) {
+        if (!hasOverride) selectedKitFallback = raw;
+        return raw;
+      }
+      return hasOverride ? 'prisoner' : selectedKitFallback;
+    } catch (err) {
+      return hasOverride ? 'prisoner' : selectedKitFallback;
+    }
+  }
+
+  function saveSelectedKit(kitId, storageOverride) {
+    var hasOverride = storageOverride !== undefined;
+    var val = typeof kitId === 'string' && kitId.length > 0 ? kitId : 'prisoner';
+    var store = hasOverride ? storageOverride : safeGetLocalStorage();
+    if (!hasOverride || !store) {
+      selectedKitFallback = val;
+    }
+    if (!store) return false;
+    try {
+      store.setItem(SELECTED_KIT_KEY, val);
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function sanitizeBestiaryMap(raw) {
+    var out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    var keys = Object.keys(raw);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      var e = raw[k];
+      if (!e || typeof e !== 'object') continue;
+      var kills = parseInt(e.kills, 10);
+      var deaths = parseInt(e.deaths, 10);
+      kills = !isNaN(kills) && isFinite(kills) && kills > 0 ? kills : 0;
+      deaths = !isNaN(deaths) && isFinite(deaths) && deaths > 0 ? deaths : 0;
+      var seen = !!(e.seen || kills > 0 || deaths > 0);
+      if (seen) {
+        out[k] = { seen: true, kills: kills, deaths: deaths };
+      }
+    }
+    return out;
+  }
+
+  function loadBestiary(storageOverride) {
+    var hasOverride = storageOverride !== undefined;
+    var store = hasOverride ? storageOverride : safeGetLocalStorage();
+    if (!store) return sanitizeBestiaryMap(bestiaryFallback);
+    try {
+      var raw = store.getItem(BESTIARY_STORAGE_KEY);
+      if (!raw) {
+        return hasOverride ? {} : sanitizeBestiaryMap(bestiaryFallback);
+      }
+      var parsed = JSON.parse(raw);
+      var clean = sanitizeBestiaryMap(parsed);
+      if (!hasOverride) {
+        bestiaryFallback = clean;
+      }
+      return clean;
+    } catch (err) {
+      return hasOverride ? {} : sanitizeBestiaryMap(bestiaryFallback);
+    }
+  }
+
+  function saveBestiary(data, storageOverride) {
+    var hasOverride = storageOverride !== undefined;
+    var clean = sanitizeBestiaryMap(data);
+    var store = hasOverride ? storageOverride : safeGetLocalStorage();
+    if (!hasOverride || !store) {
+      bestiaryFallback = sanitizeBestiaryMap(clean);
+    }
+    if (!store) return false;
+    try {
+      store.setItem(BESTIARY_STORAGE_KEY, JSON.stringify(clean));
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
   function safeGetLocalStorage() {
     try {
       if (typeof root !== 'undefined' && root.localStorage) {
@@ -315,6 +482,9 @@
     HINTS_ENABLED_KEY: HINTS_ENABLED_KEY,
     DIFFICULTY_KEY: DIFFICULTY_KEY,
     EARLY_DEATHS_KEY: EARLY_DEATHS_KEY,
+    MERIT_STORAGE_KEY: MERIT_STORAGE_KEY,
+    SELECTED_KIT_KEY: SELECTED_KIT_KEY,
+    BESTIARY_STORAGE_KEY: BESTIARY_STORAGE_KEY,
     rankRun: rankRun,
     loadBestRun: loadBestRun,
     hasStoredBestRun: hasStoredBestRun,
@@ -332,7 +502,13 @@
     saveDifficulty: saveDifficulty,
     loadEarlyNormalDeaths: loadEarlyNormalDeaths,
     saveEarlyNormalDeaths: saveEarlyNormalDeaths,
-    recordRunForEasyOffer: recordRunForEasyOffer
+    recordRunForEasyOffer: recordRunForEasyOffer,
+    loadMerit: loadMerit,
+    saveMerit: saveMerit,
+    loadSelectedKit: loadSelectedKit,
+    saveSelectedKit: saveSelectedKit,
+    loadBestiary: loadBestiary,
+    saveBestiary: saveBestiary
   };
 
   if (typeof module !== 'undefined' && module.exports) {
