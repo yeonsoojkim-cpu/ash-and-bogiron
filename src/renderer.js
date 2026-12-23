@@ -110,10 +110,57 @@
       lastHoriz: 1
     };
 
+    var GROUND_MARGIN = 32;
+    var GROUND_REFRESH_MS = 100;
+    var GROUND_W = LOGICAL_W + GROUND_MARGIN * 2;
+    var GROUND_H = LOGICAL_H + GROUND_MARGIN * 2;
+    var groundLayer = null;
+
+    // On a computer that stays slow, draw at a lower resolution instead of stuttering
+    var SLOW_FRAME_MS = 28;
+    var SLOW_FRAME_COUNT = 60;
+    var scaleDrop = 0;
+    var paceLast = 0;
+    var paceSum = 0;
+    var paceCount = 0;
+
+    function watchPace(now) {
+      var gap = now - paceLast;
+      paceLast = now;
+      // Ignore pauses such as a hidden tab
+      if (!(gap > 0 && gap < 250)) return;
+      paceSum += gap;
+      paceCount++;
+      if (paceCount < SLOW_FRAME_COUNT) return;
+      if (paceSum / paceCount > SLOW_FRAME_MS && backingScale > 1) scaleDrop++;
+      paceSum = 0;
+      paceCount = 0;
+    }
+
+    // Offscreen copy of the marsh and forest ground; null where the browser can't make one
+    function getGroundLayer() {
+      if (typeof document === 'undefined' || !document.createElement || !ctx.drawImage) return null;
+      if (!groundLayer) {
+        var c = document.createElement('canvas');
+        var g = c && c.getContext ? c.getContext('2d') : null;
+        if (!g || !g.setTransform || !g.clearRect) return null;
+        groundLayer = { canvas: c, ctx: g, map: null, turns: -1, scale: 0, time: 0, camX: 0, camY: 0 };
+      }
+      if (groundLayer.canvas.width !== GROUND_W * backingScale) {
+        groundLayer.canvas.width = GROUND_W * backingScale;
+        groundLayer.canvas.height = GROUND_H * backingScale;
+        groundLayer.ctx.imageSmoothingEnabled = true;
+        groundLayer.ctx.imageSmoothingQuality = 'high';
+        groundLayer.map = null;
+      }
+      return groundLayer;
+    }
+
     function syncBackingStore() {
       var S = getSpritesApi();
       var dpr = typeof root !== 'undefined' && root.devicePixelRatio ? root.devicePixelRatio : 1;
       var nextScale = S ? S.computeBackingScale(dpr) : Math.max(2, Math.min(3, Math.ceil(dpr * 1.5)));
+      nextScale = Math.max(1, nextScale - scaleDrop);
       var targetW = LOGICAL_W * nextScale;
       var targetH = LOGICAL_H * nextScale;
       if (backingScale !== nextScale || canvas.width !== targetW || canvas.height !== targetH) {
@@ -6374,6 +6421,7 @@
       var showMinimap = options.showMinimap !== false && !state.isTutorial;
       var hintsEnabled = options.hintsEnabled !== false;
 
+      watchPace(now);
       syncBackingStore();
       var S = getSpritesApi();
       if (S && S.ensureLoaded) S.ensureLoaded();
@@ -6448,65 +6496,43 @@
         }
       }
       var seenTiles = [];
-      for (var y = startRow; y <= endRow; y++) {
-        for (var x = startCol; x <= endCol; x++) {
-          var i = y * w + x;
-          var vis = state.visible[i] === 1;
-          var exp = map.explored[i] === 1;
-          if (!vis && !exp) continue;
+      function scanGround(gx, gy, c0, c1, r0, r1, paint, seen, posts, troughs) {
+        for (var y = r0; y <= r1; y++) {
+          for (var x = c0; x <= c1; x++) {
+            var i = y * w + x;
+            var vis = state.visible[i] === 1;
+            var exp = map.explored[i] === 1;
+            if (!vis && !exp) continue;
 
-          var px = x * TILE_SIZE - camX;
-          var py = y * TILE_SIZE - camY;
-          var tile = map.tiles[i];
-          var hash = (x * 73 + y * 37) & 31;
+            var px = x * TILE_SIZE - gx;
+            var py = y * TILE_SIZE - gy;
+            var tile = map.tiles[i];
+            var hash = (x * 73 + y * 37) & 31;
 
-          var light = 0;
-          if (vis) {
-            var d = state.distMap[i];
-            var minLight = isForest ? 0.36 : isMarsh ? 0.32 : 0.18;
-            light = Math.max(minLight, Math.min(1, (1 - d / (stats.visionRadius + 1.6)) * flicker));
-            if (burningLights.length > 0) {
-              for (var bl = 0; bl < burningLights.length; bl++) {
-                var bd = Math.abs(burningLights[bl].x - x) + Math.abs(burningLights[bl].y - y);
-                if (bd <= 2) {
-                  var fBoost = bd === 0 ? 1 : bd === 1 ? 0.86 : 0.68;
-                  if (fBoost > light) light = fBoost;
+            var light = 0;
+            if (vis) {
+              var d = state.distMap[i];
+              var minLight = isForest ? 0.36 : isMarsh ? 0.32 : 0.18;
+              light = Math.max(minLight, Math.min(1, (1 - d / (stats.visionRadius + 1.6)) * flicker));
+              if (burningLights.length > 0) {
+                for (var bl = 0; bl < burningLights.length; bl++) {
+                  var bd = Math.abs(burningLights[bl].x - x) + Math.abs(burningLights[bl].y - y);
+                  if (bd <= 2) {
+                    var fBoost = bd === 0 ? 1 : bd === 1 ? 0.86 : 0.68;
+                    if (fBoost > light) light = fBoost;
+                  }
                 }
               }
             }
-          }
-          if (isMarsh || isForest) {
-            seenTiles.push({ x: x, y: y, i: i, px: px, py: py, light: light, dim: !vis, hash: hash });
-          }
+            if (isMarsh || isForest) {
+              seen.push({ x: x, y: y, i: i, px: px, py: py, light: light, dim: !vis, hash: hash });
+            }
 
-          if (tile === MapGen.TILE.WALL && !isMarsh && !isForest) {
-            var below = y + 1 < h ? map.tiles[i + w] : MapGen.TILE.WALL;
-            if (!drawPaintedWall(px, py, x, y, light, !vis, below !== MapGen.TILE.WALL, areaId)) {
-              drawWall(px, py, light, !vis, hash);
-            }
-            if (state.isTutorial && NS.Tutorial && NS.Tutorial.findClosedDoorAt(state, x, y)) {
-              drawTutorialBarredDoor(px, py, light, !vis);
-            }
-          } else if (tile === MapGen.TILE.STAIRS) {
-            if (!drawPaintedStairs(px, py, light, !vis)) drawStairs(px, py, light, !vis);
-          } else if (!isMarsh && tile === MapGen.TILE.WATER) {
-            drawDeepWater(px, py, x, y, light, !vis, now);
-            ctx.strokeStyle = !vis ? 'rgba(20, 38, 46, 0.5)' : 'rgba(14, 24, 28, 0.65)';
-            ctx.lineWidth = 1.5;
-            ctx.strokeRect(px + 0.5, py + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
-          } else {
-            // Marsh water/reeds and Forest grass/trees get plain ground here; their smooth shapes follow below
-            var wallAbove = !isMarsh && !isForest && y > 0 && map.tiles[i - w] === MapGen.TILE.WALL;
-            if (!drawPaintedFloor(px, py, x, y, light, !vis, wallAbove, areaId)) {
-              if (isMarsh) drawMarshFloor(px, py, light, !vis, hash);
-              else if (isForest) drawForestFloor(px, py, light, !vis, hash);
-              else drawFloor(px, py, light, !vis, hash);
-            }
             if (tile === MapGen.TILE.POST) {
-              visiblePosts.push({ x: x, y: y, light: light, exploredOnly: !vis });
+              posts.push({ x: x, y: y, light: light, exploredOnly: !vis });
             } else if (tile === MapGen.TILE.TROUGH) {
               var trRec = troughMap[x + ',' + y];
-              visibleTroughs.push({
+              troughs.push({
                 x: x,
                 y: y,
                 light: light,
@@ -6514,11 +6540,92 @@
                 refillTurns: trRec ? trRec.refillTurns || 0 : 0
               });
             }
+            if (!paint) continue;
+
+            if (tile === MapGen.TILE.WALL && !isMarsh && !isForest) {
+              var below = y + 1 < h ? map.tiles[i + w] : MapGen.TILE.WALL;
+              if (!drawPaintedWall(px, py, x, y, light, !vis, below !== MapGen.TILE.WALL, areaId)) {
+                drawWall(px, py, light, !vis, hash);
+              }
+              if (state.isTutorial && NS.Tutorial && NS.Tutorial.findClosedDoorAt(state, x, y)) {
+                drawTutorialBarredDoor(px, py, light, !vis);
+              }
+            } else if (tile === MapGen.TILE.STAIRS) {
+              if (!drawPaintedStairs(px, py, light, !vis)) drawStairs(px, py, light, !vis);
+            } else if (!isMarsh && tile === MapGen.TILE.WATER) {
+              drawDeepWater(px, py, x, y, light, !vis, now);
+              ctx.strokeStyle = !vis ? 'rgba(20, 38, 46, 0.5)' : 'rgba(14, 24, 28, 0.65)';
+              ctx.lineWidth = 1.5;
+              ctx.strokeRect(px + 0.5, py + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
+            } else {
+              // Marsh water/reeds and Forest grass/trees get plain ground here; their smooth shapes follow below
+              var wallAbove = !isMarsh && !isForest && y > 0 && map.tiles[i - w] === MapGen.TILE.WALL;
+              if (!drawPaintedFloor(px, py, x, y, light, !vis, wallAbove, areaId)) {
+                if (isMarsh) drawMarshFloor(px, py, light, !vis, hash);
+                else if (isForest) drawForestFloor(px, py, light, !vis, hash);
+                else drawFloor(px, py, light, !vis, hash);
+              }
+            }
           }
         }
+        if (!paint) return;
+        if (isMarsh) drawMarshShapes(state, seen, gx, gy, now);
+        if (isForest) drawForestShapes(state, seen, gx, gy, now);
       }
-      if (isMarsh) drawMarshShapes(state, seenTiles, camX, camY, now);
-      if (isForest) drawForestShapes(state, seenTiles, camX, camY, now);
+
+      var layer = isMarsh || isForest ? getGroundLayer() : null;
+      scanGround(camX, camY, startCol, endCol, startRow, endRow, !layer, seenTiles, visiblePosts, visibleTroughs);
+      if (layer) {
+        // Rounded shores are costly to clip, so this ground is painted once and reused for a moment
+        if (
+          layer.map !== map ||
+          layer.turns !== state.turns ||
+          layer.scale !== backingScale ||
+          now < layer.time ||
+          now - layer.time >= GROUND_REFRESH_MS ||
+          Math.abs(camX - layer.camX) > GROUND_MARGIN ||
+          Math.abs(camY - layer.camY) > GROUND_MARGIN
+        ) {
+          layer.map = map;
+          layer.turns = state.turns;
+          layer.scale = backingScale;
+          layer.time = now;
+          layer.camX = camX;
+          layer.camY = camY;
+          var gx = camX - GROUND_MARGIN;
+          var gy = camY - GROUND_MARGIN;
+          var viewCtx = ctx;
+          ctx = layer.ctx;
+          try {
+            ctx.setTransform(backingScale, 0, 0, backingScale, 0, 0);
+            ctx.clearRect(0, 0, GROUND_W, GROUND_H);
+            scanGround(
+              gx,
+              gy,
+              Math.max(0, Math.floor(gx / TILE_SIZE)),
+              Math.min(w - 1, Math.floor((gx + GROUND_W - 1) / TILE_SIZE)),
+              Math.max(0, Math.floor(gy / TILE_SIZE)),
+              Math.min(h - 1, Math.floor((gy + GROUND_H - 1) / TILE_SIZE)),
+              true,
+              [],
+              [],
+              []
+            );
+          } finally {
+            ctx = viewCtx;
+          }
+        }
+        // Whole device pixels and no smoothing: an exact copy, and much faster
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(
+          layer.canvas,
+          Math.round((layer.camX - camX - GROUND_MARGIN) * backingScale) / backingScale,
+          Math.round((layer.camY - camY - GROUND_MARGIN) * backingScale) / backingScale,
+          GROUND_W,
+          GROUND_H
+        );
+        ctx.imageSmoothingEnabled = true;
+      }
 
       // 1a. Scenery & additive glows (directly after ground & water, under gas, fire, items, warnings, creatures)
       if (DD && DD.drawSceneryAndGlows) {

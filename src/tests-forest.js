@@ -161,6 +161,22 @@
 
   var TESTS = [
     {
+      name: 'Renderer lowers its resolution only on a computer that stays slow',
+      run: function () {
+        function widthAfter(frameMs) {
+          var canvas = makeMockCanvas();
+          var r = NS.Renderer.createRenderer(canvas);
+          var st = Engine.createGame('PACE-1');
+          var full = canvas.width;
+          for (var f = 1; f <= 200; f++) r.render(st, f * frameMs, 'en');
+          return canvas.width / full;
+        }
+        assertEqual(widthAfter(16), 1, 'steady 60 fps keeps full resolution');
+        assertEqual(widthAfter(400), 1, 'pauses and hidden tabs are ignored');
+        assertEqual(widthAfter(50), 0.5, '20 fps halves the resolution');
+      }
+    },
+    {
       name: 'Forest generation guarantees over 300 seeds for Floors 10-12 (connectivity, counts, kinds, grass, items, start safety, troughs)',
       run: function () {
         var FC = Content.FOREST_CONFIG;
