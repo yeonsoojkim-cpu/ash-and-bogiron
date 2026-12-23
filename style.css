@@ -1316,6 +1316,17 @@ html[lang='ko'] .summary-val {
   margin-left: 6px;
 }
 
+.volume-bar {
+  width: 96px;
+  margin: 0 4px;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+
+.title-top-row {
+  align-items: center;
+}
+
 .sound-slider {
   display: inline-flex;
   align-items: center;

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ash &amp; Bogiron — Contract Roguelike</title>
-  <link rel="stylesheet" href="style.css?v=17" />
+  <link rel="stylesheet" href="style.css?v=18" />
 </head>
 <body>
   <div class="app-shell">
@@ -20,6 +20,7 @@
           <span data-lang-opt="ko">한국어</span> / <span data-lang-opt="en">English</span>
         </button>
         <button id="sound-toggle-top" class="btn lang-toggle" type="button" aria-pressed="true">♪</button>
+        <input id="volume-top" class="volume-bar" type="range" min="0" max="100" step="5" value="100" data-i18n-aria="ui.volume_aria" data-i18n-title="ui.volume_aria" />
         <button id="help-toggle-btn" class="btn" type="button" data-i18n="ui.help_btn">[?] Help</button>
         <button id="new-run-btn" class="btn" type="button" data-i18n="ui.title_btn">Title / Contract</button>
       </div>
@@ -173,6 +174,7 @@
     <div class="modal-box">
       <div class="title-top-row">
         <button id="sound-toggle-title" class="btn lang-toggle" type="button" aria-pressed="true">♪</button>
+        <input id="volume-title" class="volume-bar" type="range" min="0" max="100" step="5" value="100" data-i18n-aria="ui.volume_aria" data-i18n-title="ui.volume_aria" />
         <button id="lang-toggle-title" class="btn lang-toggle" type="button" data-i18n-aria="ui.lang_aria">
           <span data-lang-opt="ko">한국어</span> / <span data-lang-opt="en">English</span>
         </button>
@@ -515,36 +517,36 @@
     </div>
   </div>
 
-  <script src="src/rng.js?v=17"></script>
-  <script src="src/i18n.js?v=17"></script>
-  <script src="src/input.js?v=17"></script>
-  <script src="src/content.js?v=17"></script>
-  <script src="src/progress.js?v=17"></script>
-  <script src="src/waypoint.js?v=17"></script>
-  <script src="src/bestiary.js?v=17"></script>
-  <script src="src/fov.js?v=17"></script>
-  <script src="src/mapgen.js?v=17"></script>
-  <script src="src/marsh.js?v=17"></script>
-  <script src="src/marsh-rules.js?v=17"></script>
-  <script src="src/ferryman.js?v=17"></script>
-  <script src="src/forest.js?v=17"></script>
-  <script src="src/forest-rules.js?v=17"></script>
-  <script src="src/smith.js?v=17"></script>
-  <script src="src/route.js?v=17"></script>
-  <script src="src/skills.js?v=17"></script>
-  <script src="src/engine.js?v=17"></script>
-  <script src="src/village.js?v=17"></script>
-  <script src="src/storage.js?v=17"></script>
-  <script src="src/save.js?v=17"></script>
-  <script src="src/hints.js?v=17"></script>
-  <script src="src/tutorial.js?v=17"></script>
-  <script src="src/sprite-data.js?v=17"></script>
-  <script src="src/sprites.js?v=17"></script>
-  <script src="src/shoreline.js?v=17"></script>
-  <script src="src/decor.js?v=17"></script>
-  <script src="src/decor-draw.js?v=17"></script>
-  <script src="src/renderer.js?v=17"></script>
-  <script src="src/sound.js?v=17"></script>
-  <script src="src/app.js?v=17"></script>
+  <script src="src/rng.js?v=18"></script>
+  <script src="src/i18n.js?v=18"></script>
+  <script src="src/input.js?v=18"></script>
+  <script src="src/content.js?v=18"></script>
+  <script src="src/progress.js?v=18"></script>
+  <script src="src/waypoint.js?v=18"></script>
+  <script src="src/bestiary.js?v=18"></script>
+  <script src="src/fov.js?v=18"></script>
+  <script src="src/mapgen.js?v=18"></script>
+  <script src="src/marsh.js?v=18"></script>
+  <script src="src/marsh-rules.js?v=18"></script>
+  <script src="src/ferryman.js?v=18"></script>
+  <script src="src/forest.js?v=18"></script>
+  <script src="src/forest-rules.js?v=18"></script>
+  <script src="src/smith.js?v=18"></script>
+  <script src="src/route.js?v=18"></script>
+  <script src="src/skills.js?v=18"></script>
+  <script src="src/engine.js?v=18"></script>
+  <script src="src/village.js?v=18"></script>
+  <script src="src/storage.js?v=18"></script>
+  <script src="src/save.js?v=18"></script>
+  <script src="src/hints.js?v=18"></script>
+  <script src="src/tutorial.js?v=18"></script>
+  <script src="src/sprite-data.js?v=18"></script>
+  <script src="src/sprites.js?v=18"></script>
+  <script src="src/shoreline.js?v=18"></script>
+  <script src="src/decor.js?v=18"></script>
+  <script src="src/decor-draw.js?v=18"></script>
+  <script src="src/renderer.js?v=18"></script>
+  <script src="src/sound.js?v=18"></script>
+  <script src="src/app.js?v=18"></script>
 </body>
 </html>

@@ -91,12 +91,12 @@
             data[k] = String(v);
           }
         };
-        assert(JSON.stringify(Storage.loadSound(store)) === '{"on":true,"music":60,"fx":60}', 'default');
-        Storage.saveSound({ on: false, music: 0, fx: 250 }, store);
-        assert(JSON.stringify(Storage.loadSound(store)) === '{"on":false,"music":0,"fx":100}', 'saved');
+        assert(JSON.stringify(Storage.loadSound(store)) === '{"on":true,"volume":100,"music":60,"fx":60}', 'default');
+        Storage.saveSound({ on: false, volume: 35, music: 0, fx: 250 }, store);
+        assert(JSON.stringify(Storage.loadSound(store)) === '{"on":false,"volume":35,"music":0,"fx":100}', 'saved');
         data[Storage.SOUND_STORAGE_KEY] = '{broken';
         assert(Storage.loadSound(store).on === true, 'broken data');
-        ['ui.sound_on', 'ui.sound_off', 'help.sound_music', 'help.sound_fx', 'help.ctrl_sound'].forEach(function (k) {
+        ['ui.volume_aria', 'ui.sound_on', 'ui.sound_off', 'help.sound_music', 'help.sound_fx', 'help.ctrl_sound'].forEach(function (k) {
           assert(I18n.t('en', k) !== k && I18n.t('ko', k) !== k && I18n.t('en', k) !== I18n.t('ko', k), k);
         });
       }

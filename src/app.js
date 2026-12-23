@@ -206,6 +206,7 @@
     var soundSettings = NS.Storage.loadSound();
     var musicSlider = document.getElementById('sound-music');
     var fxSlider = document.getElementById('sound-fx');
+    var volumeBars = [document.getElementById('volume-top'), document.getElementById('volume-title')];
 
     function prefersReducedMotion() {
       try {
@@ -339,6 +340,11 @@
         b.textContent = t(soundSettings.on ? 'ui.sound_on' : 'ui.sound_off');
         b.setAttribute('aria-pressed', soundSettings.on ? 'true' : 'false');
       });
+      volumeBars.forEach(function (bar) {
+        if (!bar) return;
+        // The bar drops to zero while sound is off
+        bar.value = soundSettings.on ? soundSettings.volume : 0;
+      });
       if (musicSlider) musicSlider.value = soundSettings.music;
       if (fxSlider) fxSlider.value = soundSettings.fx;
     }
@@ -352,7 +358,8 @@
     }
 
     function toggleSound() {
-      changeSound({ on: !soundSettings.on });
+      // Switching on from a zeroed bar must be audible
+      changeSound({ on: !soundSettings.on, volume: soundSettings.volume || 50 });
     }
 
     function setDifficultyChoice(diff) {
@@ -2601,6 +2608,18 @@
       b.addEventListener('click', function () {
         toggleSound();
         b.blur();
+      });
+    });
+    volumeBars.forEach(function (bar) {
+      if (!bar) return;
+      bar.addEventListener('input', function () {
+        var v = +bar.value;
+        changeSound({ on: v > 0, volume: v });
+      });
+      // Sample sound on release, then give the keys back to the game
+      bar.addEventListener('change', function () {
+        NS.Sound.sfx('sword');
+        if (getCurrentScreen() !== 'title') bar.blur();
       });
     });
     if (musicSlider) {

@@ -161,12 +161,12 @@ function trackFor(state, onTitle, area) {
 }
 
 // ---- The game's one player. Browsers allow sound only after a click or key press. ----
-let ctx = null, synth = null, want = null, playing = null, settings = {on:true, music:60, fx:60};
-const level = v => v / 60;
+let ctx = null, synth = null, want = null, playing = null, settings = {on:true, volume:100, music:60, fx:60};
+const level = v => (v / 60) * (settings.volume / 100);
 function apply() {
  if (!synth) return;
  synth.setVolumes(settings.on ? level(settings.music) : 0, settings.on ? level(settings.fx) : 0);
- const next = settings.on && settings.music > 0 ? want : null;
+ const next = settings.on && settings.music > 0 && settings.volume > 0 ? want : null;
  if (next === playing) return;
  playing = next;
  if (next) synth.play(next); else synth.stop();
@@ -180,7 +180,7 @@ function unlock() {
   apply();
  } catch (err) { ctx = synth = null; }
 }
-function setSettings(next) { settings = {on:!!next.on, music:next.music, fx:next.fx}; apply(); }
+function setSettings(next) { settings = {on:!!next.on, volume:next.volume, music:next.music, fx:next.fx}; apply(); }
 function setTrack(name) { if (name !== want) { want = name; apply(); } }
 function sfx(name, wait) { if (synth && settings.on && settings.fx > 0 && ctx.state === 'running') synth.sfx(name, wait); }
 function playTurn(events, action, acted) { soundsForTurn(events, action, acted).forEach(x => sfx(x.name, x.wait)); }

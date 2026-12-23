@@ -13,7 +13,7 @@
   var SELECTED_KIT_KEY = 'ash_bogiron_kit_v1';
   var BESTIARY_STORAGE_KEY = 'ash_bogiron_bestiary_v1';
   var SOUND_STORAGE_KEY = 'ash_bogiron_sound_v1';
-  var soundFallback = { on: true, music: 60, fx: 60 };
+  var soundFallback = { on: true, volume: 100, music: 60, fx: 60 };
   var memoryFallback = null;
   var minimapFallback = true;
   var unlocksFallback = [];
@@ -57,11 +57,11 @@
   }
 
   function cleanSound(raw) {
-    function vol(v) {
-      return typeof v === 'number' && isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : 60;
+    function vol(v, dflt) {
+      return typeof v === 'number' && isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : dflt;
     }
     var r = raw && typeof raw === 'object' ? raw : {};
-    return { on: r.on !== false, music: vol(r.music), fx: vol(r.fx) };
+    return { on: r.on !== false, volume: vol(r.volume, 100), music: vol(r.music, 60), fx: vol(r.fx, 60) };
   }
 
   function loadSound(storageOverride) {
