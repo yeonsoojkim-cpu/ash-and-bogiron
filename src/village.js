@@ -3,6 +3,7 @@
 
   var NS = (root.AshBogiron = root.AshBogiron || {});
   var Content = NS.Content || (typeof require === 'function' ? require('./content.js') : null);
+  var Route = NS.Route || (typeof require === 'function' ? require('./route.js') : null);
   var Engine = NS.Engine || (typeof require === 'function' ? require('./engine.js') : null);
 
   function ensureUpgrades(player) {
@@ -239,10 +240,23 @@
       return { ok: true, outcome: 'victory', floor: state.floor, coins: state.player.coins || 0 };
     }
 
+    var routeApi = NS.Route || Route;
+    var hasRouteCfg = !!(routeApi && routeApi.getAreaRouteConfig(nextArea.id));
+    var chosenRoute = 'safe';
+    if (hasRouteCfg) {
+      if (options.route === 'risky' || options.route === 'safe') {
+        chosenRoute = options.route;
+      } else {
+        chosenRoute = routeApi.getRouteForArea(state, nextArea.id);
+      }
+      routeApi.setRouteForArea(state, nextArea.id, chosenRoute);
+    }
+
     state.areaIndex = curIdx + 1;
     state.areaKills = 0;
     state.floor = nextArea.firstFloor;
     state.village = null;
+    state.pendingRoute = null;
     state.pendingRoots = [];
     state.pendingAims = [];
     state.pendingBursts = [];
@@ -256,6 +270,9 @@
     state.player.y = state.map.startPos.y;
     Engine.recomputeFov(state);
 
+    if (hasRouteCfg) {
+      Engine.addLog(state, 'log.route.' + nextArea.id + '.' + chosenRoute, {}, 'story');
+    }
     var noteKey =
       state.floor - 1 < Content.FLOOR_NOTES.length
         ? 'floor.note.' + (state.floor - 1)
@@ -269,7 +286,8 @@
       ok: true,
       outcome: 'next_area',
       floor: state.floor,
-      areaIndex: state.areaIndex
+      areaIndex: state.areaIndex,
+      route: chosenRoute
     };
   }
 

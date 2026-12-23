@@ -14,7 +14,8 @@
     playing: true,
     levelup: true,
     waypoint: true,
-    village: true
+    village: true,
+    route: true
   };
   var VALID_BOLT_TYPES = {
     normal: true,
@@ -326,10 +327,42 @@
         areaIndex: state.village.areaIndex || 0,
         contractCoins: state.village.contractCoins || 0,
         killCoins: state.village.killCoins || 0,
+        routeBonusCoins: state.village.routeBonusCoins || 0,
         totalEarned: state.village.totalEarned || 0,
         rested: !!state.village.rested,
         areaUnlockId: state.village.areaUnlockId || null,
         earnedUnlockId: state.village.earnedUnlockId || null
+      };
+    }
+
+    var routesCopy = {};
+    if (state.routes && typeof state.routes === 'object') {
+      for (var rk2 in state.routes) {
+        if (
+          Object.prototype.hasOwnProperty.call(state.routes, rk2) &&
+          (state.routes[rk2] === 'safe' || state.routes[rk2] === 'risky')
+        ) {
+          routesCopy[rk2] = state.routes[rk2];
+        }
+      }
+    }
+
+    var routeBonusPaidCopy = {};
+    var hasRouteBonusPaid = false;
+    if (state.routeBonusPaid && typeof state.routeBonusPaid === 'object') {
+      for (var bp in state.routeBonusPaid) {
+        if (Object.prototype.hasOwnProperty.call(state.routeBonusPaid, bp) && state.routeBonusPaid[bp]) {
+          routeBonusPaidCopy[bp] = true;
+          hasRouteBonusPaid = true;
+        }
+      }
+    }
+
+    var pendingRouteCopy = null;
+    if (state.status === 'route' && state.pendingRoute && typeof state.pendingRoute === 'object') {
+      pendingRouteCopy = {
+        areaId: String(state.pendingRoute.areaId || ''),
+        areaIndex: isFiniteInt(state.pendingRoute.areaIndex) ? state.pendingRoute.areaIndex : 0
       };
     }
 
@@ -377,6 +410,8 @@
           : null,
       spawnedGearIds: spawnedGearIds,
       unlocked: Array.isArray(state.unlocked) ? state.unlocked.slice() : [],
+      routes: routesCopy,
+      pendingRoute: pendingRouteCopy,
       village: villageCopy,
       pendingPerkIds: pendingPerkIds,
       pendingRoots: pendingRoots,
@@ -442,6 +477,9 @@
       }
     };
 
+    if (hasRouteBonusPaid) {
+      payload.routeBonusPaid = routeBonusPaidCopy;
+    }
     if (pendingFloods.length > 0) {
       payload.pendingFloods = pendingFloods;
     }
@@ -667,19 +705,62 @@
       };
     }
 
-    // Validate village data when status === 'village'
+    // Validate village data when status === 'village' or 'route'
     var village = null;
-    if (data.status === 'village') {
+    if (data.status === 'village' || data.status === 'route') {
       if (!data.village || typeof data.village !== 'object') return null;
       village = {
         areaIndex: isFiniteInt(data.village.areaIndex) ? data.village.areaIndex : data.areaIndex,
         contractCoins: isFiniteInt(data.village.contractCoins) ? data.village.contractCoins : 0,
         killCoins: isFiniteInt(data.village.killCoins) ? data.village.killCoins : 0,
+        routeBonusCoins: isFiniteInt(data.village.routeBonusCoins) ? data.village.routeBonusCoins : 0,
         totalEarned: isFiniteInt(data.village.totalEarned) ? data.village.totalEarned : 0,
         rested: !!data.village.rested,
         areaUnlockId: typeof data.village.areaUnlockId === 'string' ? data.village.areaUnlockId : null,
         earnedUnlockId: typeof data.village.earnedUnlockId === 'string' ? data.village.earnedUnlockId : null
       };
+    }
+
+    // Validate pendingRoute when status === 'route'
+    var pendingRoute = null;
+    if (data.status === 'route') {
+      if (
+        !data.pendingRoute ||
+        typeof data.pendingRoute !== 'object' ||
+        typeof data.pendingRoute.areaId !== 'string' ||
+        !data.pendingRoute.areaId ||
+        !isFiniteInt(data.pendingRoute.areaIndex)
+      ) {
+        return null;
+      }
+      pendingRoute = {
+        areaId: data.pendingRoute.areaId,
+        areaIndex: data.pendingRoute.areaIndex
+      };
+    }
+
+    var restoredRoutes = {};
+    if (data.routes && typeof data.routes === 'object') {
+      for (var rrKey in data.routes) {
+        if (
+          Object.prototype.hasOwnProperty.call(data.routes, rrKey) &&
+          (data.routes[rrKey] === 'safe' || data.routes[rrKey] === 'risky')
+        ) {
+          restoredRoutes[rrKey] = data.routes[rrKey];
+        }
+      }
+    }
+
+    var restoredRouteBonusPaid = {};
+    if (data.routeBonusPaid && typeof data.routeBonusPaid === 'object') {
+      for (var rbpKey in data.routeBonusPaid) {
+        if (
+          Object.prototype.hasOwnProperty.call(data.routeBonusPaid, rbpKey) &&
+          data.routeBonusPaid[rbpKey]
+        ) {
+          restoredRouteBonusPaid[rbpKey] = true;
+        }
+      }
     }
 
     // Rebuild monsters & map by ID so pendingAims can share exact object references
@@ -1071,6 +1152,9 @@
           ? Object.assign({}, data.spawnedGearIds)
           : {},
       unlocked: Array.isArray(data.unlocked) ? data.unlocked.slice() : [],
+      routes: restoredRoutes,
+      routeBonusPaid: restoredRouteBonusPaid,
+      pendingRoute: pendingRoute,
       village: village,
       pendingPerks: pendingPerks,
       pendingRoots: pendingRoots,

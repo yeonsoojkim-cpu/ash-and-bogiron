@@ -6,13 +6,15 @@ var TestsDecor = require('./src/tests-decor.js');
 var TestsTutorial = require('./src/tests-tutorial.js');
 var TestsProgress = require('./src/tests-progress.js');
 var TestsForest = require('./src/tests-forest.js');
+var TestsRoute = require('./src/tests-route.js');
 
 var suites = [
   TestsCore.runAllTests(),
   TestsDecor.runAllTests(),
   TestsTutorial.runAllTests(),
   TestsProgress.runAllTests(),
-  TestsForest.runAllTests()
+  TestsForest.runAllTests(),
+  TestsRoute.runAllTests()
 ];
 var total = 0;
 var passed = 0;

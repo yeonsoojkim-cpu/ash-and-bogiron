@@ -139,6 +139,19 @@
       return null;
     }
 
+    if (ctx.screen === 'route') {
+      if (code === 'Digit1' || code === 'Numpad1' || (!code && key === '1')) {
+        return { type: 'choose_route', index: 0, preventDefault: true };
+      }
+      if (code === 'Digit2' || code === 'Numpad2' || (!code && key === '2')) {
+        return { type: 'choose_route', index: 1, preventDefault: true };
+      }
+      if (code === 'Escape' || key === 'Escape') {
+        return { type: 'cancel_route', preventDefault: true };
+      }
+      return scroll ? { type: 'noop', preventDefault: true } : null;
+    }
+
     if (ctx.screen === 'waypoint') {
       if (code === 'Digit1' || code === 'Numpad1' || (!code && key === '1')) {
         return { type: 'choose_waypoint', index: 0, preventDefault: true };

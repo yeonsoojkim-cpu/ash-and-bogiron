@@ -14,6 +14,7 @@
   var Smith = NS.Smith || (typeof require === 'function' ? require('./smith.js') : null);
   var Progress = NS.Progress || (typeof require === 'function' ? require('./progress.js') : null);
   var Waypoint = NS.Waypoint || (typeof require === 'function' ? require('./waypoint.js') : null);
+  var Route = NS.Route || (typeof require === 'function' ? require('./route.js') : null);
   var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
 
   var MAX_FLOOR = 5;
@@ -393,44 +394,52 @@
     }
     var areas = getAreas(state, areasOverride);
     var area = Content.getAreaForFloor(floor, areas);
+    var map;
     if (area && area.id === 'drowned_marsh') {
       if (area.bossKind === 'ferryman' && floor === area.lastFloor && Ferryman) {
-        return Ferryman.generateFerrymanFloor(floorRng, floor, {
+        map = Ferryman.generateFerrymanFloor(floorRng, floor, {
           ownedGear: ownedGear,
           spawnedGearIds: state.spawnedGearIds
         });
-      }
-      if (Marsh) {
-        return Marsh.generateMarshFloor(floorRng, floor, {
+      } else if (Marsh) {
+        map = Marsh.generateMarshFloor(floorRng, floor, {
           ownedGear: ownedGear,
           spawnedGearIds: state.spawnedGearIds
         });
       }
     }
-    if (area && area.id === 'ash_forest' && Forest) {
+    if (!map && area && area.id === 'ash_forest' && Forest) {
       if (area.bossKind === 'smith' && floor === area.lastFloor) {
-        return Forest.generateSmithArena(floorRng, floor, {
+        map = Forest.generateSmithArena(floorRng, floor, {
+          ownedGear: ownedGear,
+          spawnedGearIds: state.spawnedGearIds,
+          runSeed: state.seed
+        });
+      } else {
+        map = Forest.generateForestFloor(floorRng, floor, {
           ownedGear: ownedGear,
           spawnedGearIds: state.spawnedGearIds,
           runSeed: state.seed
         });
       }
-      return Forest.generateForestFloor(floorRng, floor, {
+    }
+    if (!map) {
+      var isBossFloor = area ? !!(area.bossKind && floor === area.lastFloor) : floor === MAX_FLOOR;
+      var bossKind = area && area.bossKind ? area.bossKind : 'boss';
+      map = MapGen.generateFloor(floorRng, floor, {
+        bossName: state.contract.bossName,
+        bossIndex: state.contract.bossIndex,
+        bossKind: bossKind,
+        isBossFloor: isBossFloor,
         ownedGear: ownedGear,
-        spawnedGearIds: state.spawnedGearIds,
-        runSeed: state.seed
+        spawnedGearIds: state.spawnedGearIds
       });
     }
-    var isBossFloor = area ? !!(area.bossKind && floor === area.lastFloor) : floor === MAX_FLOOR;
-    var bossKind = area && area.bossKind ? area.bossKind : 'boss';
-    return MapGen.generateFloor(floorRng, floor, {
-      bossName: state.contract.bossName,
-      bossIndex: state.contract.bossIndex,
-      bossKind: bossKind,
-      isBossFloor: isBossFloor,
-      ownedGear: ownedGear,
-      spawnedGearIds: state.spawnedGearIds
-    });
+    var routeApi = NS.Route || Route;
+    if (routeApi && area) {
+      routeApi.applyRouteToFloor(state, map, area.id, floor);
+    }
+    return map;
   }
 
   function createGame(seed, options) {
@@ -465,9 +474,12 @@
       floor: 1,
       turns: 0,
       kills: 0,
-      status: 'playing', // 'playing' | 'levelup' | 'waypoint' | 'village' | 'dead' | 'victory'
+      status: 'playing', // 'playing' | 'levelup' | 'waypoint' | 'village' | 'route' | 'dead' | 'victory'
       waypointDone: false,
       pendingWaypoint: null,
+      routes: {},
+      routeBonusPaid: {},
+      pendingRoute: null,
       meritAwarded: false,
       causeOfDeath: null,
       causeOfDeathInfo: null,
@@ -904,7 +916,10 @@
             ? state.contract.rewardCoins
             : Content.REWARD_COINS[state.contract.rewardIndex] || 0;
       var killCoins = state.areaKills || 0;
-      var totalEarned = contractCoins + killCoins;
+      var routeApi = NS.Route || Route;
+      var routeBonusCoins =
+        routeApi && curArea ? routeApi.claimVillageBonusCoins(state, curArea.id) : 0;
+      var totalEarned = contractCoins + killCoins + routeBonusCoins;
       state.player.coins = (state.player.coins || 0) + totalEarned;
 
       var areaUnlockId = curArea && curArea.unlockId ? curArea.unlockId : null;
@@ -915,6 +930,7 @@
         areaIndex: curArea ? curArea.index : (typeof state.areaIndex === 'number' ? state.areaIndex : 0),
         contractCoins: contractCoins,
         killCoins: killCoins,
+        routeBonusCoins: routeBonusCoins,
         totalEarned: totalEarned,
         rested: false,
         areaUnlockId: areaUnlockId,
@@ -929,6 +945,7 @@
         areaIndex: state.village.areaIndex,
         contractCoins: contractCoins,
         killCoins: killCoins,
+        routeBonusCoins: routeBonusCoins,
         totalEarned: totalEarned,
         areaUnlockId: areaUnlockId,
         earnedUnlockId: earnedUnlockId

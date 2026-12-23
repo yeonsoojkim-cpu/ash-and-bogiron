@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ash &amp; Bogiron — Contract Roguelike</title>
-  <link rel="stylesheet" href="style.css?v=14" />
+  <link rel="stylesheet" href="style.css?v=15" />
 </head>
 <body>
   <div class="app-shell">
@@ -314,6 +314,21 @@
     </div>
   </div>
 
+  <!-- Two Roads Choice Overlay (Leaving Village) -->
+  <div id="route-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="route-title">
+    <div class="modal-box waypoint-modal route-modal">
+      <div class="title-header">
+        <h1 id="route-title" style="font-size:20px;">TWO ROADS</h1>
+        <p id="route-story" class="waypoint-story"></p>
+      </div>
+      <div id="route-cards" class="perk-cards route-cards"></div>
+      <div class="route-footer">
+        <span class="route-sub" data-i18n="route.subtitle">Press 1 or 2 (or click a card). Esc to go back.</span>
+        <button id="route-back-btn" class="btn" type="button" data-i18n="route.back_btn">Back to the village</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Bestiary Overlay -->
   <div id="bestiary-overlay" class="overlay overlay-top hidden" role="dialog" aria-modal="true" aria-labelledby="bestiary-title">
     <div class="modal-box bestiary-modal">
@@ -490,33 +505,34 @@
     </div>
   </div>
 
-  <script src="src/rng.js?v=14"></script>
-  <script src="src/i18n.js?v=14"></script>
-  <script src="src/input.js?v=14"></script>
-  <script src="src/content.js?v=14"></script>
-  <script src="src/progress.js?v=14"></script>
-  <script src="src/waypoint.js?v=14"></script>
-  <script src="src/bestiary.js?v=14"></script>
-  <script src="src/fov.js?v=14"></script>
-  <script src="src/mapgen.js?v=14"></script>
-  <script src="src/marsh.js?v=14"></script>
-  <script src="src/marsh-rules.js?v=14"></script>
-  <script src="src/ferryman.js?v=14"></script>
-  <script src="src/forest.js?v=14"></script>
-  <script src="src/forest-rules.js?v=14"></script>
-  <script src="src/smith.js?v=14"></script>
-  <script src="src/engine.js?v=14"></script>
-  <script src="src/village.js?v=14"></script>
-  <script src="src/storage.js?v=14"></script>
-  <script src="src/save.js?v=14"></script>
-  <script src="src/hints.js?v=14"></script>
-  <script src="src/tutorial.js?v=14"></script>
-  <script src="src/sprite-data.js?v=14"></script>
-  <script src="src/sprites.js?v=14"></script>
-  <script src="src/shoreline.js?v=14"></script>
-  <script src="src/decor.js?v=14"></script>
-  <script src="src/decor-draw.js?v=14"></script>
-  <script src="src/renderer.js?v=14"></script>
-  <script src="src/app.js?v=14"></script>
+  <script src="src/rng.js?v=15"></script>
+  <script src="src/i18n.js?v=15"></script>
+  <script src="src/input.js?v=15"></script>
+  <script src="src/content.js?v=15"></script>
+  <script src="src/progress.js?v=15"></script>
+  <script src="src/waypoint.js?v=15"></script>
+  <script src="src/bestiary.js?v=15"></script>
+  <script src="src/fov.js?v=15"></script>
+  <script src="src/mapgen.js?v=15"></script>
+  <script src="src/marsh.js?v=15"></script>
+  <script src="src/marsh-rules.js?v=15"></script>
+  <script src="src/ferryman.js?v=15"></script>
+  <script src="src/forest.js?v=15"></script>
+  <script src="src/forest-rules.js?v=15"></script>
+  <script src="src/smith.js?v=15"></script>
+  <script src="src/route.js?v=15"></script>
+  <script src="src/engine.js?v=15"></script>
+  <script src="src/village.js?v=15"></script>
+  <script src="src/storage.js?v=15"></script>
+  <script src="src/save.js?v=15"></script>
+  <script src="src/hints.js?v=15"></script>
+  <script src="src/tutorial.js?v=15"></script>
+  <script src="src/sprite-data.js?v=15"></script>
+  <script src="src/sprites.js?v=15"></script>
+  <script src="src/shoreline.js?v=15"></script>
+  <script src="src/decor.js?v=15"></script>
+  <script src="src/decor-draw.js?v=15"></script>
+  <script src="src/renderer.js?v=15"></script>
+  <script src="src/app.js?v=15"></script>
 </body>
 </html>

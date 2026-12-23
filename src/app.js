@@ -96,6 +96,12 @@
       waypointOverlay: document.getElementById('waypoint-overlay'),
       waypointCards: document.getElementById('waypoint-cards'),
 
+      routeOverlay: document.getElementById('route-overlay'),
+      routeTitle: document.getElementById('route-title'),
+      routeStory: document.getElementById('route-story'),
+      routeCards: document.getElementById('route-cards'),
+      routeBackBtn: document.getElementById('route-back-btn'),
+
       bestiaryOverlay: document.getElementById('bestiary-overlay'),
       bestiaryKnownBadge: document.getElementById('bestiary-known-badge'),
       bestiaryCloseBtn: document.getElementById('bestiary-close-btn'),
@@ -803,6 +809,21 @@
             escapeHtml(t('kit.' + state.kit + '.name')) +
             '</strong></div>'
           : '';
+      var takenRoutes = NS.Route ? NS.Route.getTakenRoutes(state) : [];
+      var routesRow =
+        takenRoutes.length > 0
+          ? '<div class="end-row end-row-full"><span>' +
+            escapeHtml(t('end.roads_taken')) +
+            '</span><strong>' +
+            escapeHtml(
+              takenRoutes
+                .map(function (r) {
+                  return t(r.nameKey);
+                })
+                .join(' · ')
+            ) +
+            '</strong></div>'
+          : '';
       els.endStats.innerHTML =
         '<div class="end-row"><span>' +
         escapeHtml(t('end.difficulty')) +
@@ -832,6 +853,7 @@
         state.turns +
         '</strong></div>' +
         kitRow +
+        routesRow +
         causeRow;
 
       if (els.endTipBox && els.endTipText) {
@@ -942,11 +964,37 @@
           : t('village.subtitle');
       }
       els.villageCoins.textContent = t('village.coins_val', { coins: p.coins || 0 });
-      els.villageBreakdown.textContent = t(isSecondVillage ? 'village.breakdown_boss' : 'village.breakdown', {
-        contract: vInfo.contractCoins || 0,
-        kills: vInfo.killCoins || 0,
-        total: vInfo.totalEarned || 0
-      });
+      var routeBonus = vInfo.routeBonusCoins || 0;
+      if (routeBonus > 0) {
+        var bonusArea = NS.Content.getAreaByIndex(vInfo.areaIndex || 0, NS.Engine.getAreas(state));
+        var bonusRoadName = bonusArea ? t('route.' + bonusArea.id + '.risky.name') : '';
+        els.villageBreakdown.innerHTML =
+          '<div>' +
+          escapeHtml(
+            t('village.breakdown_boss_base', {
+              contract: vInfo.contractCoins || 0,
+              kills: vInfo.killCoins || 0
+            })
+          ) +
+          '</div><div class="village-breakdown-route">' +
+          escapeHtml(
+            t('village.breakdown_route', {
+              road: bonusRoadName,
+              bonus: routeBonus,
+              total: vInfo.totalEarned || 0
+            })
+          ) +
+          '</div>';
+      } else {
+        els.villageBreakdown.textContent = t(
+          isSecondVillage ? 'village.breakdown_boss' : 'village.breakdown',
+          {
+            contract: vInfo.contractCoins || 0,
+            kills: vInfo.killCoins || 0,
+            total: vInfo.totalEarned || 0
+          }
+        );
+      }
 
       if (vInfo.earnedUnlockId && els.villageUnlockBanner) {
         els.villageUnlockBanner.textContent = t('village.unlock_banner', {
@@ -1172,6 +1220,7 @@
       els.endOverlay.classList.add('hidden');
       els.helpOverlay.classList.add('hidden');
       els.perkOverlay.classList.add('hidden');
+      if (els.routeOverlay) els.routeOverlay.classList.add('hidden');
       if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
       if (els.tutorialCompleteOverlay) els.tutorialCompleteOverlay.classList.add('hidden');
 
@@ -1264,6 +1313,7 @@
       els.helpOverlay.classList.add('hidden');
       els.perkOverlay.classList.add('hidden');
       if (els.waypointOverlay) els.waypointOverlay.classList.add('hidden');
+      if (els.routeOverlay) els.routeOverlay.classList.add('hidden');
       if (els.bestiaryOverlay) els.bestiaryOverlay.classList.add('hidden');
       if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
       if (els.tutorialPanel) els.tutorialPanel.classList.add('hidden');
@@ -1301,6 +1351,7 @@
       els.helpOverlay.classList.add('hidden');
       els.perkOverlay.classList.add('hidden');
       if (els.waypointOverlay) els.waypointOverlay.classList.add('hidden');
+      if (els.routeOverlay) els.routeOverlay.classList.add('hidden');
       if (els.bestiaryOverlay) els.bestiaryOverlay.classList.add('hidden');
       if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
       if (els.tutorialPanel) els.tutorialPanel.classList.add('hidden');
@@ -1330,6 +1381,7 @@
       els.endOverlay.classList.add('hidden');
       els.perkOverlay.classList.add('hidden');
       if (els.waypointOverlay) els.waypointOverlay.classList.add('hidden');
+      if (els.routeOverlay) els.routeOverlay.classList.add('hidden');
       if (els.bestiaryOverlay) els.bestiaryOverlay.classList.add('hidden');
       els.helpOverlay.classList.add('hidden');
       if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
@@ -1914,6 +1966,51 @@
         }
       }
 
+      // Two Roads choice modal (leaving village)
+      if (els.routeOverlay && els.routeCards) {
+        if (state.status === 'route' && state.pendingRoute && NS.Route) {
+          var routeAreaId = state.pendingRoute.areaId;
+          if (els.routeTitle) els.routeTitle.textContent = t('route.' + routeAreaId + '.title');
+          if (els.routeStory) els.routeStory.textContent = t('route.' + routeAreaId + '.story');
+          var rChoices = NS.Route.getRouteChoices(state);
+          var rHtml = '';
+          for (var ri = 0; ri < rChoices.length; ri++) {
+            var rCh = rChoices[ri];
+            var tagCls = rCh.id === 'risky' ? 'perk-tag route-tag-risky' : 'perk-tag route-tag-safe';
+            var effLines = '';
+            for (var ei = 0; ei < rCh.effects.length; ei++) {
+              var ef = rCh.effects[ei];
+              effLines += '<div>' + escapeHtml(t(ef.key, ef.params)) + '</div>';
+            }
+            rHtml +=
+              '<button class="perk-card" type="button" data-route-index="' +
+              ri +
+              '">' +
+              '<div class="perk-card-head"><span class="perk-key">[' +
+              (ri + 1) +
+              ']</span><span class="' +
+              tagCls +
+              '">' +
+              escapeHtml(t(rCh.tagKey)) +
+              '</span></div>' +
+              '<div class="perk-card-title">' +
+              escapeHtml(t(rCh.titleKey)) +
+              '</div>' +
+              '<div class="perk-card-desc route-card-story">' +
+              escapeHtml(t(rCh.storyKey)) +
+              '</div>' +
+              '<div class="waypoint-card-preview route-card-effects">' +
+              effLines +
+              '</div></button>';
+          }
+          els.routeCards.innerHTML = rHtml;
+          if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
+          els.routeOverlay.classList.remove('hidden');
+        } else {
+          els.routeOverlay.classList.add('hidden');
+        }
+      }
+
       // End screen (never triggered by tutorial)
       if (!state.isTutorial && (state.status === 'dead' || state.status === 'victory') && !runRecorded) {
         runRecorded = true;
@@ -2070,6 +2167,15 @@
         return;
       }
       leaveConfirmOpen = false;
+      if (NS.Route && NS.Route.hasRouteChoiceForVillage(state)) {
+        var openRes = NS.Route.openRouteChoice(state);
+        if (openRes && openRes.ok) {
+          if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
+          persistCurrentRun();
+          updateHud();
+          return;
+        }
+      }
       var res = NS.Village.leaveVillage(state);
       if (!res.ok) return;
       if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
@@ -2080,6 +2186,33 @@
       }
       persistCurrentRun();
       updateHud();
+    }
+
+    function handleRouteChoice(index) {
+      if (!state || state.status !== 'route' || helpOpen || bestiaryOpen || !NS.Route) return;
+      var res = NS.Route.chooseRoute(state, index);
+      if (!res || !res.ok) return;
+      if (els.routeOverlay) els.routeOverlay.classList.add('hidden');
+      if (els.villageOverlay) els.villageOverlay.classList.add('hidden');
+      if (res.outcome === 'next_area') {
+        renderer.clearEffects();
+        renderer.snapCamera(state);
+        syncBestiary(state, []);
+      }
+      persistCurrentRun();
+      updateHud();
+    }
+
+    function handleRouteCancel() {
+      if (!state || state.status !== 'route' || helpOpen || bestiaryOpen || !NS.Route) return;
+      var res = NS.Route.cancelRouteChoice(state);
+      if (!res || !res.ok) return;
+      if (els.routeOverlay) els.routeOverlay.classList.add('hidden');
+      leaveConfirmOpen = false;
+      persistCurrentRun();
+      updateHud();
+      renderVillageScreen();
+      if (els.villageLeaveBtn) els.villageLeaveBtn.focus();
     }
 
     function setHelpTab(idx) {
@@ -2117,6 +2250,7 @@
       if (state.status === 'tutorial_complete') return 'tutorial_complete';
       if (state.status === 'dead' || state.status === 'victory') return 'end';
       if (state.status === 'village') return 'village';
+      if (state.status === 'route') return 'route';
       if (state.status === 'waypoint') return 'waypoint';
       if (state.status === 'levelup') return 'levelup';
       return 'playing';
@@ -2224,6 +2358,18 @@
         var btn = ev.target.closest('[data-waypoint-index]');
         if (!btn || btn.disabled) return;
         handleWaypointChoice(parseInt(btn.getAttribute('data-waypoint-index'), 10));
+      });
+    }
+    if (els.routeCards) {
+      els.routeCards.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-route-index]');
+        if (!btn || btn.disabled) return;
+        handleRouteChoice(parseInt(btn.getAttribute('data-route-index'), 10));
+      });
+    }
+    if (els.routeBackBtn) {
+      els.routeBackBtn.addEventListener('click', function () {
+        handleRouteCancel();
       });
     }
     if (els.tutSkipBtn) {
@@ -2464,6 +2610,10 @@
         handlePerkChoice(mapped.index);
       } else if (mapped.type === 'choose_waypoint') {
         handleWaypointChoice(mapped.index);
+      } else if (mapped.type === 'choose_route') {
+        handleRouteChoice(mapped.index);
+      } else if (mapped.type === 'cancel_route') {
+        handleRouteCancel();
       } else if (mapped.type === 'action') {
         dispatchAction(mapped.action);
       }

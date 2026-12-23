@@ -982,7 +982,40 @@
       'bestiary.attack.cinder': 'Melee ({atk} dmg). Unless killed by fire, collapses into an ash pile and rises after {reviveTurns} turns at half HP once.',
       'bestiary.lore.cinder': 'Charcoal burners. The wind turned.',
       'bestiary.attack.smith': 'Starts Hot (half dmg, fire immune). Marks a 3×3 hammer slam ({slamDamage} dmg; wider below half HP), throws a {shackleMin}–{shackleMax} tile shackle ({shackleDamage} dmg, 1t root), and hits for {atk} up close.',
-      'bestiary.lore.smith': 'Keeps the list of prisoners as an order book.'
+      'bestiary.lore.smith': 'Keeps the list of prisoners as an order book.',
+
+      'village.breakdown_boss_base': 'Earned: {contract} boss + {kills} kills',
+      'village.breakdown_route': '{road}: +{bonus} silver · Total: +{total} coins',
+
+      'end.roads_taken': 'Roads Taken',
+
+      'route.tag_safer': 'SAFER',
+      'route.tag_riskier': 'RISKIER',
+      'route.subtitle': 'Press 1 or 2 (or click a card). Esc to go back.',
+      'route.back_btn': 'Back to the village',
+      'route.drowned_marsh.title': 'TWO ROADS — DROWNED MARSH',
+      'route.drowned_marsh.story': 'Two ways leave the village for the marsh. Pick your footing before the fog closes.',
+      'route.drowned_marsh.safe.name': 'The causeway',
+      'route.drowned_marsh.safe.story': 'Dry feet, most of the way. The dead use it too.',
+      'route.drowned_marsh.safe.effect': 'Floors {first}–{last}: the marsh as it is.',
+      'route.drowned_marsh.risky.name': 'The flooded pits',
+      'route.drowned_marsh.risky.story': 'Old bogiron diggings. Half the tools are still down there, and so are the diggers.',
+      'route.ash_forest.title': 'TWO ROADS — ASH FOREST',
+      'route.ash_forest.story': 'Two tracks leave the landing for the burned wood. Pick which one you want under your boots.',
+      'route.ash_forest.safe.name': 'The charcoal road',
+      'route.ash_forest.safe.story': 'Wide cart ruts through the cinders. Easy to follow, easy to be followed.',
+      'route.ash_forest.safe.effect': 'Floors {first}–{last}: the forest as it is.',
+      'route.ash_forest.risky.name': 'The burned wood',
+      'route.ash_forest.risky.story': 'Still warm underfoot. Burners left packs when the wind turned.',
+      'route.eff_extra_monsters': '+{count} more monsters on each of floors {first}–{last}',
+      'route.eff_extra_potion': '+1 extra potion on floor {floor}',
+      'route.eff_extra_silver': '+{silver} silver in the next village',
+      'route.eff_boss_same': 'Floor {floor} boss: unchanged',
+
+      'log.route.drowned_marsh.safe': 'You take the causeway into the Drowned Marsh.',
+      'log.route.drowned_marsh.risky': 'You wade into the flooded pits of the Drowned Marsh.',
+      'log.route.ash_forest.safe': 'You follow the charcoal road into the Ash Forest.',
+      'log.route.ash_forest.risky': 'You cut through the burned wood into the Ash Forest.'
     },
 
     ko: {
@@ -1895,7 +1928,40 @@
       'bestiary.attack.cinder': '근접 {atk} 피해. 화염이 아닌 공격에 쓰러지면 잿더미가 되어 {reviveTurns}턴 뒤 절반 체력으로 한 번 되살아난다.',
       'bestiary.lore.cinder': '숯 굽던 이들. 바람의 방향이 바뀌었다.',
       'bestiary.attack.smith': '달궈진 상태(피해 절반, 화염 면역)로 시작한다. 3×3 망치 강타({slamDamage} 피해, 체력 절반 이하 확장), {shackleMin}~{shackleMax}칸 족쇄 던지기({shackleDamage} 피해, 1턴 속박), 근접 {atk} 타격을 쓴다.',
-      'bestiary.lore.smith': '죄수 명부를 주문 장부로 쓴다.'
+      'bestiary.lore.smith': '죄수 명부를 주문 장부로 쓴다.',
+
+      'village.breakdown_boss_base': '정산: 우두머리 보수 {contract} + 처치 수당 {kills}',
+      'village.breakdown_route': '{road}: 은화 +{bonus}닢 · 합계 +{total}닢',
+
+      'end.roads_taken': '지나온 길',
+
+      'route.tag_safer': '안전',
+      'route.tag_riskier': '위험',
+      'route.subtitle': '1, 2 키를 누르거나 카드를 눌러라. 아직은 마을로 돌아갈 수 있다.',
+      'route.back_btn': '마을로 돌아가기',
+      'route.drowned_marsh.title': '두 갈래 길 — 잠긴 늪',
+      'route.drowned_marsh.story': '마을에서 늪으로 이어지는 길은 둘이다. 안개가 닫히기 전에 발 디딜 곳을 골라라.',
+      'route.drowned_marsh.safe.name': '둑길',
+      'route.drowned_marsh.safe.story': '대체로 발은 안 젖는다. 죽은 것들도 이 길로 다닌다.',
+      'route.drowned_marsh.safe.effect': '{first}~{last}층: 평소와 같은 잠긴 늪.',
+      'route.drowned_marsh.risky.name': '잠긴 구덩이',
+      'route.drowned_marsh.risky.story': '옛 늪철 채굴장. 연장 절반이 아직 물밑에 있고, 캐던 자들도 거기 있다.',
+      'route.ash_forest.title': '두 갈래 길 — 잿빛 숲',
+      'route.ash_forest.story': '나루에서 불탄 숲으로 드는 길은 둘이다. 어느 쪽을 밟을지 골라라.',
+      'route.ash_forest.safe.name': '숯길',
+      'route.ash_forest.safe.story': '재 위로 넓게 패인 수레바퀴 자국. 따라가기 쉽고, 뒤쫓기기도 쉽다.',
+      'route.ash_forest.safe.effect': '{first}~{last}층: 평소와 같은 잿빛 숲.',
+      'route.ash_forest.risky.name': '타다 남은 숲',
+      'route.ash_forest.risky.story': '발밑이 아직 미지근하다. 바람이 바뀔 때 숯쟁이들이 짐을 버리고 갔다.',
+      'route.eff_extra_monsters': '{first}~{last}층마다 괴물 +{count}마리',
+      'route.eff_extra_potion': '{floor}층에 물약 1개 추가',
+      'route.eff_extra_silver': '다음 마을에서 은화 +{silver}닢',
+      'route.eff_boss_same': '{floor}층 우두머리: 변화 없음',
+
+      'log.route.drowned_marsh.safe': '둑길을 따라 잠긴 늪으로 들어선다.',
+      'log.route.drowned_marsh.risky': '잠긴 구덩이를 가로질러 잠긴 늪으로 들어선다.',
+      'log.route.ash_forest.safe': '숯길을 따라 잿빛 숲으로 들어선다.',
+      'log.route.ash_forest.risky': '타다 남은 숲을 헤쳐 잿빛 숲으로 들어선다.'
     }
   };
 

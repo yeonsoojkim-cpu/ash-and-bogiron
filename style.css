@@ -2084,3 +2084,57 @@ html[lang='ko'] .summary-val {
   color: #ffe399;
   font-weight: bold;
 }
+
+/* Two Roads choice overlay (reuses Wayside Shrine card look) */
+.route-modal {
+  max-width: 720px;
+}
+
+.route-cards {
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.route-tag-safe {
+  color: #93d693;
+  font-weight: bold;
+}
+
+.route-tag-risky {
+  color: #f0a846;
+  font-weight: bold;
+}
+
+.route-card-story {
+  font-style: italic;
+}
+
+.route-card-effects {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.route-footer {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.route-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.village-breakdown-route {
+  color: var(--gold);
+  margin-top: 1px;
+}
+
+/* The monospace fallback for Korean is a rough bitmap font */
+:lang(ko) .waypoint-card-preview {
+  font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+}
