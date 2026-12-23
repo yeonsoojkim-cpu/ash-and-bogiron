@@ -6,6 +6,8 @@
   var Content = NS.Content || (typeof require === 'function' ? require('./content.js') : null);
   var FOV = NS.FOV || (typeof require === 'function' ? require('./fov.js') : null);
   var MapGen = NS.MapGen || (typeof require === 'function' ? require('./mapgen.js') : null);
+  var Marsh = NS.Marsh || (typeof require === 'function' ? require('./marsh.js') : null);
+  var MarshRules = NS.MarshRules || (typeof require === 'function' ? require('./marsh-rules.js') : null);
   var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
 
   var MAX_FLOOR = 5;
@@ -28,7 +30,10 @@
   function getCurrentArea(state, areasOverride) {
     var areas = getAreas(state, areasOverride);
     if (state && typeof state.areaIndex === 'number' && areas[state.areaIndex]) {
-      return areas[state.areaIndex];
+      var byIdx = areas[state.areaIndex];
+      if (!state.floor || (state.floor >= byIdx.firstFloor && state.floor <= byIdx.lastFloor)) {
+        return byIdx;
+      }
     }
     return Content.getAreaForFloor(state ? state.floor : 1, areas);
   }
@@ -114,6 +119,8 @@
     var crossbowDamage = 9;
     var crossbowRange = 6;
     var boltSurviveChance = 0.5;
+    var waterStepNormal = false;
+    var marshBlastHalf = false;
 
     for (var g = 0; g < player.gear.length; g++) {
       var def = Content.getGearById(player.gear[g]);
@@ -129,6 +136,8 @@
       if (e.dodgeChance) dodgeChance += e.dodgeChance;
       if (e.rootReduction) rootReduction += e.rootReduction;
       if (e.visionBonus) visionRadius += e.visionBonus;
+      if (e.waterStepNormal) waterStepNormal = true;
+      if (e.marshBlastHalf) marshBlastHalf = true;
     }
 
     if (hasPerk(player, 'iron_stomach')) {
@@ -206,6 +215,8 @@
       crossbowDamage: crossbowDamage,
       crossbowRange: crossbowRange,
       boltSurviveChance: boltSurviveChance,
+      waterStepNormal: waterStepNormal,
+      marshBlastHalf: marshBlastHalf,
       maxBolts: MAX_BOLTS,
       maxSpecialBolts: MAX_SPECIAL_BOLTS
     };
@@ -313,6 +324,9 @@
     if (monster.category === 'cursed' && player.blade === 'silver') {
       raw += stats.cursedBonus;
     }
+    if (hasPerk(player, 'headsman') && monster.hp * 2 < monster.maxHp) {
+      raw += MarshRules ? MarshRules.HEADSMAN_BONUS : 5;
+    }
     var oilActive = player.oilCharges[player.blade] > 0;
     var damage;
     if (effective) {
@@ -339,7 +353,13 @@
     }
     var areas = getAreas(state, areasOverride);
     var area = Content.getAreaForFloor(floor, areas);
-    var isBossFloor = area ? floor === area.lastFloor : floor === MAX_FLOOR;
+    if (area && area.id === 'drowned_marsh' && Marsh) {
+      return Marsh.generateMarshFloor(floorRng, floor, {
+        ownedGear: ownedGear,
+        spawnedGearIds: state.spawnedGearIds
+      });
+    }
+    var isBossFloor = area ? !!(area.bossKind && floor === area.lastFloor) : floor === MAX_FLOOR;
     var bossKind = area && area.bossKind ? area.bossKind : 'boss';
     return MapGen.generateFloor(floorRng, floor, {
       bossName: state.contract.bossName,
@@ -381,6 +401,7 @@
       pendingPerks: null,
       pendingRoots: [],
       pendingAims: [],
+      pendingBursts: [],
       log: [],
       player: {
         x: 0,
@@ -447,6 +468,9 @@
     var player = state.player;
     var stats = getStats(player);
     var amount = options.ignoreArmor ? rawAmount : Math.max(1, rawAmount - stats.armor);
+    if (options.marshBlast && stats.marshBlastHalf) {
+      amount = Math.ceil(amount / 2);
+    }
     player.hp = Math.max(0, player.hp - amount);
     pushEvent(events, 'player_hit', {
       x: player.x,
@@ -459,6 +483,21 @@
       flightTiles: typeof options.flightTiles === 'number' ? options.flightTiles : 0
     });
     if (player.hp <= 0 && state.status !== 'dead') {
+      if (hasPerk(player, 'stubborn') && player.stubbornUsedFloor !== state.floor) {
+        player.stubbornUsedFloor = state.floor;
+        player.hp = 1;
+        var healAmt = Math.min(player.maxHp - player.hp, MarshRules ? MarshRules.STUBBORN_HEAL : 10);
+        player.hp += healAmt;
+        addLog(state, 'log.stubborn_save', { healed: healAmt }, 'level');
+        pushEvent(events, 'heal', { x: player.x, y: player.y, amount: healAmt });
+        pushEvent(events, 'float_text', {
+          x: player.x,
+          y: player.y,
+          textKey: 'canvas.stubborn',
+          tone: 'good'
+        });
+        return amount;
+      }
       state.status = 'dead';
       state.causeOfDeathInfo = causeInfo;
       state.causeOfDeath = I18n
@@ -503,9 +542,10 @@
     });
   }
 
-  function setSlingerAim(state, monster, dx, dy, tiles) {
+  function setSlingerAim(state, monster, dx, dy, tiles, kind) {
     clearSlingerAim(state, monster);
     var aim = {
+      kind: kind || 'slinger_stone',
       monsterId: monster.id,
       fromX: monster.x,
       fromY: monster.y,
@@ -552,7 +592,7 @@
     var h = map.height;
     if (
       MapGen.inBounds(startX, startY, w, h) &&
-      MapGen.isWalkableTile(map.tiles[MapGen.idx(startX, startY, w)]) &&
+      MapGen.isDryTile(map.tiles[MapGen.idx(startX, startY, w)]) &&
       !itemAt(state, startX, startY)
     ) {
       return { x: startX, y: startY };
@@ -587,7 +627,7 @@
         if (visited[ni]) continue;
         visited[ni] = 1;
         if (!MapGen.isWalkableTile(map.tiles[ni])) continue;
-        if (!itemAt(state, nx, ny)) {
+        if (MapGen.isDryTile(map.tiles[ni]) && !itemAt(state, nx, ny)) {
           var isPlayerPos = nx === state.player.x && ny === state.player.y;
           var isStairs = map.tiles[ni] === MapGen.TILE.STAIRS;
           if (!isPlayerPos && !isStairs) {
@@ -610,8 +650,14 @@
     var fromX = typeof opts.fromX === 'number' ? opts.fromX : state.player.x;
     var fromY = typeof opts.fromY === 'number' ? opts.fromY : state.player.y;
 
-    if (monster.kind === 'slinger') {
+    if (monster.aim) {
       clearSlingerAim(state, monster);
+    }
+    if (MarshRules) {
+      MarshRules.clearWispBursts(state, monster.id);
+    }
+    if (monster.kind === 'leech' && monster.latched) {
+      monster.latched = false;
     }
 
     if (countKill || monster.isBoss) {
@@ -638,6 +684,7 @@
     if (monster.isBoss) {
       state.pendingRoots = [];
       state.pendingAims = [];
+      state.pendingBursts = [];
       state.player.rootedTurns = 0;
 
       var curArea = getCurrentArea(state);
@@ -700,12 +747,16 @@
 
     var pool = [];
     for (var i = 0; i < Content.PERKS.length; i++) {
-      if (!hasPerk(player, Content.PERKS[i].id)) {
-        pool.push(Content.PERKS[i]);
+      var pkDef = Content.PERKS[i];
+      var minFloor = pkDef.minFloor || 1;
+      if (state.floor >= minFloor && !hasPerk(player, pkDef.id)) {
+        pool.push(pkDef);
       }
     }
     if (pool.length === 0) {
-      addLog(state, 'log.level_maxed', { level: player.level }, 'level');
+      player.maxHp += 6;
+      player.hp = Math.min(player.maxHp, player.hp + 6);
+      addLog(state, 'log.level_no_perks', { level: player.level }, 'level');
       pushEvent(events, 'levelup', { level: player.level, perks: [], x: player.x, y: player.y });
       return;
     }
@@ -827,6 +878,9 @@
 
     cancelSlingerAimOnDamage(state, monster, events);
     checkBossPhase2(state, monster, events);
+    if (MarshRules) {
+      MarshRules.breakLeechLatchOnDamage(state, monster, events, getMarshHooks());
+    }
 
     // Wraith becomes briefly intangible after taking a hit
     if (monster.kind === 'wraith') {
@@ -1089,11 +1143,16 @@
   function castFire(state, events) {
     var player = state.player;
     var stats = getStats(player);
+    if (MarshRules && !MarshRules.canCastFireHere(state)) {
+      addLog(state, 'log.fire_in_water', {}, 'warn');
+      return false;
+    }
     if (player.stamina < stats.fireCost) {
       addLog(state, 'log.fire_no_stamina', { cost: stats.fireCost }, 'warn');
       return false;
     }
 
+    var evStart = events.length;
     var cone = getFireConeTiles(state);
     player.stamina -= stats.fireCost;
     pushEvent(events, 'fire_cone', {
@@ -1119,6 +1178,7 @@
       return true;
     }
 
+    var hasPitchHeart = hasPerk(player, 'pitch_heart');
     var hitCount = 0;
     var hitIds = {};
     for (var i = 0; i < cone.length; i++) {
@@ -1159,6 +1219,20 @@
       } else {
         cancelSlingerAimOnDamage(state, m, events);
         checkBossPhase2(state, m, events);
+        if (MarshRules) {
+          MarshRules.breakLeechLatchOnDamage(state, m, events, getMarshHooks());
+        }
+        if (hasPitchHeart) {
+          m.burnTurns = Math.max(m.burnTurns || 0, MarshRules ? MarshRules.PITCH_HEART_BURN_TURNS : 2);
+          addLog(state, 'log.monster_burning', monsterParams(m), 'fire');
+          pushEvent(events, 'float_text', {
+            x: m.x,
+            y: m.y,
+            size: MapGen.getMonsterSize(m),
+            textKey: 'canvas.burn',
+            tone: 'fire'
+          });
+        }
         if (m.kind === 'wraith') {
           m.intangibleTurns = Content.MONSTERS.wraith.intangibleTurns;
           addLog(state, 'log.wraith_fire_mist', monsterParams(m), 'warn');
@@ -1174,6 +1248,9 @@
 
     if (hitCount === 0) {
       addLog(state, 'log.fire_empty', {}, 'fire');
+    }
+    if (MarshRules) {
+      MarshRules.processFireAtEvents(state, events, evStart, getMarshHooks());
     }
     return true;
   }
@@ -1221,6 +1298,7 @@
     }
 
     // Firing when loaded
+    var evStart = events.length;
     var firedBolt = player.loadedBolt || 'normal';
     var dx = player.facing && player.facing.dx ? player.facing.dx : 0;
     var dy = player.facing && player.facing.dy ? player.facing.dy : 0;
@@ -1329,6 +1407,9 @@
 
     if (!hitMonster) {
       addLog(state, 'log.crossbow_miss', {}, 'info');
+      if (MarshRules) {
+        MarshRules.processFireAtEvents(state, events, evStart, getMarshHooks());
+      }
       return true;
     }
 
@@ -1372,6 +1453,9 @@
     } else {
       cancelSlingerAimOnDamage(state, hitMonster, events);
       checkBossPhase2(state, hitMonster, events);
+      if (MarshRules) {
+        MarshRules.breakLeechLatchOnDamage(state, hitMonster, events, getMarshHooks());
+      }
       if (firedBolt === 'fire') {
         hitMonster.burnTurns = BURN_TURNS;
         addLog(state, 'log.monster_burning', monsterParams(hitMonster), 'fire');
@@ -1395,6 +1479,9 @@
           textKey: 'canvas.pinned',
           tone: 'good'
         });
+        if (hitMonster.kind === 'toad' && hitMonster.aim && MarshRules) {
+          MarshRules.cancelToadAimOnPin(state, hitMonster, events, getMarshHooks());
+        }
       }
       if (hitMonster.kind === 'wraith') {
         hitMonster.intangibleTurns = Content.MONSTERS.wraith.intangibleTurns;
@@ -1420,6 +1507,9 @@
       }
     }
 
+    if (MarshRules) {
+      MarshRules.processFireAtEvents(state, events, evStart, getMarshHooks());
+    }
     return true;
   }
 
@@ -1538,7 +1628,7 @@
         textKey: 'canvas.dodge',
         tone: 'good'
       });
-      return;
+      return { hit: false, damage: 0 };
     }
 
     var deathParams = monsterParams(monster);
@@ -1554,6 +1644,12 @@
     var strikeParams = monsterParams(monster);
     strikeParams.amount = dmg;
     addLog(state, 'log.monster_strike', strikeParams, 'danger');
+    return { hit: true, damage: dmg };
+  }
+
+  function canStepTileForMonster(monster, tile) {
+    if (MarshRules) return MarshRules.canMonsterStepOnTile(monster, tile);
+    return monster.phaseWalls || MapGen.isWalkableTile(tile);
   }
 
   function canMonsterEnter(state, monster, x, y, ignoreOtherMonsters) {
@@ -1565,7 +1661,7 @@
         var ty = y + dy;
         if (tx <= 0 || ty <= 0 || tx >= map.width - 1 || ty >= map.height - 1) return false;
         if (tx === state.player.x && ty === state.player.y) return false;
-        if (!monster.phaseWalls && !MapGen.isWalkableTile(map.tiles[MapGen.idx(tx, ty, map.width)])) {
+        if (!canStepTileForMonster(monster, map.tiles[MapGen.idx(tx, ty, map.width)])) {
           return false;
         }
         if (!ignoreOtherMonsters) {
@@ -1623,7 +1719,7 @@
       if (gx <= 0 || gy <= 0 || gx >= w - 1 || gy >= h - 1) continue;
       var gi = MapGen.idx(gx, gy, w);
       if (blocked[gi]) continue;
-      if (!MapGen.isWalkableTile(map.tiles[gi])) continue;
+      if (!canStepTileForMonster(monster, map.tiles[gi])) continue;
       if (dist[gi] !== -1) continue;
       dist[gi] = 0;
       qx[tail] = gx;
@@ -1645,7 +1741,7 @@
         var ni = MapGen.idx(nx, ny, w);
         if (dist[ni] !== -1) continue;
         if (blocked[ni]) continue;
-        if (!MapGen.isWalkableTile(map.tiles[ni])) continue;
+        if (!canStepTileForMonster(monster, map.tiles[ni])) continue;
         dist[ni] = cd + 1;
         qx[tail] = nx;
         qy[tail] = ny;
@@ -2284,6 +2380,9 @@
       } else {
         cancelSlingerAimOnDamage(state, hitMonster, events);
         checkBossPhase2(state, hitMonster, events);
+        if (MarshRules) {
+          MarshRules.breakLeechLatchOnDamage(state, hitMonster, events, getMarshHooks());
+        }
         if (hitMonster.kind === 'wraith') {
           hitMonster.intangibleTurns = Content.MONSTERS.wraith.intangibleTurns;
           addLog(state, 'log.wraith_turns_mist', monsterParams(hitMonster), 'warn');
@@ -2404,6 +2503,9 @@
     }
 
     checkBossPhase2(state, monster, events);
+    if (MarshRules) {
+      MarshRules.breakLeechLatchOnDamage(state, monster, events, getMarshHooks());
+    }
     if (monster.kind === 'wolf') {
       var fleeHp = Math.ceil(monster.maxHp * Content.MONSTERS.wolf.fleeThreshold);
       if (monster.hp <= fleeHp && !monster.fleeing) {
@@ -2414,19 +2516,75 @@
     return false;
   }
 
+  function onMonsterDamagedNonFatal(state, monster, events) {
+    cancelSlingerAimOnDamage(state, monster, events);
+    checkBossPhase2(state, monster, events);
+    if (MarshRules) {
+      MarshRules.breakLeechLatchOnDamage(state, monster, events, getMarshHooks());
+    }
+    if (monster.kind === 'wolf') {
+      var fleeHp = Math.ceil(monster.maxHp * Content.MONSTERS.wolf.fleeThreshold);
+      if (monster.hp <= fleeHp && !monster.fleeing) {
+        monster.fleeing = true;
+        addLog(state, 'log.wolf_flees', monsterParams(monster), 'info');
+        pushEvent(events, 'float_text', {
+          x: monster.x,
+          y: monster.y,
+          textKey: 'canvas.flee',
+          tone: 'warn'
+        });
+      }
+    }
+  }
+
+  var cachedMarshHooks = null;
+  function getMarshHooks() {
+    if (!cachedMarshHooks) {
+      cachedMarshHooks = {
+        addLog: addLog,
+        pushEvent: pushEvent,
+        damagePlayer: damagePlayer,
+        monsterParams: monsterParams,
+        monsterAt: monsterAt,
+        isVisible: isVisible,
+        handleMonsterDeath: handleMonsterDeath,
+        onMonsterDamagedNonFatal: onMonsterDamagedNonFatal,
+        monsterMeleePlayer: monsterMeleePlayer,
+        canMonsterEnter: canMonsterEnter,
+        stepMonsterToward: stepMonsterToward,
+        stepMonsterAway: stepMonsterAway,
+        isAlignedClearLine: isAlignedClearLine,
+        traceLineTiles: traceLineTiles,
+        setAim: setSlingerAim,
+        clearAim: clearSlingerAim
+      };
+    }
+    return cachedMarshHooks;
+  }
+
   function singleMonsterAction(state, monster, events) {
     if (state.status !== 'playing' || monster.hp <= 0) return;
 
     // Burn ticks at the start of each of the monster's own turns
+    var wasBurning = (monster.burnTurns || 0) > 0;
     if (applyMonsterBurnStart(state, monster, events)) {
       return;
     }
     if (state.status !== 'playing' || monster.hp <= 0) return;
 
+    // Burning monster standing in bog gas ignites it
+    if (wasBurning && MarshRules) {
+      MarshRules.checkBurningMonsterInGas(state, monster, events, getMarshHooks(), true);
+      if (state.status !== 'playing' || monster.hp <= 0) return;
+    }
+
     var isPinned = (monster.pinnedTurns || 0) > 0;
     if (isPinned) {
       monster.pinnedTurns -= 1;
     }
+
+    var prevX = monster.x;
+    var prevY = monster.y;
 
     if (monster.isBoss) {
       bossAct(state, monster, events, isPinned);
@@ -2447,11 +2605,14 @@
 
     if (monster.kind === 'slinger') {
       slingerAct(state, monster, events, isPinned);
-      return;
-    }
-
-    // Wolf fleeing behaviour when badly hurt
-    if (monster.kind === 'wolf') {
+    } else if (monster.kind === 'leech' && MarshRules) {
+      MarshRules.leechAct(state, monster, events, isPinned, getMarshHooks());
+    } else if (monster.kind === 'toad' && MarshRules) {
+      MarshRules.toadAct(state, monster, events, isPinned, getMarshHooks());
+    } else if (monster.kind === 'wisp' && MarshRules) {
+      MarshRules.wispAct(state, monster, events, isPinned, getMarshHooks());
+    } else if (monster.kind === 'wolf') {
+      // Wolf fleeing behaviour when badly hurt
       var fleeHp = Math.ceil(monster.maxHp * Content.MONSTERS.wolf.fleeThreshold);
       if (monster.hp <= fleeHp) {
         monster.fleeing = true;
@@ -2460,14 +2621,27 @@
         if (!isPinned) {
           stepMonsterAway(state, monster, player.x, player.y);
         }
-        return;
+      } else if (dist === 1) {
+        monsterMeleePlayer(state, monster, events);
+      } else if (!isPinned) {
+        stepMonsterToward(state, monster, player.x, player.y, true);
+      }
+    } else {
+      if (dist === 1) {
+        monsterMeleePlayer(state, monster, events);
+      } else if (!isPinned) {
+        stepMonsterToward(state, monster, player.x, player.y, false);
       }
     }
 
-    if (dist === 1) {
-      monsterMeleePlayer(state, monster, events);
-    } else if (!isPinned) {
-      stepMonsterToward(state, monster, player.x, player.y, monster.kind === 'wolf');
+    if (
+      MarshRules &&
+      state.status === 'playing' &&
+      monster.hp > 0 &&
+      (monster.burnTurns || 0) > 0 &&
+      (monster.x !== prevX || monster.y !== prevY)
+    ) {
+      MarshRules.checkBurningMonsterInGas(state, monster, events, getMarshHooks(), false);
     }
   }
 
@@ -2486,7 +2660,8 @@
         m.intangibleTurns = Math.max(0, m.intangibleTurns - 1);
       }
 
-      m.energy += m.speed;
+      var effSpeed = MarshRules ? MarshRules.getEffectiveMonsterSpeed(state, m) : m.speed;
+      m.energy += effSpeed;
       var actions = 0;
       while (m.energy >= 100 && actions < 2 && state.status === 'playing' && m.hp > 0) {
         m.energy -= 100;
@@ -2513,6 +2688,7 @@
     var map = state.map;
     var acted = false;
     var descended = false;
+    var turnCost = 1;
 
     if (action.type === 'move') {
       var dx = action.dx || 0;
@@ -2534,12 +2710,25 @@
         MapGen.inBounds(nx, ny, map.width, map.height) &&
         MapGen.isWalkableTile(map.tiles[MapGen.idx(nx, ny, map.width)])
       ) {
-        player.x = nx;
-        player.y = ny;
-        acted = true;
-        pickupItemIfPresent(state, events);
-        if (map.tiles[MapGen.idx(nx, ny, map.width)] === MapGen.TILE.STAIRS) {
-          addLog(state, 'log.stairs_hint', {}, 'story');
+        if (MarshRules && MarshRules.tryBreakLatchesOnPlayerStep(state, events, getMarshHooks())) {
+          acted = true;
+        } else {
+          player.x = nx;
+          player.y = ny;
+          acted = true;
+          turnCost = MarshRules ? MarshRules.getPlayerWaterMoveCost(state, nx, ny) : 1;
+          if (turnCost > 1) {
+            addLog(state, 'log.wade_deep_water', {}, 'info');
+          }
+          pickupItemIfPresent(state, events);
+          if (map.tiles[MapGen.idx(nx, ny, map.width)] === MapGen.TILE.STAIRS) {
+            var curStairsArea = getCurrentArea(state);
+            if (curStairsArea && curStairsArea.finalExit && state.floor >= curStairsArea.lastFloor) {
+              addLog(state, 'log.marsh_exit_hint', {}, 'story');
+            } else {
+              addLog(state, 'log.stairs_hint', {}, 'story');
+            }
+          }
         }
       } else {
         return { acted: false, events: events };
@@ -2612,24 +2801,39 @@
         return { acted: false, events: events };
       }
       var curArea = getCurrentArea(state);
-      var areaLastFloor = curArea ? curArea.lastFloor : MAX_FLOOR;
+      var areaLastFloor = curArea ? curArea.lastFloor : Content.getMaxFloor(getAreas(state));
       if (state.floor >= areaLastFloor) {
-        return { acted: false, events: events };
+        if (curArea && curArea.finalExit) {
+          state.status = 'victory';
+          state.victoryAreaId = curArea.id;
+          state.pendingRoots = [];
+          state.pendingAims = [];
+          state.pendingBursts = [];
+          player.rootedTurns = 0;
+          addLog(state, 'log.marsh_victory', {}, 'victory');
+          pushEvent(events, 'victory', { areaId: curArea.id, floor: state.floor });
+          acted = true;
+          descended = true;
+        } else {
+          return { acted: false, events: events };
+        }
+      } else {
+        state.floor += 1;
+        state.pendingRoots = [];
+        state.pendingAims = [];
+        state.pendingBursts = [];
+        player.rootedTurns = 0;
+        state.map = buildFloorForState(state, state.floor);
+        player.x = state.map.startPos.x;
+        player.y = state.map.startPos.y;
+        acted = true;
+        descended = true;
+        var noteKey = state.floor - 1 < Content.FLOOR_NOTES.length
+          ? 'floor.note.' + (state.floor - 1)
+          : 'floor.note.default';
+        addLog(state, noteKey, {}, 'story');
+        pushEvent(events, 'descend', { floor: state.floor });
       }
-      state.floor += 1;
-      state.pendingRoots = [];
-      state.pendingAims = [];
-      player.rootedTurns = 0;
-      state.map = buildFloorForState(state, state.floor);
-      player.x = state.map.startPos.x;
-      player.y = state.map.startPos.y;
-      acted = true;
-      descended = true;
-      var noteKey = state.floor - 1 < Content.FLOOR_NOTES.length
-        ? 'floor.note.' + (state.floor - 1)
-        : 'floor.note.default';
-      addLog(state, noteKey, {}, 'story');
-      pushEvent(events, 'descend', { floor: state.floor });
     }
 
     if (!acted) {
@@ -2641,11 +2845,16 @@
 
     // If victory, death, levelup, or stairs descent happened, skip monster counter-turn on this tick
     if (state.status === 'playing' && !descended) {
-      applyEndOfTurnPlayerEffects(state, events, action.type);
-      if (state.status === 'playing') {
-        runMonsterPhase(state, events);
+      for (var tStep = 0; tStep < turnCost && state.status === 'playing'; tStep++) {
+        if (tStep > 0) {
+          state.turns += 1;
+        }
+        applyEndOfTurnPlayerEffects(state, events, tStep === 0 ? action.type : 'move');
+        if (state.status === 'playing') {
+          runMonsterPhase(state, events);
+        }
+        recomputeFov(state);
       }
-      recomputeFov(state);
     }
 
     return { acted: true, events: events };

@@ -126,7 +126,7 @@
         </div>
 
         <div class="card">
-          <div class="legend-bar">
+          <div id="legend-bar" class="legend-bar">
             <span><strong>D</strong> <span data-i18n="legend.drowned">Drowned</span></span>
             <span><strong>W</strong> <span data-i18n="legend.wolf">Wolf</span></span>
             <span><strong>S</strong> <span data-i18n="legend.slinger">Slinger</span></span>
@@ -257,12 +257,17 @@
 
   <!-- Help Overlay -->
   <div id="help-overlay" class="overlay hidden">
-    <div class="modal-box">
+    <div class="modal-box help-modal">
       <div class="title-header">
         <h1 style="font-size:20px;" data-i18n="help.title">HUNTER'S FIELD NOTES</h1>
         <p data-i18n="help.subtitle">Keep your candle dry and your silver sharp.</p>
       </div>
-      <div class="help-grid">
+      <div class="help-tabs" role="tablist">
+        <button id="help-tab-0" class="btn help-tab-btn active" type="button" role="tab" aria-selected="true" data-help-tab="0" data-i18n="help.tab_controls">[1] Controls &amp; Rules</button>
+        <button id="help-tab-1" class="btn help-tab-btn" type="button" role="tab" aria-selected="false" data-help-tab="1" data-i18n="help.tab_foes">[2] Ruins &amp; Marsh</button>
+        <span class="help-tab-hint" data-i18n="help.tab_hint">Switch tabs: 1 / 2, Left / Right, or click</span>
+      </div>
+      <div id="help-page-0" class="help-grid">
         <div>
           <h3 data-i18n="help.controls_heading">Controls</h3>
           <ul>
@@ -282,16 +287,34 @@
           </ul>
         </div>
         <div>
-          <h3 data-i18n="help.foes_heading">Foes &amp; Rules</h3>
+          <h3 data-i18n="help.rules_heading">Core Rules</h3>
           <ul>
-            <li data-i18n="help.foe_blades">Steel [1] cuts Beasts (Wolves, Slingers); Silver [2] cuts Cursed foes (Drowned, Wraiths, Boss). Wrong blade deals heavily reduced damage.</li>
+            <li data-i18n="help.foe_blades">Steel [1] cuts Beasts (Wolves, Slingers, Leeches, Toads); Silver [2] cuts Cursed foes (Drowned, Wraiths, Wisps, Boss). Wrong blade deals heavily reduced damage.</li>
+            <li data-i18n="help.foe_tox">Toxicity: Fades each turn. Exceeding the yellow mark hurts every turn.</li>
+            <li data-i18n="help.foe_village">Village &amp; Saving: Slaying the area boss pays coins for village shops; progress auto-saves every turn.</li>
+            <li data-i18n="help.rule_water">Deep Water: Stepping in costs 2 turns (monsters act twice) and blocks Hearthspark. Eel-Skin Waders cut cost to 1 turn.</li>
+            <li data-i18n="help.rule_gas">Bog Gas: Ignites from fire skill, fire bolts, wisp bursts, or burning foes. Connected clouds chain-explode (10 player, 14 foes).</li>
+          </ul>
+        </div>
+      </div>
+      <div id="help-page-1" class="help-grid hidden">
+        <div>
+          <h3 data-i18n="help.ruins_heading">Bog Ruins (Floors 1–5)</h3>
+          <ul>
             <li data-i18n="help.foe_drowned">Drowned One (D): Cursed. Slow (acts every 2nd turn), hits hard, appears in groups.</li>
             <li data-i18n="help.foe_wolf">Mire Wolf (W): Beast. Fast, flanks, flees when badly hurt.</li>
             <li data-i18n="help.foe_slinger">Bog Slinger (S): Beast. Aims along a row or column (2–6 tiles), then fires next turn. Step aside, use cover, or hurt it to cancel.</li>
             <li data-i18n="help.foe_wraith">Tallow Wraith (R): Cursed. Walks through walls; turns to intangible MIST briefly after being hit.</li>
             <li data-i18n="help.foe_boss">Floor 5 Boss (B): Cursed forest spirit. Summons wolves and telegraphs roots—the number shows turns left to clear the marked tiles!</li>
-            <li data-i18n="help.foe_tox">Toxicity: Fades each turn. Exceeding the yellow mark hurts every turn.</li>
-            <li data-i18n="help.foe_village">Village &amp; Saving: Slaying the area boss pays coins for village shops; progress auto-saves every turn.</li>
+          </ul>
+        </div>
+        <div>
+          <h3 data-i18n="help.marsh_heading">Drowned Marsh (Floors 6–8)</h3>
+          <ul>
+            <li data-i18n="help.foe_leech">Leech (L): Beast. Very fast in or next to water, slow on dry ground. Bites latch on to drain &amp; heal; hurt it or try stepping away to break free.</li>
+            <li data-i18n="help.foe_toad">Bloat Toad (T): Beast. Aims its tongue (2–4 tiles) to yank the first creature close for 5 dmg; only pinning or death cancels it. Recovers a turn after melee.</li>
+            <li data-i18n="help.foe_wisp">Marsh Wisp (F): Cursed. Floats over water (3–5 tiles away), marks a 3×3 burst that explodes next turn (8 dmg) and lights gas. Kill it to cancel.</li>
+            <li data-i18n="help.foe_veterans">Marsh Veterans: Drowned, Slingers, and Wolves in the marsh gain +6 HP, +1 attack, and double XP.</li>
           </ul>
         </div>
       </div>
@@ -321,6 +344,8 @@
   <script src="src/content.js?v=7"></script>
   <script src="src/fov.js?v=7"></script>
   <script src="src/mapgen.js?v=7"></script>
+  <script src="src/marsh.js?v=7"></script>
+  <script src="src/marsh-rules.js?v=7"></script>
   <script src="src/engine.js?v=7"></script>
   <script src="src/village.js?v=7"></script>
   <script src="src/storage.js?v=7"></script>

@@ -75,6 +75,15 @@
       lastFloor: 5,
       bossKind: 'boss',
       unlockId: 'antler_charm'
+    },
+    {
+      id: 'drowned_marsh',
+      index: 1,
+      firstFloor: 6,
+      lastFloor: 8,
+      bossKind: null,
+      unlockId: null,
+      finalExit: true
     }
   ];
 
@@ -159,7 +168,10 @@
     'Floor 2: Candle-wax crusts the alcoves. Something drags its heels nearby.',
     'Floor 3: Cold drafts carry bog-water and the scrape of talons on slate.',
     'Floor 4: Thick pale roots split the masonry. The air tastes of copper.',
-    'Floor 5: The Heart-Cellar. Twisted boughs crown the gloom—the contract ends here.'
+    'Floor 5: The Heart-Cellar. Twisted boughs crown the gloom—the contract ends here.',
+    'Floor 6: The Drowned Marsh. Tall reeds hem in black water and sour green vapour.',
+    'Floor 7: Rotted causeway posts lean in the mire. Green gas pools in the hollows.',
+    'Floor 8: The far marsh road. Through the reed-fog, a distant iron bell tolls.'
   ];
 
   var MONSTERS = {
@@ -229,6 +241,51 @@
       summonCooldown: 6,
       maxMinions: 2,
       desc: 'Ancient forest spirit. Summons wolves and snares prey with a one-turn root tremor.'
+    },
+    leech: {
+      kind: 'leech',
+      name: 'Leech',
+      category: 'beast',
+      glyph: 'L',
+      hp: 28,
+      atk: 8,
+      speed: 75,
+      waterSpeed: 200,
+      drySpeed: 75,
+      drainDamage: 6,
+      latchCooldown: 3,
+      xp: 36,
+      desc: 'Fast near deep water, sluggish on dry ground. Bites latch on to drain and heal until broken.'
+    },
+    toad: {
+      kind: 'toad',
+      name: 'Bloat Toad',
+      category: 'beast',
+      glyph: 'T',
+      hp: 36,
+      atk: 11,
+      speed: 100,
+      xp: 46,
+      tongueMinRange: 2,
+      tongueMaxRange: 4,
+      tongueDamage: 5,
+      tongueCooldown: 4,
+      desc: 'Aims a tongue along a line (2–4 tiles) to yank prey close; heavy melee hits need a turn to recover.'
+    },
+    wisp: {
+      kind: 'wisp',
+      name: 'Marsh Wisp',
+      category: 'cursed',
+      glyph: 'F',
+      hp: 22,
+      atk: 8,
+      weakAtk: 4,
+      speed: 100,
+      xp: 46,
+      burstRange: 6,
+      burstDamage: 8,
+      burstCooldown: 3,
+      desc: 'Floats over water at 3–5 tiles and marks a 3×3 blast that detonates next turn and lights gas.'
     }
   };
 
@@ -292,6 +349,27 @@
       name: 'Steady Hands',
       tag: 'BOW',
       summary: 'Crossbow +4 damage, +1 range, and bolts survive 75% of the time.'
+    },
+    {
+      id: 'pitch_heart',
+      name: 'Pitch Heart',
+      tag: 'FIR',
+      minFloor: 6,
+      summary: 'Fire skill also sets hit targets burning for 2 turns.'
+    },
+    {
+      id: 'headsman',
+      name: 'Headsman',
+      tag: 'ATK',
+      minFloor: 6,
+      summary: '+5 melee damage against monsters below half health.'
+    },
+    {
+      id: 'stubborn',
+      name: 'Stubborn',
+      tag: 'VIT',
+      minFloor: 6,
+      summary: 'Once per floor, a killing blow leaves you at 1 HP and heals 10.'
     }
   ];
 
@@ -349,6 +427,36 @@
       glyph: 'L',
       summary: '+1 torchlight vision radius; +3 damage vs cursed.',
       effects: { visionBonus: 1, cursedDamageBonus: 3 }
+    },
+    {
+      id: 'waders',
+      name: 'Eel-Skin Waders',
+      slot: 'Legs',
+      slotKey: 'legs',
+      glyph: 'W',
+      marshOnly: true,
+      summary: 'Steps into deep water cost one turn instead of two.',
+      effects: { waterStepNormal: true }
+    },
+    {
+      id: 'beaked_mask',
+      name: 'Beaked Mask',
+      slot: 'Face',
+      slotKey: 'face',
+      glyph: 'M',
+      marshOnly: true,
+      summary: 'Gas explosions and wisp bursts hurt you half as much (rounded up).',
+      effects: { marshBlastHalf: true }
+    },
+    {
+      id: 'bog_lantern',
+      name: 'Bog Lantern',
+      slot: 'Belt',
+      slotKey: 'belt',
+      glyph: 'N',
+      marshOnly: true,
+      summary: '+1 vision radius and +8 max HP (heal 8 now).',
+      effects: { visionBonus: 1, maxHp: 8 }
     }
   ];
 

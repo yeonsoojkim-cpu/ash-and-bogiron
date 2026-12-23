@@ -84,7 +84,18 @@
     if (typeof m.phase === 'number') out.phase = m.phase;
     if (typeof m.nextRootWide === 'boolean') out.nextRootWide = m.nextRootWide;
     if (typeof m.aimCooldown === 'number') out.aimCooldown = m.aimCooldown;
+    if (m.veteran) out.veteran = true;
+    if (m.kind === 'leech') {
+      out.latched = !!m.latched;
+      out.latchCooldown = m.latchCooldown || 0;
+    } else if (m.kind === 'toad') {
+      out.tongueCooldown = m.tongueCooldown || 0;
+      out.recovering = !!m.recovering;
+    } else if (m.kind === 'wisp') {
+      out.burstCooldown = m.burstCooldown || 0;
+    }
     if (m.burnTurns > 0) out.burnTurns = m.burnTurns;
+    if (m.burnByPlayer === false) out.burnByPlayer = false;
     if (m.pinnedTurns > 0) out.pinnedTurns = m.pinnedTurns;
     return out;
   }
@@ -163,12 +174,33 @@
           }
         }
         pendingAims.push({
+          kind: am.kind || 'slinger_stone',
           monsterId: am.monsterId,
           fromX: am.fromX,
           fromY: am.fromY,
           dx: am.dx,
           dy: am.dy,
           tiles: amTiles
+        });
+      }
+    }
+
+    var pendingBursts = [];
+    if (Array.isArray(state.pendingBursts)) {
+      for (var pb = 0; pb < state.pendingBursts.length; pb++) {
+        var br = state.pendingBursts[pb];
+        var brTiles = [];
+        if (Array.isArray(br.tiles)) {
+          for (var bti = 0; bti < br.tiles.length; bti++) {
+            brTiles.push({ x: br.tiles[bti].x, y: br.tiles[bti].y });
+          }
+        }
+        pendingBursts.push({
+          monsterId: br.monsterId,
+          x: br.x,
+          y: br.y,
+          tiles: brTiles,
+          turnsRemaining: br.turnsRemaining
         });
       }
     }
@@ -253,6 +285,7 @@
       pendingPerkIds: pendingPerkIds,
       pendingRoots: pendingRoots,
       pendingAims: pendingAims,
+      pendingBursts: pendingBursts,
       log: logCopy,
       player: {
         x: p.x,
@@ -298,9 +331,11 @@
       },
       map: {
         floor: map.floor,
+        areaId: map.areaId || null,
         width: map.width,
         height: map.height,
         tiles: packUint8Digits(map.tiles),
+        gas: map.gas ? packUint8Digits(map.gas) : null,
         explored: packUint8Digits(map.explored),
         rooms: rooms,
         startPos: map.startPos ? { x: map.startPos.x, y: map.startPos.y } : { x: p.x, y: p.y },
@@ -310,6 +345,10 @@
         monsters: monsters
       }
     };
+
+    if (isFiniteInt(p.stubbornUsedFloor)) {
+      payload.player.stubbornUsedFloor = p.stubbornUsedFloor;
+    }
 
     if (Array.isArray(state.areas) && state.areas.length > 0) {
       payload.areas = state.areas;
@@ -361,9 +400,14 @@
     if (!m || typeof m !== 'object' || !isFiniteInt(m.width) || !isFiniteInt(m.height)) return null;
     if (m.width < 3 || m.height < 3 || m.width > 128 || m.height > 128) return null;
     var tileCount = m.width * m.height;
-    var tiles = unpackUint8Digits(m.tiles, tileCount, 2);
+    var tiles = unpackUint8Digits(m.tiles, tileCount, 3);
     var explored = unpackUint8Digits(m.explored, tileCount, 1);
     if (!tiles || !explored) return null;
+    var gas = null;
+    if (m.gas !== undefined && m.gas !== null) {
+      gas = unpackUint8Digits(m.gas, tileCount, 1);
+      if (!gas) return null;
+    }
     if (!Array.isArray(m.items) || !Array.isArray(m.monsters) || !Array.isArray(m.rooms)) return null;
     if (!m.startPos || !isFiniteInt(m.startPos.x) || !isFiniteInt(m.startPos.y)) return null;
 
@@ -488,9 +532,24 @@
       if (rawM.kind === 'slinger') {
         mon.aim = null;
         mon.aimCooldown = isFiniteInt(rawM.aimCooldown) ? rawM.aimCooldown : 0;
+      } else if (rawM.kind === 'leech') {
+        mon.latched = !!rawM.latched;
+        mon.latchCooldown = isFiniteInt(rawM.latchCooldown) ? rawM.latchCooldown : 0;
+      } else if (rawM.kind === 'toad') {
+        mon.aim = null;
+        mon.tongueCooldown = isFiniteInt(rawM.tongueCooldown) ? rawM.tongueCooldown : 0;
+        mon.recovering = !!rawM.recovering;
+      } else if (rawM.kind === 'wisp') {
+        mon.burstCooldown = isFiniteInt(rawM.burstCooldown) ? rawM.burstCooldown : 0;
+      }
+      if (rawM.veteran) {
+        mon.veteran = true;
       }
       if (isFiniteInt(rawM.burnTurns) && rawM.burnTurns > 0) {
         mon.burnTurns = rawM.burnTurns;
+      }
+      if (rawM.burnByPlayer === false) {
+        mon.burnByPlayer = false;
       }
       if (isFiniteInt(rawM.pinnedTurns) && rawM.pinnedTurns > 0) {
         mon.pinnedTurns = rawM.pinnedTurns;
@@ -512,6 +571,7 @@
           }
         }
         var aimObj = {
+          kind: typeof rawA.kind === 'string' ? rawA.kind : 'slinger_stone',
           monsterId: rawA.monsterId,
           fromX: rawA.fromX,
           fromY: rawA.fromY,
@@ -523,6 +583,29 @@
         if (monsterById[aimObj.monsterId]) {
           monsterById[aimObj.monsterId].aim = aimObj;
         }
+      }
+    }
+
+    var pendingBursts = [];
+    if (Array.isArray(data.pendingBursts)) {
+      for (var pb = 0; pb < data.pendingBursts.length; pb++) {
+        var rawB = data.pendingBursts[pb];
+        if (!rawB || typeof rawB !== 'object' || typeof rawB.monsterId !== 'string' || !isFiniteInt(rawB.x) || !isFiniteInt(rawB.y)) {
+          return null;
+        }
+        var bTiles = [];
+        if (Array.isArray(rawB.tiles)) {
+          for (var bti = 0; bti < rawB.tiles.length; bti++) {
+            bTiles.push({ x: rawB.tiles[bti].x, y: rawB.tiles[bti].y });
+          }
+        }
+        pendingBursts.push({
+          monsterId: rawB.monsterId,
+          x: rawB.x,
+          y: rawB.y,
+          tiles: bTiles,
+          turnsRemaining: isFiniteInt(rawB.turnsRemaining) ? rawB.turnsRemaining : 1
+        });
       }
     }
 
@@ -630,6 +713,7 @@
       pendingPerks: pendingPerks,
       pendingRoots: pendingRoots,
       pendingAims: pendingAims,
+      pendingBursts: pendingBursts,
       log: log,
       player: {
         x: p.x,
@@ -686,6 +770,16 @@
       visible: null,
       distMap: null
     };
+
+    if (typeof m.areaId === 'string' && m.areaId.length > 0) {
+      restored.map.areaId = m.areaId;
+    }
+    if (gas) {
+      restored.map.gas = gas;
+    }
+    if (isFiniteInt(p.stubbornUsedFloor)) {
+      restored.player.stubbornUsedFloor = p.stubbornUsedFloor;
+    }
 
     if (Array.isArray(data.areas) && data.areas.length > 0) {
       restored.areas = data.areas;

@@ -60,6 +60,8 @@
       corpses: [],
       pickups: [],
       rings: [],
+      gasBlasts: [],
+      wispBursts: [],
       shake: null
     };
 
@@ -300,7 +302,125 @@
           effects.pickups = [];
           effects.particles = [];
           effects.flashes = [];
+          effects.gasBlasts = [];
+          effects.wispBursts = [];
           if (state) snapCamera(state);
+        } else if (ev.type === 'entity_slide') {
+          if (!reduced && state && state.map) {
+            if (ev.entity === 'player') {
+              var slideTarget = computeCamera(
+                ev.toX,
+                ev.toY,
+                state.map.width,
+                state.map.height,
+                LOGICAL_W,
+                LOGICAL_H,
+                TILE_SIZE
+              );
+              var fromCam = computeCamera(
+                ev.fromX,
+                ev.fromY,
+                state.map.width,
+                state.map.height,
+                LOGICAL_W,
+                LOGICAL_H,
+                TILE_SIZE
+              );
+              cam.fromX = fromCam.x;
+              cam.fromY = fromCam.y;
+              cam.toX = slideTarget.x;
+              cam.toY = slideTarget.y;
+              cam.pFromX = ev.fromX * TILE_SIZE;
+              cam.pFromY = ev.fromY * TILE_SIZE;
+              cam.pToX = ev.toX * TILE_SIZE;
+              cam.pToY = ev.toY * TILE_SIZE;
+              cam.lastTileX = ev.toX;
+              cam.lastTileY = ev.toY;
+              cam.start = now;
+              cam.duration = 110;
+            } else if (ev.entity === 'monster' && ev.monsterId) {
+              var mvSl = ensureMonsterVisual(ev.monsterId, ev.fromX, ev.fromY, 1);
+              if (mvSl) {
+                mvSl.fromX = ev.fromX * TILE_SIZE;
+                mvSl.fromY = ev.fromY * TILE_SIZE;
+                mvSl.worldX = ev.fromX * TILE_SIZE;
+                mvSl.worldY = ev.fromY * TILE_SIZE;
+                mvSl.toX = ev.toX * TILE_SIZE;
+                mvSl.toY = ev.toY * TILE_SIZE;
+                mvSl.tileX = ev.toX;
+                mvSl.tileY = ev.toY;
+                mvSl.moveStart = now;
+                mvSl.moveDuration = 110;
+                mvSl.seenLastFrame = true;
+              }
+            }
+          }
+        } else if (ev.type === 'gas_explode') {
+          effects.gasBlasts.push({
+            tiles: ev.tiles || [],
+            blastTiles: ev.blastTiles || [],
+            start: now,
+            duration: reduced ? 240 : 420
+          });
+          if (!reduced) {
+            effects.shake = { start: now, duration: 220, mag: 5 };
+            var gTiles = ev.tiles || [];
+            var gStep = gTiles.length > 10 ? 2 : 1;
+            for (var gi = 0; gi < gTiles.length; gi += gStep) {
+              spawnBurstParticles(
+                gTiles[gi].x * TILE_SIZE + 24,
+                gTiles[gi].y * TILE_SIZE + 24,
+                4,
+                now,
+                {
+                  angleMin: -Math.PI,
+                  angleMax: Math.PI,
+                  speedMin: 30,
+                  speedMax: 95,
+                  gravity: -20,
+                  sizeMin: 2.2,
+                  sizeMax: 5,
+                  durMin: 220,
+                  durMax: 450,
+                  spreadX: 20,
+                  spreadY: 20,
+                  colors: ['#b5f25c', '#ff9b38', '#ffe478', '#5cc44b'],
+                  shape: 'circle'
+                }
+              );
+            }
+          }
+        } else if (ev.type === 'wisp_burst') {
+          effects.wispBursts.push({
+            x: ev.x,
+            y: ev.y,
+            tiles: ev.tiles || [],
+            start: now,
+            duration: reduced ? 220 : 380
+          });
+          if (!reduced) {
+            spawnBurstParticles(
+              ev.x * TILE_SIZE + 24,
+              ev.y * TILE_SIZE + 24,
+              18,
+              now,
+              {
+                angleMin: -Math.PI,
+                angleMax: Math.PI,
+                speedMin: 35,
+                speedMax: 115,
+                gravity: -12,
+                sizeMin: 2,
+                sizeMax: 4.5,
+                durMin: 220,
+                durMax: 420,
+                spreadX: 34,
+                spreadY: 34,
+                colors: ['#5ef2e6', '#b8fff8', '#6ec6ff', '#ffffff'],
+                shape: 'sparkle'
+              }
+            );
+          }
         } else if (ev.type === 'blade_swap') {
           playerAnim.attack = null;
           playerAnim.shoot = null;
@@ -773,6 +893,8 @@
       effects.corpses = [];
       effects.pickups = [];
       effects.rings = [];
+      effects.gasBlasts = [];
+      effects.wispBursts = [];
       effects.shake = null;
       monsterVisuals = {};
       playerAnim.attack = null;
@@ -809,34 +931,186 @@
       return true;
     }
 
-    function shadeTile(px, py, light, exploredOnly) {
-      ctx.fillStyle = exploredOnly
-        ? 'rgba(13, 15, 21, 0.8)'
-        : 'rgba(10, 7, 4, ' + (0.56 * (1 - light)).toFixed(3) + ')';
+    function shadeTile(px, py, light, exploredOnly, isMarsh) {
+      if (exploredOnly) {
+        ctx.fillStyle = isMarsh ? 'rgba(9, 17, 15, 0.72)' : 'rgba(13, 15, 21, 0.8)';
+      } else {
+        ctx.fillStyle = isMarsh
+          ? 'rgba(7, 14, 9, ' + (0.44 * (1 - light)).toFixed(3) + ')'
+          : 'rgba(10, 7, 4, ' + (0.56 * (1 - light)).toFixed(3) + ')';
+      }
       ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
     }
 
-    function drawPaintedWall(px, py, tx, ty, light, exploredOnly, openBelow) {
-      if (!drawPaintedTile('t_wall', px, py, tx, ty, light, exploredOnly)) return false;
+    function drawPaintedTileShaded(name, px, py, tx, ty, light, exploredOnly, isMarsh) {
+      var S = getSpritesApi();
+      if (!S || !S.getScaledSprite) return false;
+      var span = TILE_SIZE * TILE_TEXTURE_SPAN;
+      var tex = S.getScaledSprite(name, span, span, backingScale, false);
+      if (!tex) return false;
+      var srcSize = tex.width / TILE_TEXTURE_SPAN;
+      ctx.drawImage(
+        tex,
+        (tx % TILE_TEXTURE_SPAN) * srcSize, (ty % TILE_TEXTURE_SPAN) * srcSize, srcSize, srcSize,
+        px, py, TILE_SIZE, TILE_SIZE
+      );
+      shadeTile(px, py, light, exploredOnly, isMarsh);
+      return true;
+    }
+
+    function drawPaintedWall(px, py, tx, ty, light, exploredOnly, openBelow, isMarsh) {
+      var texName = isMarsh ? 't_reeds' : 't_wall';
+      if (!drawPaintedTileShaded(texName, px, py, tx, ty, light, exploredOnly, isMarsh)) return false;
       if (openBelow) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
         ctx.fillRect(px, py + TILE_SIZE - 3, TILE_SIZE, 3);
       } else {
-        // Walls with no floor in front read as solid rock, so room edges stand out.
-        ctx.fillStyle = 'rgba(8, 6, 5, 0.42)';
+        ctx.fillStyle = isMarsh ? 'rgba(6, 12, 8, 0.34)' : 'rgba(8, 6, 5, 0.42)';
         ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
       }
       return true;
     }
 
-    function drawPaintedFloor(px, py, tx, ty, light, exploredOnly, wallAbove) {
-      if (!drawPaintedTile('t_floor', px, py, tx, ty, light, exploredOnly)) return false;
+    function drawPaintedFloor(px, py, tx, ty, light, exploredOnly, wallAbove, isMarsh) {
+      var texName = isMarsh ? 't_marsh' : 't_floor';
+      if (!drawPaintedTileShaded(texName, px, py, tx, ty, light, exploredOnly, isMarsh)) return false;
       if (wallAbove) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
         ctx.fillRect(px, py, TILE_SIZE, 10);
         ctx.fillRect(px, py, TILE_SIZE, 5);
       }
       return true;
+    }
+
+    function drawWaterHighlights(px, py, tx, ty, light, now) {
+      var reduced = prefersReducedMotion();
+      var phase = reduced ? 0 : now * 0.0022 + tx * 0.9 + ty * 1.3;
+      var shift1 = reduced ? 0 : Math.sin(phase) * 4;
+      var shift2 = reduced ? 0 : Math.cos(phase * 0.8 + 1.1) * 4;
+      var alpha = (0.14 + 0.16 * light).toFixed(2);
+      ctx.fillStyle = 'rgba(138, 222, 230, ' + alpha + ')';
+      ctx.fillRect(px + 8 + shift1, py + 13, 14, 2);
+      ctx.fillRect(px + 22 + shift2, py + 28, 16, 2);
+      ctx.fillStyle = 'rgba(190, 245, 240, ' + (0.08 + 0.1 * light).toFixed(2) + ')';
+      ctx.fillRect(px + 14 - shift2 * 0.6, py + 38, 10, 1.5);
+    }
+
+    function drawDeepWater(px, py, tx, ty, light, exploredOnly, now) {
+      if (drawPaintedTileShaded('t_water', px, py, tx, ty, light, exploredOnly, true)) {
+        if (!exploredOnly) {
+          drawWaterHighlights(px, py, tx, ty, light, now);
+        }
+        return;
+      }
+      if (exploredOnly) {
+        ctx.fillStyle = '#0d1b22';
+        ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+        ctx.fillStyle = 'rgba(42, 86, 104, 0.28)';
+        ctx.fillRect(px + 9, py + 15, 13, 2);
+        ctx.fillRect(px + 23, py + 31, 14, 2);
+        return;
+      }
+      var r = Math.round(12 + 16 * light);
+      var g = Math.round(32 + 46 * light);
+      var b = Math.round(42 + 54 * light);
+      ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+      ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+      ctx.fillStyle = 'rgba(7, 22, 30, 0.35)';
+      ctx.fillRect(px, py, TILE_SIZE, 2);
+      ctx.fillRect(px, py, 2, TILE_SIZE);
+      drawWaterHighlights(px, py, tx, ty, light, now);
+    }
+
+    function drawReedsWall(px, py, light, exploredOnly, hash) {
+      if (exploredOnly) {
+        ctx.fillStyle = '#131d16';
+        ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+        ctx.strokeStyle = '#223326';
+        ctx.lineWidth = 1.5;
+        for (var er = 0; er < 4; er++) {
+          var ex = px + 7 + er * 11 + ((hash + er) % 3);
+          ctx.beginPath();
+          ctx.moveTo(ex, py + TILE_SIZE - 2);
+          ctx.lineTo(ex + (er % 2 === 0 ? -2 : 2), py + 6);
+          ctx.stroke();
+        }
+        return;
+      }
+      var r = Math.round(20 + 26 * light);
+      var g = Math.round(34 + 44 * light);
+      var b = Math.round(20 + 22 * light);
+      ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+      ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+
+      // Dense reed stalks and cattail heads
+      for (var i = 0; i < 6; i++) {
+        var bx = px + 5 + i * 7.5 + ((hash + i * 3) % 3) - 1;
+        var lean = ((hash + i) % 3 - 1) * 2.5;
+        var topY = py + 3 + ((hash + i * 5) % 9);
+        ctx.strokeStyle = i % 2 === 0
+          ? 'rgba(84, 128, 68, ' + (0.58 + 0.34 * light).toFixed(2) + ')'
+          : 'rgba(118, 148, 82, ' + (0.5 + 0.36 * light).toFixed(2) + ')';
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        ctx.moveTo(bx, py + TILE_SIZE);
+        ctx.quadraticCurveTo(bx + lean * 0.5, py + 24, bx + lean, topY);
+        ctx.stroke();
+        if ((hash + i) % 4 === 0) {
+          ctx.fillStyle = 'rgba(92, 62, 34, ' + (0.72 + 0.25 * light).toFixed(2) + ')';
+          ctx.fillRect(bx + lean - 1.5, topY + 2, 3.2, 8);
+        }
+      }
+      ctx.fillStyle = 'rgba(10, 16, 10, 0.35)';
+      ctx.fillRect(px, py + TILE_SIZE - 4, TILE_SIZE, 4);
+    }
+
+    function drawMarshFloor(px, py, light, exploredOnly, hash) {
+      if (exploredOnly) {
+        ctx.fillStyle = '#121814';
+        ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+        ctx.strokeStyle = 'rgba(32, 48, 38, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px + 0.5, py + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
+        return;
+      }
+      var r = Math.round(28 + 44 * light);
+      var g = Math.round(35 + 48 * light);
+      var b = Math.round(24 + 28 * light);
+      ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+      ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+
+      // Mud mottling and small sedge tufts
+      if (hash % 3 === 0) {
+        ctx.fillStyle = 'rgba(16, 24, 16, ' + (0.28 * light).toFixed(2) + ')';
+        ctx.fillRect(px + 6 + (hash % 18), py + 12 + ((hash * 3) % 20), 12, 6);
+      }
+      if (hash % 4 === 1) {
+        ctx.strokeStyle = 'rgba(112, 152, 84, ' + (0.45 * light).toFixed(2) + ')';
+        ctx.lineWidth = 1.3;
+        var tx = px + 10 + (hash % 24);
+        var ty = py + 24 + ((hash * 5) % 16);
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(tx - 3, ty - 6);
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(tx + 3, ty - 5);
+        ctx.stroke();
+      }
+    }
+
+    function drawWaterSubmergeStrip(px, py, now) {
+      var reduced = prefersReducedMotion();
+      var wave = reduced ? 0 : Math.sin(now * 0.004 + px * 0.05) * 2.5;
+      ctx.save();
+      ctx.fillStyle = 'rgba(18, 56, 70, 0.58)';
+      ctx.fillRect(px + 3, py + TILE_SIZE - 13, TILE_SIZE - 6, 12);
+      ctx.strokeStyle = 'rgba(145, 228, 232, 0.52)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(px + 6, py + TILE_SIZE - 12);
+      ctx.quadraticCurveTo(px + 24 + wave, py + TILE_SIZE - 15, px + TILE_SIZE - 6, py + TILE_SIZE - 12);
+      ctx.stroke();
+      ctx.restore();
     }
 
     function drawPaintedStairs(px, py, light, exploredOnly) {
@@ -1148,6 +1422,55 @@
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
+        } else if (gid === 'waders') {
+          ctx.fillStyle = '#3f5243';
+          ctx.strokeStyle = '#cfe0d2';
+          ctx.lineWidth = 1.5;
+          ctx.fillRect(px + 14, py + 11, 20, 12);
+          ctx.strokeRect(px + 14, py + 11, 20, 12);
+          ctx.fillRect(px + 14, py + 23, 8, 15);
+          ctx.strokeRect(px + 14, py + 23, 8, 15);
+          ctx.fillRect(px + 26, py + 23, 8, 15);
+          ctx.strokeRect(px + 26, py + 23, 8, 15);
+          ctx.fillStyle = '#8aa88e';
+          ctx.fillRect(px + 14, py + 11, 20, 3);
+        } else if (gid === 'beaked_mask') {
+          ctx.fillStyle = '#d9cfb8';
+          ctx.strokeStyle = '#473e30';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(px + 21, py + 22, 9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(px + 24, py + 20);
+          ctx.lineTo(px + 39, py + 28);
+          ctx.lineTo(px + 24, py + 31);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#243a36';
+          ctx.beginPath();
+          ctx.arc(px + 20, py + 20, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (gid === 'bog_lantern') {
+          ctx.strokeStyle = '#c4a66a';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(px + 24, py + 12, 4, Math.PI, 0);
+          ctx.stroke();
+          ctx.fillStyle = '#3d3324';
+          ctx.fillRect(px + 17, py + 15, 14, 4);
+          ctx.fillRect(px + 17, py + 34, 14, 4);
+          ctx.fillStyle = '#9ef08a';
+          ctx.strokeStyle = '#e6d6a6';
+          ctx.lineWidth = 1.4;
+          ctx.fillRect(px + 18, py + 19, 12, 15);
+          ctx.strokeRect(px + 18, py + 19, 12, 15);
+          ctx.fillStyle = '#f2ffcf';
+          ctx.beginPath();
+          ctx.arc(px + 24, py + 26, 3.6, 0, Math.PI * 2);
+          ctx.fill();
         } else {
           ctx.strokeStyle = '#bcd3e6';
           ctx.lineWidth = 1.4;
@@ -1492,6 +1815,138 @@
       ctx.restore();
     }
 
+    function drawLeechFallback(m, px, py, now) {
+      var reduced = prefersReducedMotion();
+      var wiggle = reduced ? 0 : Math.sin(now * 0.012) * 2;
+      ctx.save();
+      drawSoftShadow(px + 24, py + 41, 15, 4.5, 0.48);
+
+      // Segmented glossy dark crimson-olive leech body
+      ctx.fillStyle = m.latched ? '#6b222a' : '#3a422b';
+      ctx.strokeStyle = m.latched ? '#ff99a4' : '#c7d4a9';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(px + 10, py + 36);
+      ctx.quadraticCurveTo(px + 16, py + 14 + wiggle, px + 29, py + 17);
+      ctx.quadraticCurveTo(px + 40, py + 20 - wiggle, px + 39, py + 31);
+      ctx.quadraticCurveTo(px + 33, py + 39, px + 18, py + 39);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Segment ridges
+      ctx.strokeStyle = 'rgba(20, 14, 12, 0.55)';
+      ctx.lineWidth = 1.4;
+      for (var s = 0; s < 4; s++) {
+        var sx = px + 16 + s * 5;
+        ctx.beginPath();
+        ctx.moveTo(sx, py + 22 + s);
+        ctx.lineTo(sx - 2, py + 36);
+        ctx.stroke();
+      }
+
+      // Crimson sucker mouth
+      ctx.fillStyle = '#b82e3b';
+      ctx.strokeStyle = '#ffd1d6';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(px + 35, py + 25, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#26080b';
+      ctx.beginPath();
+      ctx.arc(px + 36, py + 25, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawToadFallback(m, px, py, now) {
+      var aiming = !!m.aim;
+      var reduced = prefersReducedMotion();
+      var puff = aiming ? (reduced ? 2.5 : 2 + Math.sin(now * 0.018) * 1.6) : 0;
+      ctx.save();
+      drawSoftShadow(px + 24, py + 42, 18, 5.5, 0.54);
+
+      // Wide bloated toad body
+      ctx.fillStyle = '#4e5d38';
+      ctx.strokeStyle = aiming ? '#ff99bd' : '#d8e3be';
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.ellipse(px + 24, py + 28, 17 + puff * 0.5, 13 + puff * 0.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Webbed squat feet
+      ctx.fillStyle = '#3b4729';
+      ctx.fillRect(px + 9, py + 36, 9, 5);
+      ctx.fillRect(px + 30, py + 36, 9, 5);
+
+      // Inflated throat sac (bright rose-pink when aiming tongue!)
+      ctx.fillStyle = aiming ? '#e8789e' : '#a8a27c';
+      ctx.strokeStyle = aiming ? '#ffd9e6' : '#57523a';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.ellipse(px + 29, py + 30, 8 + puff, 6 + puff * 0.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Bulging amber eyes on top
+      ctx.fillStyle = '#5a6b41';
+      ctx.beginPath();
+      ctx.arc(px + 18, py + 15, 4.5, 0, Math.PI * 2);
+      ctx.arc(px + 30, py + 15, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffcc47';
+      ctx.beginPath();
+      ctx.arc(px + 18, py + 15, 2.7, 0, Math.PI * 2);
+      ctx.arc(px + 30, py + 15, 2.7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#14110b';
+      ctx.fillRect(px + 17, py + 14.5, 3, 1.4);
+      ctx.fillRect(px + 29, py + 14.5, 3, 1.4);
+      ctx.restore();
+    }
+
+    function drawWispFallback(m, px, py, now) {
+      var reduced = prefersReducedMotion();
+      var pulse = reduced ? 1 : 0.86 + 0.16 * Math.sin(now * 0.01);
+      ctx.save();
+      drawSoftShadow(px + 24, py + 41, 10, 3.2, 0.24);
+
+      // Outer eerie teal-cyan marsh-fire glow
+      var grad = ctx.createRadialGradient(px + 24, py + 23, 2, px + 24, py + 23, 18 * pulse);
+      grad.addColorStop(0, 'rgba(220, 255, 250, 0.96)');
+      grad.addColorStop(0.45, 'rgba(72, 224, 208, 0.72)');
+      grad.addColorStop(1, 'rgba(42, 148, 172, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(px + 24, py + 23, 18 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Flame-drop silhouette
+      ctx.fillStyle = '#62e8dc';
+      ctx.strokeStyle = '#e0fffb';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(px + 24, py + 7);
+      ctx.quadraticCurveTo(px + 36, py + 18, px + 33, py + 29);
+      ctx.quadraticCurveTo(px + 24, py + 37, px + 15, py + 29);
+      ctx.quadraticCurveTo(px + 12, py + 18, px + 24, py + 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Core & hollow eyes
+      ctx.fillStyle = '#e8fffd';
+      ctx.beginPath();
+      ctx.arc(px + 24, py + 23, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#14343b';
+      ctx.fillRect(px + 20.5, py + 21.5, 2.2, 2.4);
+      ctx.fillRect(px + 25.5, py + 21.5, 2.2, 2.4);
+      ctx.restore();
+    }
+
     function drawBossFallback(m, px, py, now) {
       ctx.save();
       var isP2 = m.phase === 2;
@@ -1828,6 +2283,9 @@
       var hasRing = hasGearItem(p, 'flint_ring');
       var hasGloves = hasGearItem(p, 'whetstone_gloves');
       var hasBoots = hasGearItem(p, 'bog_boots');
+      var hasWaders = hasGearItem(p, 'waders');
+      var hasMask = hasGearItem(p, 'beaked_mask');
+      var hasLantern = hasGearItem(p, 'bog_lantern');
       var hasMedallion = hasGearItem(p, 'silver_medallion');
       var isSilver = p.blade === 'silver';
       var isOiled = p.oilCharges[p.blade] > 0;
@@ -1837,7 +2295,15 @@
       ctx.scale(cam.lastHoriz, 1);
       ctx.translate(-24, 0);
 
-      if (hasBoots) {
+      if (hasWaders) {
+        ctx.fillStyle = '#3b4e42';
+        ctx.strokeStyle = '#cde0d1';
+        ctx.lineWidth = 1.4;
+        ctx.fillRect(14, 29, 8, 14);
+        ctx.strokeRect(14, 29, 8, 14);
+        ctx.fillRect(25, 29, 8, 14);
+        ctx.strokeRect(25, 29, 8, 14);
+      } else if (hasBoots) {
         ctx.fillStyle = '#5c723d';
         ctx.strokeStyle = '#dce6c8';
         ctx.lineWidth = 1.4;
@@ -1943,6 +2409,16 @@
         ctx.stroke();
       }
 
+      if (hasLantern) {
+        ctx.fillStyle = '#9ef08a';
+        ctx.strokeStyle = '#dfd0a0';
+        ctx.lineWidth = 1.1;
+        ctx.fillRect(29, 31, 5, 7);
+        ctx.strokeRect(29, 31, 5, 7);
+        ctx.fillStyle = '#f2ffcf';
+        ctx.fillRect(30.5, 33, 2, 3);
+      }
+
       ctx.fillStyle = '#473e34';
       ctx.strokeStyle = '#efe0c6';
       ctx.lineWidth = 1.4;
@@ -1950,10 +2426,25 @@
       ctx.arc(24, 12, 6.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#e7c99e';
-      ctx.fillRect(22, 10, 5, 5);
-      ctx.fillStyle = '#1d1610';
-      ctx.fillRect(25, 11.5, 1.8, 1.8);
+      if (hasMask) {
+        ctx.fillStyle = '#ded4bc';
+        ctx.strokeStyle = '#4c4335';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(22, 10);
+        ctx.lineTo(34, 13.5);
+        ctx.lineTo(22, 15.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#243a36';
+        ctx.fillRect(24, 11, 2, 2);
+      } else {
+        ctx.fillStyle = '#e7c99e';
+        ctx.fillRect(22, 10, 5, 5);
+        ctx.fillStyle = '#1d1610';
+        ctx.fillRect(25, 11.5, 1.8, 1.8);
+      }
 
       var handFill = hasGloves ? '#cbd4db' : '#d6b38b';
       var handStroke = hasGloves ? '#313a42' : '#5a432c';
@@ -2151,13 +2642,21 @@
         cast: playerAnim.cast
       });
 
+      var inWater =
+        state.map &&
+        NS.MapGen.inBounds(p.x, p.y, state.map.width, state.map.height) &&
+        state.map.tiles[NS.MapGen.idx(p.x, p.y, state.map.width)] === NS.MapGen.TILE.WATER;
+      var waterSinkY = inWater ? 4 : 0;
+
       var footX = px + TILE_SIZE * 0.5;
-      var footY = py + TILE_SIZE - FOOT_OFFSET_Y;
+      var footY = py + TILE_SIZE - FOOT_OFFSET_Y + waterSinkY;
 
       drawFacingChevron(px, py, p.facing);
 
       var hopShrink = 1 - Math.min(0.28, Math.max(0, -tr.hopY) * 0.04);
-      drawSoftShadow(footX + tr.dx * 0.35, footY, 13 * hopShrink, 4.2 * hopShrink, 0.46);
+      if (!inWater) {
+        drawSoftShadow(footX + tr.dx * 0.35, footY, 13 * hopShrink, 4.2 * hopShrink, 0.46);
+      }
 
       var hunterName = S ? S.selectHunterSprite() : null;
       var usedSprite = false;
@@ -2329,9 +2828,41 @@
             }
           }
 
-          // 5. Flint-spark ring glow at hands.back
+          // 5. Flint-spark ring glow at hands.back + canvas fallbacks for marsh gear without sprites
           if (hasGearItem(p, 'flint_ring')) {
             drawFlintRingSpark(bx, by, now, reduced);
+          }
+          if (hasGearItem(p, 'waders') && overlays.beforeSword.indexOf('hunter_waders') === -1) {
+            ctx.fillStyle = 'rgba(54, 78, 62, 0.88)';
+            ctx.strokeStyle = '#bed4c2';
+            ctx.lineWidth = 1;
+            ctx.fillRect(-9, -15, 7, 13);
+            ctx.strokeRect(-9, -15, 7, 13);
+            ctx.fillRect(2, -15, 7, 13);
+            ctx.strokeRect(2, -15, 7, 13);
+          }
+          if (hasGearItem(p, 'bog_lantern') && overlays.beforeSword.indexOf('hunter_bog_lantern') === -1) {
+            var lx = -dirSign * 9;
+            var ly = -24;
+            ctx.fillStyle = '#9ef08a';
+            ctx.strokeStyle = '#e0cf9c';
+            ctx.lineWidth = 1;
+            ctx.fillRect(lx - 3, ly - 4, 6, 8);
+            ctx.strokeRect(lx - 3, ly - 4, 6, 8);
+            ctx.fillStyle = '#f2ffcf';
+            ctx.fillRect(lx - 1, ly - 2, 2, 4);
+          }
+          if (hasGearItem(p, 'beaked_mask') && overlays.beforeSword.indexOf('hunter_beaked_mask') === -1) {
+            ctx.fillStyle = '#ded4bc';
+            ctx.strokeStyle = '#473e30';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(dirSign * 1, -metrics.drawH * 0.78);
+            ctx.lineTo(dirSign * 11, -metrics.drawH * 0.73);
+            ctx.lineTo(dirSign * 1, -metrics.drawH * 0.69);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
           }
 
           // 6. Sprite-shaped hit flash (source-atop on offscreen scratch canvas)
@@ -2390,6 +2921,10 @@
         headTopY = py + tr.dy;
       }
 
+      if (inWater) {
+        drawWaterSubmergeStrip(px, py, now);
+      }
+
       if (p.rootedTurns > 0) {
         drawRootBands(px, py, footY);
       }
@@ -2404,7 +2939,7 @@
       };
     }
 
-    function drawMonsterEntity(item, camX, camY, now) {
+    function drawMonsterEntity(item, camX, camY, now, state) {
       var m = item.monster;
       var mv = item.visual;
       var corpse = item.corpse;
@@ -2413,8 +2948,18 @@
       var sz = item.size;
       var px = item.worldX - camX;
       var py = item.worldY - camY;
+      var inWater =
+        !corpse &&
+        sz === 1 &&
+        m.kind !== 'wisp' &&
+        m.kind !== 'wraith' &&
+        state &&
+        state.map &&
+        NS.MapGen.inBounds(m.x, m.y, state.map.width, state.map.height) &&
+        state.map.tiles[NS.MapGen.idx(m.x, m.y, state.map.width)] === NS.MapGen.TILE.WATER;
+      var waterSinkY = inWater ? 4 : 0;
       var footX = px + (sz * TILE_SIZE) * 0.5;
-      var footY = py + sz * TILE_SIZE - FOOT_OFFSET_Y;
+      var footY = py + sz * TILE_SIZE - FOOT_OFFSET_Y + waterSinkY;
       var facing = item.facing || 1;
       var flipped = facing < 0;
 
@@ -2441,7 +2986,7 @@
       });
 
       var isMist = m.kind === 'wraith' && m.intangibleTurns > 0;
-      var isAiming = !corpse && m.kind === 'slinger' && !!m.aim;
+      var isAiming = !corpse && (m.kind === 'slinger' || m.kind === 'toad') && !!m.aim;
       var selected = S
         ? S.selectMonsterSprite(m.kind, {
             attacking: !corpse && (tr.pose === 'atk' || isAiming),
@@ -2546,9 +3091,19 @@
           drawWraithFallback(m, 0, 0);
         } else if (m.kind === 'slinger') {
           drawSlingerFallback(m, 0, 0, now);
+        } else if (m.kind === 'leech') {
+          drawLeechFallback(m, 0, 0, now);
+        } else if (m.kind === 'toad') {
+          drawToadFallback(m, 0, 0, now);
+        } else if (m.kind === 'wisp') {
+          drawWispFallback(m, 0, 0, now);
         }
         ctx.restore();
         headTopY = py + tr.dy;
+      }
+
+      if (inWater) {
+        drawWaterSubmergeStrip(px, py, now);
       }
 
       return {
@@ -2588,7 +3143,7 @@
         var existing = monsterVisuals[m.id];
 
         var facing = existing ? existing.facing : 1;
-        if (m.kind === 'slinger' && m.aim && m.aim.dx !== 0) {
+        if ((m.kind === 'slinger' || m.kind === 'toad') && m.aim && m.aim.dx !== 0) {
           facing = m.aim.dx > 0 ? 1 : -1;
         } else if (state.player.x > mcx + 0.01) {
           facing = 1;
@@ -2725,14 +3280,19 @@
         }
         if (visTiles.length === 0) continue;
 
-        // 1. Softly pulsing amber tiles (distinct from root warning X-box)
+        var isTongue = aim.kind === 'toad_tongue';
+        // 1. Softly pulsing tiles (amber for slinger, rose-crimson for toad tongue)
         for (var vi = 0; vi < visTiles.length; vi++) {
           var vt = visTiles[vi];
           var tx = vt.x * TILE_SIZE - camX;
           var ty = vt.y * TILE_SIZE - camY;
-          ctx.fillStyle = 'rgba(245, 184, 52, ' + (0.12 + 0.12 * pulse).toFixed(2) + ')';
+          ctx.fillStyle = isTongue
+            ? 'rgba(235, 86, 138, ' + (0.14 + 0.12 * pulse).toFixed(2) + ')'
+            : 'rgba(245, 184, 52, ' + (0.12 + 0.12 * pulse).toFixed(2) + ')';
           ctx.fillRect(tx + 3, ty + 3, TILE_SIZE - 6, TILE_SIZE - 6);
-          ctx.strokeStyle = 'rgba(255, 206, 84, ' + (0.22 + 0.16 * pulse).toFixed(2) + ')';
+          ctx.strokeStyle = isTongue
+            ? 'rgba(255, 138, 178, ' + (0.28 + 0.18 * pulse).toFixed(2) + ')'
+            : 'rgba(255, 206, 84, ' + (0.22 + 0.16 * pulse).toFixed(2) + ')';
           ctx.lineWidth = 1;
           ctx.strokeRect(tx + 4.5, ty + 4.5, TILE_SIZE - 9, TILE_SIZE - 9);
         }
@@ -2778,8 +3338,10 @@
           ctx.lineTo(x2, y2);
           ctx.stroke();
 
-          // Dashed amber line
-          ctx.strokeStyle = 'rgba(255, 198, 72, ' + (0.78 + 0.2 * pulse).toFixed(2) + ')';
+          // Dashed aim line (amber for slinger, rose-crimson for toad tongue)
+          ctx.strokeStyle = isTongue
+            ? 'rgba(255, 118, 166, ' + (0.8 + 0.18 * pulse).toFixed(2) + ')'
+            : 'rgba(255, 198, 72, ' + (0.78 + 0.2 * pulse).toFixed(2) + ')';
           ctx.lineWidth = 2.4;
           ctx.setLineDash([7, 5]);
           ctx.beginPath();
@@ -2792,7 +3354,7 @@
           ctx.save();
           ctx.translate(x2, y2);
           ctx.rotate(ang);
-          ctx.fillStyle = '#ffd970';
+          ctx.fillStyle = isTongue ? '#ff99bd' : '#ffd970';
           ctx.strokeStyle = '#140e07';
           ctx.lineWidth = 1.4;
           ctx.beginPath();
@@ -2831,9 +3393,35 @@
           ey = sy + pr.dy * 18;
         }
         var isBolt = pr.projKind === 'bolt';
+        var isTongue = pr.projKind === 'tongue';
         var bType = pr.boltType || 'normal';
 
         ctx.save();
+        if (isTongue) {
+          var tAlpha = Math.max(0, 1 - age);
+          var reach = reduced ? 1 : Math.sin(age * Math.PI);
+          var txEnd = sx + (ex - sx) * reach;
+          var tyEnd = sy + (ey - sy) * reach;
+          ctx.strokeStyle = 'rgba(22, 8, 12, ' + (tAlpha * 0.7).toFixed(2) + ')';
+          ctx.lineWidth = 6.5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(txEnd, tyEnd);
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(240, 108, 152, ' + (0.4 + tAlpha * 0.6).toFixed(2) + ')';
+          ctx.lineWidth = 3.8;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(txEnd, tyEnd);
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(255, 182, 206, ' + (0.5 + tAlpha * 0.5).toFixed(2) + ')';
+          ctx.beginPath();
+          ctx.arc(txEnd, tyEnd, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          continue;
+        }
         if (reduced || pr.reduced) {
           // Reduced motion: no flight, just a clean fading line along the trajectory
           var lineAlpha = Math.max(0, 1 - age);
@@ -2957,6 +3545,176 @@
         ctx.restore();
       }
       effects.projectiles = active;
+    }
+
+    function drawBogGas(state, startCol, endCol, startRow, endRow, camX, camY, now) {
+      var map = state.map;
+      if (!map || !map.gas) return;
+      var w = map.width;
+      var gas = map.gas;
+      var reduced = prefersReducedMotion();
+
+      ctx.save();
+      for (var y = startRow; y <= endRow; y++) {
+        for (var x = startCol; x <= endCol; x++) {
+          var i = y * w + x;
+          if (gas[i] !== 1) continue;
+          var vis = state.visible[i] === 1;
+          var exp = map.explored[i] === 1;
+          if (!vis && !exp) continue;
+
+          var px = x * TILE_SIZE - camX;
+          var py = y * TILE_SIZE - camY;
+          var phase = reduced ? 0 : now * 0.0014 + x * 0.8 + y * 1.1;
+          var driftX = reduced ? 0 : Math.sin(phase) * 3.5;
+          var driftY = reduced ? 0 : Math.cos(phase * 0.7) * 2.5;
+          var baseAlpha = vis ? 0.24 : 0.11;
+
+          // Readable sickly-green haze tint + subtle border so gas stands out over mud or water
+          ctx.fillStyle = 'rgba(116, 198, 72, ' + baseAlpha.toFixed(2) + ')';
+          ctx.fillRect(px + 1, py + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+
+          if (vis) {
+            ctx.fillStyle = 'rgba(164, 232, 104, 0.26)';
+            ctx.beginPath();
+            ctx.ellipse(px + 18 + driftX, py + 20 + driftY, 13, 9, 0, 0, Math.PI * 2);
+            ctx.ellipse(px + 31 - driftX * 0.7, py + 31 - driftY * 0.7, 11, 8, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = 'rgba(218, 255, 158, 0.42)';
+            ctx.beginPath();
+            ctx.arc(px + 14 + driftX, py + 14 - driftY, 1.8, 0, Math.PI * 2);
+            ctx.arc(px + 33 - driftX, py + 26 + driftY, 1.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawGasBlasts(camX, camY, now) {
+      if (!effects.gasBlasts || effects.gasBlasts.length === 0) return;
+      var active = [];
+      for (var i = 0; i < effects.gasBlasts.length; i++) {
+        var b = effects.gasBlasts[i];
+        var age = (now - b.start) / b.duration;
+        if (age >= 1 || age < 0) continue;
+        active.push(b);
+        var fade = 1 - age;
+
+        ctx.save();
+        for (var bt = 0; bt < b.blastTiles.length; bt++) {
+          var tp = b.blastTiles[bt];
+          var bx = tp.x * TILE_SIZE - camX;
+          var by = tp.y * TILE_SIZE - camY;
+          ctx.fillStyle = 'rgba(182, 235, 78, ' + (fade * 0.34).toFixed(2) + ')';
+          ctx.fillRect(bx + 2, by + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+        }
+        for (var ct = 0; ct < b.tiles.length; ct++) {
+          var cp = b.tiles[ct];
+          var cx = cp.x * TILE_SIZE - camX;
+          var cy = cp.y * TILE_SIZE - camY;
+          ctx.fillStyle = 'rgba(255, 166, 48, ' + (fade * 0.65).toFixed(2) + ')';
+          ctx.fillRect(cx + 2, cy + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+          ctx.fillStyle = 'rgba(245, 255, 178, ' + (fade * 0.55).toFixed(2) + ')';
+          ctx.beginPath();
+          ctx.arc(cx + 24, cy + 24, 8 + age * 14, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      effects.gasBlasts = active;
+    }
+
+    function drawWispBurstWarningsUnder(state, startCol, endCol, startRow, endRow, camX, camY, now) {
+      var bursts = state.pendingBursts;
+      if (!bursts || bursts.length === 0) return;
+      var pulse = prefersReducedMotion() ? 0.78 : 0.5 + 0.45 * Math.sin(now * 0.011);
+      ctx.save();
+      for (var bi = 0; bi < bursts.length; bi++) {
+        var tiles = bursts[bi].tiles || [];
+        for (var ti = 0; ti < tiles.length; ti++) {
+          var tp = tiles[ti];
+          if (tp.x < startCol - 1 || tp.x > endCol + 1 || tp.y < startRow - 1 || tp.y > endRow + 1) continue;
+          var px = tp.x * TILE_SIZE - camX;
+          var py = tp.y * TILE_SIZE - camY;
+          ctx.fillStyle = 'rgba(54, 218, 206, ' + (0.18 + 0.16 * pulse).toFixed(2) + ')';
+          ctx.fillRect(px + 2, py + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+          ctx.strokeStyle = 'rgba(130, 250, 240, ' + (0.35 + 0.2 * pulse).toFixed(2) + ')';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(px + TILE_SIZE / 2, py + TILE_SIZE / 2, 11, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawWispBurstWarningsOver(state, startCol, endCol, startRow, endRow, camX, camY, lang) {
+      var bursts = state.pendingBursts;
+      if (!bursts || bursts.length === 0) return;
+      ctx.save();
+      for (var bi = 0; bi < bursts.length; bi++) {
+        var br = bursts[bi];
+        var tiles = br.tiles || [];
+        var turns = br.turnsRemaining || 1;
+        for (var ti = 0; ti < tiles.length; ti++) {
+          var tp = tiles[ti];
+          if (tp.x < startCol - 1 || tp.x > endCol + 1 || tp.y < startRow - 1 || tp.y > endRow + 1) continue;
+          var px = tp.x * TILE_SIZE - camX;
+          var py = tp.y * TILE_SIZE - camY;
+          ctx.strokeStyle = '#6cf7eb';
+          ctx.lineWidth = 2.1;
+          ctx.setLineDash([5, 3]);
+          ctx.strokeRect(px + 3, py + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+          ctx.setLineDash([]);
+
+          if (tp.x === br.x && tp.y === br.y) {
+            ctx.font = 'bold 16px ' + CANVAS_FONT;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.strokeStyle = 'rgba(8, 22, 24, 0.92)';
+            ctx.lineWidth = 3.5;
+            ctx.strokeText(String(turns), px + TILE_SIZE / 2, py + TILE_SIZE / 2);
+            ctx.fillStyle = '#d4fffb';
+            ctx.fillText(String(turns), px + TILE_SIZE / 2, py + TILE_SIZE / 2);
+            drawStateTag(
+              px + TILE_SIZE / 2,
+              py,
+              py + TILE_SIZE,
+              t(lang, 'canvas.burst_warn', { turns: turns }),
+              '#0d3438',
+              '#8afff5'
+            );
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawWispBursts(camX, camY, now) {
+      if (!effects.wispBursts || effects.wispBursts.length === 0) return;
+      var active = [];
+      for (var i = 0; i < effects.wispBursts.length; i++) {
+        var wb = effects.wispBursts[i];
+        var age = (now - wb.start) / wb.duration;
+        if (age >= 1 || age < 0) continue;
+        active.push(wb);
+        var fade = 1 - age;
+        ctx.save();
+        for (var ti = 0; ti < wb.tiles.length; ti++) {
+          var tp = wb.tiles[ti];
+          var px = tp.x * TILE_SIZE - camX;
+          var py = tp.y * TILE_SIZE - camY;
+          ctx.fillStyle = 'rgba(92, 245, 232, ' + (fade * 0.56).toFixed(2) + ')';
+          ctx.fillRect(px + 2, py + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+          ctx.strokeStyle = 'rgba(225, 255, 252, ' + (fade * 0.85).toFixed(2) + ')';
+          ctx.lineWidth = 1.6;
+          ctx.strokeRect(px + 4, py + 4, TILE_SIZE - 8, TILE_SIZE - 8);
+        }
+        ctx.restore();
+      }
+      effects.wispBursts = active;
     }
 
     function drawRootWarningUnder(px, py, turnsRemaining, now) {
@@ -3285,7 +4043,13 @@
               ? '#f0ba54'
               : m.kind === 'wolf'
                 ? '#dbb079'
-                : '#7ec2a1';
+                : m.kind === 'leech'
+                  ? '#d96b75'
+                  : m.kind === 'toad'
+                    ? '#e87ca0'
+                    : m.kind === 'wisp'
+                      ? '#62e8dc'
+                      : '#7ec2a1';
 
         ctx.save();
         ctx.translate(Math.round(ax), Math.round(ay));
@@ -3333,6 +4097,7 @@
       ctx.lineWidth = 1;
       ctx.strokeRect(boxX + 0.5, topY + 0.5, boxW - 1, boxH - 1);
 
+      var isMarshMm = map.areaId === 'drowned_marsh' || state.floor >= 6;
       for (var y = 0; y < map.height; y++) {
         for (var x = 0; x < map.width; x++) {
           var i = y * map.width + x;
@@ -3340,13 +4105,23 @@
           var tile = map.tiles[i];
           var vis = state.visible[i] === 1;
           if (tile === MapGen.TILE.WALL) {
-            ctx.fillStyle = vis ? '#544a3d' : '#35312c';
+            ctx.fillStyle = isMarshMm
+              ? (vis ? '#394c34' : '#222e20')
+              : (vis ? '#544a3d' : '#35312c');
           } else if (tile === MapGen.TILE.STAIRS) {
             ctx.fillStyle = '#f5d06b';
+          } else if (tile === MapGen.TILE.WATER) {
+            ctx.fillStyle = vis ? '#1f5a6e' : '#13303d';
           } else {
-            ctx.fillStyle = vis ? '#2f281f' : '#1b1a1d';
+            ctx.fillStyle = isMarshMm
+              ? (vis ? '#2a3324' : '#181e18')
+              : (vis ? '#2f281f' : '#1b1a1d');
           }
           ctx.fillRect(ox + x * MINIMAP_TILE, oy + y * MINIMAP_TILE, MINIMAP_TILE, MINIMAP_TILE);
+          if (map.gas && map.gas[i] === 1) {
+            ctx.fillStyle = vis ? 'rgba(132, 224, 78, 0.7)' : 'rgba(84, 146, 52, 0.42)';
+            ctx.fillRect(ox + x * MINIMAP_TILE, oy + y * MINIMAP_TILE, MINIMAP_TILE, MINIMAP_TILE);
+          }
         }
       }
 
@@ -3499,7 +4274,8 @@
       var camX = view.camX + shakeX;
       var camY = view.camY + shakeY;
 
-      ctx.fillStyle = '#0d0c0a';
+      var isMarsh = map.areaId === 'drowned_marsh' || state.floor >= 6;
+      ctx.fillStyle = isMarsh ? '#0a110d' : '#0d0c0a';
       ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
       var startCol = Math.max(0, Math.floor(camX / TILE_SIZE));
@@ -3523,24 +4299,32 @@
           var light = 0;
           if (vis) {
             var d = state.distMap[i];
-            light = Math.max(0.18, Math.min(1, (1 - d / (stats.visionRadius + 1.4)) * flicker));
+            var minLight = isMarsh ? 0.32 : 0.18;
+            light = Math.max(minLight, Math.min(1, (1 - d / (stats.visionRadius + 1.6)) * flicker));
           }
 
           if (tile === MapGen.TILE.WALL) {
             var below = y + 1 < h ? map.tiles[i + w] : MapGen.TILE.WALL;
-            if (!drawPaintedWall(px, py, x, y, light, !vis, below !== MapGen.TILE.WALL)) {
-              drawWall(px, py, light, !vis, hash);
+            if (!drawPaintedWall(px, py, x, y, light, !vis, below !== MapGen.TILE.WALL, isMarsh)) {
+              if (isMarsh) drawReedsWall(px, py, light, !vis, hash);
+              else drawWall(px, py, light, !vis, hash);
             }
+          } else if (tile === MapGen.TILE.WATER) {
+            drawDeepWater(px, py, x, y, light, !vis, now);
           } else if (tile === MapGen.TILE.STAIRS) {
             if (!drawPaintedStairs(px, py, light, !vis)) drawStairs(px, py, light, !vis);
           } else {
             var wallAbove = y > 0 && map.tiles[i - w] === MapGen.TILE.WALL;
-            if (!drawPaintedFloor(px, py, x, y, light, !vis, wallAbove)) {
-              drawFloor(px, py, light, !vis, hash);
+            if (!drawPaintedFloor(px, py, x, y, light, !vis, wallAbove, isMarsh)) {
+              if (isMarsh) drawMarshFloor(px, py, light, !vis, hash);
+              else drawFloor(px, py, light, !vis, hash);
             }
           }
         }
       }
+
+      // 1b. Bog gas haze over ground tiles (stays readable without hiding characters)
+      drawBogGas(state, startCol, endCol, startRow, endRow, camX, camY, now);
 
       // 2. Items in view
       for (var ii = 0; ii < map.items.length; ii++) {
@@ -3575,9 +4359,12 @@
         }
       }
       drawSlingerAimLines(state, camX, camY, now);
+      drawWispBurstWarningsUnder(state, startCol, endCol, startRow, endRow, camX, camY, now);
 
-      // 4. Fire cone flame animations
+      // 4. Fire cone, gas blast & wisp burst animations
       drawFireCones(camX, camY, now);
+      drawGasBlasts(camX, camY, now);
+      drawWispBursts(camX, camY, now);
 
       // 5. Level-up golden rings (under hunter feet)
       drawRings(camX, camY, now);
@@ -3671,7 +4458,7 @@
           );
           playerUsedSprite = playerOverlay.usedSprite;
         } else {
-          var mInfo = drawMonsterEntity(ent, camX, camY, now);
+          var mInfo = drawMonsterEntity(ent, camX, camY, now, state);
           if (mInfo.usedSprite) {
             spriteRenderedIds[ent.id] = true;
           }
@@ -3789,7 +4576,13 @@
               ? 'W'
               : mObj.kind === 'slinger'
                 ? 'S'
-                : 'R';
+                : mObj.kind === 'leech'
+                  ? 'L'
+                  : mObj.kind === 'toad'
+                    ? 'T'
+                    : mObj.kind === 'wisp'
+                      ? 'F'
+                      : 'R';
         var badgeBg = mObj.isBoss
           ? '#331c10'
           : mObj.kind === 'drowned'
@@ -3798,7 +4591,13 @@
               ? '#261e16'
               : mObj.kind === 'slinger'
                 ? '#2d210f'
-                : '#152530';
+                : mObj.kind === 'leech'
+                  ? '#38151a'
+                  : mObj.kind === 'toad'
+                    ? '#381728'
+                    : mObj.kind === 'wisp'
+                      ? '#103236'
+                      : '#152530';
         var badgeFg = mObj.isBoss
           ? '#ffe08a'
           : mObj.kind === 'drowned'
@@ -3807,12 +4606,24 @@
               ? '#f2dec0'
               : mObj.kind === 'slinger'
                 ? '#ffd978'
-                : '#d4f0ff';
+                : mObj.kind === 'leech'
+                  ? '#ffb3ba'
+                  : mObj.kind === 'toad'
+                    ? '#ffb0cd'
+                    : mObj.kind === 'wisp'
+                      ? '#8ffcf2'
+                      : '#d4f0ff';
         var badgeTop = drawHeadBadge(inf.footX, inf.headTopY, badgeChar, badgeBg, badgeFg);
 
         // State tags above the badge
         var tagTop = badgeTop;
-        if (mObj.kind === 'slinger' && mObj.aim) {
+        if (mObj.kind === 'leech' && mObj.latched) {
+          drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.latched'), '#59141c', '#ffb5bd');
+          tagTop -= 17;
+        } else if (mObj.kind === 'toad' && mObj.aim) {
+          drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.tongue'), '#57152e', '#ffadc9');
+          tagTop -= 17;
+        } else if (mObj.kind === 'slinger' && mObj.aim) {
           drawStateTag(inf.footX, tagTop, inf.bottomY, '!', '#523008', '#ffe169');
           tagTop -= 17;
         } else if (mObj.kind === 'drowned' && mObj.energy >= 50) {
@@ -3865,9 +4676,18 @@
           '#3b240e',
           '#ffd26e'
         );
+      } else if (playerOverlay && NS.MarshRules && NS.MarshRules.hasLatchedLeech(state)) {
+        drawStateTag(
+          playerOverlay.footX,
+          playerOverlay.headTopY,
+          playerOverlay.bottomY,
+          t(lang, 'canvas.latched'),
+          '#59141c',
+          '#ffb5bd'
+        );
       }
 
-      // 12. Root warning borders, countdown numerals, and tags ON TOP so nothing can hide them
+      // 12. Root & wisp burst warning borders, countdown numerals, and tags ON TOP
       for (var rto = 0; rto < state.pendingRoots.length; rto++) {
         var trapO = state.pendingRoots[rto];
         var trapTilesO = trapO.tiles && trapO.tiles.length > 0 ? trapO.tiles : [{ x: trapO.x, y: trapO.y }];
@@ -3884,15 +4704,22 @@
           );
         }
       }
+      drawWispBurstWarningsOver(state, startCol, endCol, startRow, endRow, camX, camY, lang);
 
-      // 13. Warm torchlight vignette centered on player screen position
+      // 13. Ambient torchlight vignette (slightly brighter and greener in the marsh)
       var plx = playerScreenX + TILE_SIZE / 2;
       var ply = playerScreenY + TILE_SIZE / 2;
       var glowRadius = (stats.visionRadius + 1.5) * TILE_SIZE;
       var grad = ctx.createRadialGradient(plx, ply, TILE_SIZE * 0.4, plx, ply, glowRadius);
-      grad.addColorStop(0, 'rgba(255, 200, 110, 0.09)');
-      grad.addColorStop(0.65, 'rgba(220, 145, 55, 0.035)');
-      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      if (isMarsh) {
+        grad.addColorStop(0, 'rgba(185, 232, 155, 0.11)');
+        grad.addColorStop(0.65, 'rgba(95, 165, 110, 0.045)');
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      } else {
+        grad.addColorStop(0, 'rgba(255, 200, 110, 0.09)');
+        grad.addColorStop(0.65, 'rgba(220, 145, 55, 0.035)');
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      }
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 

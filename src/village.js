@@ -223,6 +223,7 @@
     state.village = null;
     state.pendingRoots = [];
     state.pendingAims = [];
+    state.pendingBursts = [];
     state.player.rootedTurns = 0;
     state.status = 'playing';
 

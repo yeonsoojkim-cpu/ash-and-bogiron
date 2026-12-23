@@ -10,7 +10,10 @@
     wolf: 90,
     wraith: 120,
     slinger: 115,
-    boss: 145
+    boss: 145,
+    leech: 95,
+    toad: 135,
+    wisp: 110
   };
   var ATTACK_MS = 180;
   var SHOOT_MS = 220;
@@ -23,9 +26,12 @@
 
   var HUNTER_OVERLAYS_BEFORE_SWORD = [
     'bog_boots',
+    'waders',
     'boarhide_vest',
+    'bog_lantern',
     'silver_medallion',
-    'salt_charm'
+    'salt_charm',
+    'beaked_mask'
   ];
   var HUNTER_OVERLAYS_AFTER_SWORD = [
     'whetstone_gloves'
@@ -295,7 +301,13 @@
     } else if (item.type === 'oil') {
       name = 'item_oil';
     } else if (item.type === 'bolts') {
-      name = 'item_bolts';
+      if (item.boltType === 'fire') {
+        name = 'item_bolts_fire';
+      } else if (item.boltType === 'barbed') {
+        name = 'item_bolts_barbed';
+      } else {
+        name = 'item_bolts';
+      }
     } else if (item.type === 'gear' && item.gearId) {
       name = 'item_' + item.gearId;
     }
@@ -324,7 +336,7 @@
     var phase = typeof opts.phaseOffset === 'number' ? opts.phaseOffset : 0;
     var sleeping = !!opts.sleeping;
 
-    if (kind === 'wraith') {
+    if (kind === 'wraith' || kind === 'wisp') {
       var wSpeed = sleeping ? 0.002 : 0.004;
       var wt = tNow * wSpeed + phase;
       return {
@@ -423,7 +435,7 @@
     var scaleX = 1;
     var scaleY = 1;
 
-    if (kind === 'wraith') {
+    if (kind === 'wraith' || kind === 'wisp') {
       hopY = 0;
     } else if (kind === 'wolf') {
       hopY = -arc * 3.8;

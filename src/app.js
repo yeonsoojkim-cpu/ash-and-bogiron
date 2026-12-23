@@ -79,6 +79,7 @@
       statusPills: document.getElementById('status-pills'),
       gearList: document.getElementById('gear-list'),
       perkList: document.getElementById('perk-list'),
+      legendBar: document.getElementById('legend-bar'),
       messageLog: document.getElementById('message-log'),
 
       perkOverlay: document.getElementById('perk-overlay'),
@@ -105,6 +106,10 @@
 
       helpOverlay: document.getElementById('help-overlay'),
       helpCloseBtn: document.getElementById('help-close-btn'),
+      helpTab0: document.getElementById('help-tab-0'),
+      helpTab1: document.getElementById('help-tab-1'),
+      helpPage0: document.getElementById('help-page-0'),
+      helpPage1: document.getElementById('help-page-1'),
 
       endOverlay: document.getElementById('end-overlay'),
       endBanner: document.getElementById('end-banner'),
@@ -120,6 +125,7 @@
     var previewSeed = generateRandomSeedLabel();
     var state = null;
     var helpOpen = false;
+    var helpTab = 0;
     var runRecorded = false;
     var lastSavedBest = null;
     var villageDelayTimer = null;
@@ -333,17 +339,24 @@
     function renderEndScreen() {
       if (!state || (state.status !== 'dead' && state.status !== 'victory')) return;
       var isWin = state.status === 'victory';
+      var isMarshWin = isWin && (state.victoryAreaId === 'drowned_marsh' || state.floor >= 6);
       var contract = I18n.resolveContract(currentLang, state.contract);
 
-      els.endBanner.textContent = isWin ? t('end.victory_banner') : t('end.death_banner');
+      els.endBanner.textContent = isMarshWin
+        ? t('end.victory_marsh_banner')
+        : isWin
+          ? t('end.victory_banner')
+          : t('end.death_banner');
       els.endBanner.className = 'end-banner ' + (isWin ? 'end-win' : 'end-loss');
-      els.endFlavor.textContent = isWin
-        ? t('end.victory_flavor', {
-            boss: contract.bossName,
-            employer: contract.employer,
-            reward: contract.reward
-          })
-        : t('end.death_flavor', { ruin: contract.ruin });
+      els.endFlavor.textContent = isMarshWin
+        ? t('end.victory_marsh_flavor')
+        : isWin
+          ? t('end.victory_flavor', {
+              boss: contract.bossName,
+              employer: contract.employer,
+              reward: contract.reward
+            })
+          : t('end.death_flavor', { ruin: contract.ruin });
 
       var causeText = I18n.resolveCauseOfDeath(
         currentLang,
@@ -664,14 +677,17 @@
       var stats = NS.Engine.getStats(p);
       var contract = I18n.resolveContract(currentLang, state.contract);
 
-      els.headerRuin.textContent = t('title.header_ruin', {
-        ruin: contract.ruin,
-        boss: contract.bossName
-      });
+      var curArea = NS.Engine.getCurrentArea(state);
+      var isMarsh = !!(curArea && curArea.id === 'drowned_marsh');
+      els.headerRuin.textContent = isMarsh
+        ? t('title.header_marsh', { first: curArea.firstFloor, last: curArea.lastFloor })
+        : t('title.header_ruin', {
+            ruin: contract.ruin,
+            boss: contract.bossName
+          });
       els.headerSeed.textContent = t('ui.seed_label', { seed: state.seed });
 
-      var curArea = NS.Engine.getCurrentArea(state);
-      var hudMaxFloor = curArea ? curArea.lastFloor : NS.Engine.MAX_FLOOR;
+      var hudMaxFloor = curArea ? curArea.lastFloor : NS.Content.getMaxFloor(NS.Engine.getAreas(state));
       els.statFloor.textContent = state.floor + ' / ' + hudMaxFloor;
       els.statTurn.textContent = String(state.turns);
       els.statKills.textContent = String(state.kills);
@@ -810,21 +826,76 @@
         );
       }
       if (state.pendingAims && state.pendingAims.length > 0) {
-        var playerAimed = false;
-        for (var ai = 0; ai < state.pendingAims.length && !playerAimed; ai++) {
-          var aTiles = state.pendingAims[ai].tiles || [];
+        var playerSlingerAimed = false;
+        var playerTongueAimed = false;
+        for (var ai = 0; ai < state.pendingAims.length; ai++) {
+          var aObj = state.pendingAims[ai];
+          var aTiles = aObj.tiles || [];
           for (var at = 0; at < aTiles.length; at++) {
             if (aTiles[at].x === p.x && aTiles[at].y === p.y) {
-              playerAimed = true;
+              if (aObj.kind === 'toad_tongue') playerTongueAimed = true;
+              else playerSlingerAimed = true;
               break;
             }
           }
         }
-        if (playerAimed) {
+        if (playerSlingerAimed) {
           pills.push('<span class="pill pill-warn">' + escapeHtml(t('hud.pill_aim_warn')) + '</span>');
         }
+        if (playerTongueAimed) {
+          pills.push('<span class="pill pill-danger">' + escapeHtml(t('hud.pill_tongue_warn')) + '</span>');
+        }
+      }
+      if (state.pendingBursts && state.pendingBursts.length > 0) {
+        pills.push(
+          '<span class="pill pill-warn">' +
+            escapeHtml(t('hud.pill_burst_warn', { turns: state.pendingBursts[0].turnsRemaining || 1 })) +
+            '</span>'
+        );
+      }
+      if (NS.MarshRules && NS.MarshRules.hasLatchedLeech(state)) {
+        pills.push('<span class="pill pill-danger">' + escapeHtml(t('hud.pill_latched')) + '</span>');
+      }
+      if (NS.MarshRules && NS.MarshRules.wouldFireHurtPlayerWithGas(state)) {
+        pills.push('<span class="pill pill-danger">' + escapeHtml(t('hud.pill_gas_warn')) + '</span>');
       }
       els.statusPills.innerHTML = pills.join('');
+
+      // Legend bar: show only monsters of the current area
+      if (els.legendBar) {
+        var legendItems = isMarsh
+          ? [
+              ['L', 'legend.leech'],
+              ['T', 'legend.toad'],
+              ['F', 'legend.wisp'],
+              ['D', 'legend.drowned'],
+              ['S', 'legend.slinger'],
+              ['W', 'legend.wolf'],
+              ['!', 'legend.potion'],
+              ['%', 'legend.oil'],
+              ['/', 'legend.bolts']
+            ]
+          : [
+              ['D', 'legend.drowned'],
+              ['W', 'legend.wolf'],
+              ['S', 'legend.slinger'],
+              ['R', 'legend.wraith'],
+              ['B', 'legend.boss'],
+              ['!', 'legend.potion'],
+              ['%', 'legend.oil'],
+              ['/', 'legend.bolts']
+            ];
+        var legHtml = '';
+        for (var lgi = 0; lgi < legendItems.length; lgi++) {
+          legHtml +=
+            '<span><strong>' +
+            escapeHtml(legendItems[lgi][0]) +
+            '</strong> ' +
+            escapeHtml(t(legendItems[lgi][1])) +
+            '</span>';
+        }
+        els.legendBar.innerHTML = legHtml;
+      }
 
       // Gear
       if (p.gear.length === 0) {
@@ -1068,9 +1139,24 @@
       updateHud();
     }
 
+    function setHelpTab(idx) {
+      helpTab = idx === 1 ? 1 : 0;
+      if (els.helpPage0) els.helpPage0.classList.toggle('hidden', helpTab !== 0);
+      if (els.helpPage1) els.helpPage1.classList.toggle('hidden', helpTab !== 1);
+      if (els.helpTab0) {
+        els.helpTab0.classList.toggle('active', helpTab === 0);
+        els.helpTab0.setAttribute('aria-selected', helpTab === 0 ? 'true' : 'false');
+      }
+      if (els.helpTab1) {
+        els.helpTab1.classList.toggle('active', helpTab === 1);
+        els.helpTab1.setAttribute('aria-selected', helpTab === 1 ? 'true' : 'false');
+      }
+    }
+
     function toggleHelp(force) {
       if (!els.titleOverlay.classList.contains('hidden')) return;
       helpOpen = typeof force === 'boolean' ? force : !helpOpen;
+      if (helpOpen) setHelpTab(helpTab);
       els.helpOverlay.classList.toggle('hidden', !helpOpen);
     }
 
@@ -1160,6 +1246,16 @@
     els.helpCloseBtn.addEventListener('click', function () {
       toggleHelp(false);
     });
+    if (els.helpTab0) {
+      els.helpTab0.addEventListener('click', function () {
+        setHelpTab(0);
+      });
+    }
+    if (els.helpTab1) {
+      els.helpTab1.addEventListener('click', function () {
+        setHelpTab(1);
+      });
+    }
 
     els.newRunBtn.addEventListener('click', function () {
       showTitleScreen();
@@ -1251,6 +1347,10 @@
         toggleHelp();
       } else if (mapped.type === 'close_help') {
         toggleHelp(false);
+      } else if (mapped.type === 'help_tab') {
+        setHelpTab(mapped.tab);
+      } else if (mapped.type === 'help_tab_toggle') {
+        setHelpTab(helpTab === 0 ? 1 : 0);
       } else if (mapped.type === 'village_escape') {
         if (leaveConfirmOpen) {
           leaveConfirmOpen = false;

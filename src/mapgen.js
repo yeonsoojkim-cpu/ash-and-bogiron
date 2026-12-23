@@ -8,7 +8,8 @@
   var TILE = {
     WALL: 0,
     FLOOR: 1,
-    STAIRS: 2
+    STAIRS: 2,
+    WATER: 3
   };
 
   var MAP_WIDTH = 36;
@@ -23,6 +24,10 @@
   }
 
   function isWalkableTile(tile) {
+    return tile === TILE.FLOOR || tile === TILE.STAIRS || tile === TILE.WATER;
+  }
+
+  function isDryTile(tile) {
     return tile === TILE.FLOOR || tile === TILE.STAIRS;
   }
 
@@ -469,7 +474,7 @@
     var availableGear = [];
     for (var g = 0; g < Content.GEAR.length; g++) {
       var gearItem = Content.GEAR[g];
-      if (!ownedGear[gearItem.id] && !spawnedGearIds[gearItem.id]) {
+      if (!gearItem.marshOnly && !ownedGear[gearItem.id] && !spawnedGearIds[gearItem.id]) {
         availableGear.push(gearItem);
       }
     }
@@ -644,6 +649,7 @@
     idx: idx,
     inBounds: inBounds,
     isWalkableTile: isWalkableTile,
+    isDryTile: isDryTile,
     getMonsterSize: getMonsterSize,
     monsterOccupies: monsterOccupies,
     monsterBodyTiles: monsterBodyTiles,

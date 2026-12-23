@@ -7,6 +7,8 @@
   var Input = NS.Input || (typeof require === 'function' ? require('./input.js') : null);
   var Content = NS.Content || (typeof require === 'function' ? require('./content.js') : null);
   var MapGen = NS.MapGen || (typeof require === 'function' ? require('./mapgen.js') : null);
+  var Marsh = NS.Marsh || (typeof require === 'function' ? require('./marsh.js') : null);
+  var MarshRules = NS.MarshRules || (typeof require === 'function' ? require('./marsh-rules.js') : null);
   var Engine = NS.Engine || (typeof require === 'function' ? require('./engine.js') : null);
   var Village = NS.Village || (typeof require === 'function' ? require('./village.js') : null);
   var Storage = NS.Storage || (typeof require === 'function' ? require('./storage.js') : null);
@@ -394,7 +396,7 @@
         Engine.stepTurn(winState, { type: 'move', dx: 1, dy: 0 });
         assertEqual(winState.status, 'village', 'Killing Floor 5 boss must enter village');
         assertEqual(winState.kills, 1, 'Boss kill should increment kill counter');
-        var leaveRes = Village.leaveVillage(winState);
+        var leaveRes = Village.leaveVillage(winState, { areas: [Content.AREAS[0]] });
         assert(leaveRes.ok, 'Leaving village must succeed');
         assertEqual(winState.status, 'victory', 'Leaving village with no next area must trigger victory');
       }
@@ -730,10 +732,10 @@
         boss.x = arena.player.x + 1;
         boss.y = arena.player.y;
         boss.hp = 4;
-        Engine.stepTurn(arena, { type: 'move', dx: 1, dy: 0 }); // kill boss -> village -> victory
+        Engine.stepTurn(arena, { type: 'move', dx: 1, dy: 0 }); // kill boss -> village -> victory (single-area)
         assertEqual(arena.status, 'village', 'Scenario should enter village after boss death');
-        Village.leaveVillage(arena);
-        assertEqual(arena.status, 'victory', 'Scenario should reach victory after leaving village');
+        Village.leaveVillage(arena, { areas: [Content.AREAS[0]] });
+        assertEqual(arena.status, 'victory', 'Scenario should reach victory after leaving village with no next area');
 
         for (var al = 0; al < arena.log.length; al++) {
           checkKoreanText(I18n.resolveLogEntry('ko', arena.log[al]), 'KO-SCENARIO', 'Scenario log ' + arena.log[al].key);
@@ -2895,23 +2897,20 @@
     {
       name: 'Village exits & area transition: victory exit and fake extra area exit preserving all player state',
       run: function () {
-        // Exit A: default single area -> victory, coins preserved
+        // Exit A: single-area override -> victory, coins preserved
+        var singleArea = [Content.AREAS[0]];
         var stVic = setupArena('EXIT-VIC');
         stVic.status = 'village';
         stVic.village = { areaIndex: 0, contractCoins: 42, killCoins: 3, totalEarned: 45, rested: false };
         stVic.player.coins = 45;
-        assertEqual(Village.hasNextArea(stVic), false, 'Default Content.AREAS has no next area after area 0');
-        var vRes = Village.leaveVillage(stVic);
+        assertEqual(Village.hasNextArea(stVic, { areas: singleArea }), false, 'Single-area override has no next area after area 0');
+        var vRes = Village.leaveVillage(stVic, { areas: singleArea });
         assert(vRes.ok && vRes.outcome === 'victory', 'Leaving village with no next area must give victory');
         assertEqual(stVic.status, 'victory', 'Status must become victory');
         assertEqual(stVic.player.coins, 45, 'Coins left must be preserved on victory');
 
-        // Exit B: fake extra area (floors 6-9) -> moves to floor 6, keeps EVERYTHING on player
-        var fakeAreas = [
-          Content.AREAS[0],
-          { id: 'drowned_marsh', index: 1, firstFloor: 6, lastFloor: 9, bossKind: 'boss', unlockId: null }
-        ];
-        var stNext = Engine.createGame('EXIT-NEXT', { areas: fakeAreas, unlocked: ['antler_charm'] });
+        // Exit B: default Content.AREAS (includes Drowned Marsh floors 6-8) -> moves to floor 6, keeps EVERYTHING on player
+        var stNext = Engine.createGame('EXIT-NEXT', { unlocked: ['antler_charm'] });
         stNext.floor = 5;
         stNext.areaKills = 11;
         stNext.status = 'village';
@@ -3515,6 +3514,1105 @@
         ], rst);
         r.render(rst, 1000, 'en', { showMinimap: true });
         r.render(rst, 1060, 'ko', { showMinimap: true });
+      }
+    },
+    {
+      name: 'Marsh generation guarantees over 300 seeds (floors 6-8): connectivity, water 20-30%, gas clouds, items, gear once, monsters, start safety, no 2x2 pinches',
+      run: function () {
+        var WALL = MapGen.TILE.WALL;
+        var WATER = MapGen.TILE.WATER;
+        var STAIRS = MapGen.TILE.STAIRS;
+        var expectedCounts = { 6: 8, 7: 9, 8: 10 };
+
+        for (var s = 1; s <= 300; s++) {
+          var seed = 'MARSH-GEN-' + s;
+          var g = Engine.createGame(seed);
+          var seenGear = {};
+          for (var floor = 6; floor <= 8; floor++) {
+            var map = Engine.buildFloorForState(g, floor);
+            assertEqual(map.width, 36, seed + ' F' + floor + ' width');
+            assertEqual(map.height, 22, seed + ' F' + floor + ' height');
+            assert(map.gas instanceof Uint8Array && map.gas.length === 36 * 22, seed + ' F' + floor + ' gas layer');
+            assert(map.stairsPos !== null, seed + ' F' + floor + ' must have stairs');
+            assertEqual(map.tiles[MapGen.idx(map.stairsPos.x, map.stairsPos.y, 36)], STAIRS, 'Stairs tile');
+
+            // 1. Solid outer border, single connected open area, no 2x2 diagonal pinches
+            var openCount = 0;
+            var waterCount = 0;
+            for (var y = 0; y < 22; y++) {
+              for (var x = 0; x < 36; x++) {
+                var t = map.tiles[MapGen.idx(x, y, 36)];
+                if (x === 0 || y === 0 || x === 35 || y === 21) {
+                  assertEqual(t, WALL, seed + ' F' + floor + ' outer border must be wall');
+                }
+                if (t !== WALL) {
+                  openCount++;
+                  if (t === WATER) waterCount++;
+                }
+              }
+            }
+            var openComps = Marsh.findComponents(map.tiles, 36, 22, function (t) { return t !== WALL; });
+            assertEqual(openComps.length, 1, seed + ' F' + floor + ' must have 1 connected open area');
+
+            for (var py = 1; py < 20; py++) {
+              for (var px = 1; px < 34; px++) {
+                var a = map.tiles[MapGen.idx(px, py, 36)] === WALL;
+                var b = map.tiles[MapGen.idx(px + 1, py, 36)] === WALL;
+                var c = map.tiles[MapGen.idx(px, py + 1, 36)] === WALL;
+                var d = map.tiles[MapGen.idx(px + 1, py + 1, 36)] === WALL;
+                assert(!((a && !b && !c && d) || (!a && b && c && !d)), seed + ' F' + floor + ' has 2x2 diagonal pinch at ' + px + ',' + py);
+              }
+            }
+
+            // 2. Water 20-30% of open ground
+            var waterRatio = waterCount / openCount;
+            assert(
+              waterRatio >= 0.2 && waterRatio <= 0.3,
+              seed + ' F' + floor + ' water ratio ' + waterRatio.toFixed(3) + ' out of [0.20, 0.30]'
+            );
+
+            // 3. Land connectivity (start -> stairs & all items without entering water)
+            assert(MapGen.isDryTile(map.tiles[MapGen.idx(map.startPos.x, map.startPos.y, 36)]), 'Start must be dry');
+            var landDist = Marsh.bfsGrid(map.tiles, 36, 22, map.startPos.x, map.startPos.y, MapGen.isDryTile);
+            var openDist = Marsh.bfsGrid(map.tiles, 36, 22, map.startPos.x, map.startPos.y, MapGen.isWalkableTile);
+            assert(landDist[MapGen.idx(map.stairsPos.x, map.stairsPos.y, 36)] > 0, seed + ' F' + floor + ' stairs must be land-connected');
+
+            // 4. Gas clouds: 3-5 clouds of 5-9 connected tiles, none within 4 tiles of start
+            var gasComps = Marsh.findComponents(map.gas, 36, 22, function (v) { return v === 1; });
+            assert(gasComps.length >= 3 && gasComps.length <= 5, seed + ' F' + floor + ' gas cloud count ' + gasComps.length);
+            for (var gc = 0; gc < gasComps.length; gc++) {
+              var cl = gasComps[gc];
+              assert(cl.length >= 5 && cl.length <= 9, seed + ' F' + floor + ' gas cloud size ' + cl.length);
+              for (var gt = 0; gt < cl.length; gt++) {
+                var md = Math.abs(cl[gt].x - map.startPos.x) + Math.abs(cl[gt].y - map.startPos.y);
+                assert(md > 4, seed + ' F' + floor + ' gas within 4 tiles of start');
+                assert(map.tiles[MapGen.idx(cl[gt].x, cl[gt].y, 36)] !== WALL, 'Gas cannot be on wall');
+              }
+            }
+
+            // 5. Items: 2 potions on F6 (1 on F7-F8), 1 oil, 1 normal bolts(3), 1 marsh gear (unique across run), F7 +2 fire bolts; none in water
+            var pots = 0;
+            var oils = 0;
+            var normBolts = 0;
+            var fireBolts = 0;
+            var gears = 0;
+            var itemKeys = {};
+            for (var ii = 0; ii < map.items.length; ii++) {
+              var it = map.items[ii];
+              var ik = it.x + ',' + it.y;
+              assert(!itemKeys[ik], seed + ' F' + floor + ' overlapping items');
+              itemKeys[ik] = true;
+              var itTile = map.tiles[MapGen.idx(it.x, it.y, 36)];
+              assert(itTile !== WATER && MapGen.isDryTile(itTile), seed + ' F' + floor + ' item in water/wall');
+              assert(landDist[MapGen.idx(it.x, it.y, 36)] > 0, seed + ' F' + floor + ' item not land-connected');
+              if (it.type === 'potion') pots++;
+              else if (it.type === 'oil') oils++;
+              else if (it.type === 'bolts' && it.boltType === 'fire') {
+                assertEqual(it.count, 2, 'Floor 7 fire bolts bundle size');
+                fireBolts++;
+              } else if (it.type === 'bolts') {
+                assertEqual(it.count, 3, 'Normal bolts bundle size');
+                normBolts++;
+              } else if (it.type === 'gear') {
+                gears++;
+                assert(!seenGear[it.gearId], seed + ' duplicate marsh gear ' + it.gearId);
+                seenGear[it.gearId] = true;
+              }
+            }
+            assertEqual(pots, floor === 6 ? 2 : 1, seed + ' F' + floor + ' potions');
+            assertEqual(oils, 1, seed + ' F' + floor + ' oil');
+            assertEqual(normBolts, 1, seed + ' F' + floor + ' normal bolts');
+            assertEqual(gears, 1, seed + ' F' + floor + ' marsh gear');
+            assertEqual(fireBolts, floor === 7 ? 1 : 0, seed + ' F' + floor + ' fire bolts');
+
+            // 6. Monsters: counts 8/9/10, all 3 new kinds present, >= 7 steps from start, wolves/slingers on dry land, veteran stats
+            assertEqual(map.monsters.length, expectedCounts[floor], seed + ' F' + floor + ' monster count');
+            var hasKind = { leech: false, toad: false, wisp: false };
+            for (var mi = 0; mi < map.monsters.length; mi++) {
+              var mon = map.monsters[mi];
+              assert(openDist[MapGen.idx(mon.x, mon.y, 36)] >= 7, seed + ' F' + floor + ' monster within 7 steps of start');
+              if (mon.kind === 'wolf' || mon.kind === 'slinger') {
+                assert(MapGen.isDryTile(map.tiles[MapGen.idx(mon.x, mon.y, 36)]), seed + ' F' + floor + ' wolf/slinger in water');
+              }
+              if (mon.kind === 'leech' || mon.kind === 'toad' || mon.kind === 'wisp') {
+                hasKind[mon.kind] = true;
+                var baseNew = Content.MONSTERS[mon.kind];
+                assertEqual(mon.maxHp, baseNew.hp, mon.kind + ' exact HP (no veteran bonus)');
+                assertEqual(mon.atk, baseNew.atk, mon.kind + ' exact ATK');
+                assertEqual(mon.xp, baseNew.xp, mon.kind + ' exact XP');
+              } else {
+                var baseVet = Content.MONSTERS[mon.kind];
+                assertEqual(mon.maxHp, baseVet.hp + 6, mon.kind + ' veteran HP +6');
+                assertEqual(mon.atk, baseVet.atk + 1, mon.kind + ' veteran ATK +1');
+                assertEqual(mon.xp, baseVet.xp * 2, mon.kind + ' veteran double XP');
+                assertEqual(mon.name, baseVet.name, mon.kind + ' veteran name unchanged');
+              }
+            }
+            assert(hasKind.leech && hasKind.toad && hasKind.wisp, seed + ' F' + floor + ' must have all 3 new kinds');
+          }
+          assert(seenGear.waders && seenGear.beaked_mask && seenGear.bog_lantern, seed + ' must spawn all 3 marsh gear once across F6-8');
+        }
+      }
+    },
+    {
+      name: 'Deep water: 2-turn step without waders, 1-turn with waders, no fire in water, monster water rules & shots over water',
+      run: function () {
+        var st = setupArena('WATER-1', 15, 11);
+        st.floor = 6;
+        var w = st.map.width;
+        st.player.x = 3;
+        st.player.y = 5;
+        st.player.hp = 100;
+        st.player.maxHp = 100;
+        // Put deep water at (4,5) and (5,5)
+        st.map.tiles[MapGen.idx(4, 5, w)] = MapGen.TILE.WATER;
+        st.map.tiles[MapGen.idx(5, 5, w)] = MapGen.TILE.WATER;
+
+        // Put a toad at (4,4) (speed 100, adjacent to (4,5) — Wait: use a drowned or wisp or simple walker at (9,5)!)
+        var walker = MapGen.makeMonster('toad', 'w_walk', 9, 5, 6);
+        walker.awake = true;
+        walker.tongueCooldown = 99;
+        st.map.monsters.push(walker);
+        Engine.recomputeFov(st);
+
+        // Step INTO deep water without waders -> costs 2 turns, toad walks 2 steps (9 -> 7)!
+        var turnsBefore = st.turns;
+        Engine.stepTurn(st, { type: 'move', dx: 1, dy: 0 });
+        assertEqual(st.player.x, 4, 'Player stepped into deep water');
+        assertEqual(st.turns, turnsBefore + 2, 'Stepping into deep water without waders costs 2 turns');
+        assertEqual(walker.x, 7, 'Monster must act twice when player steps into deep water');
+
+        // Standing in deep water: fire skill refused, NO turn used, NO stamina used
+        var staBefore = st.player.stamina;
+        var turnsFire = st.turns;
+        var fireRes = Engine.stepTurn(st, { type: 'fire' });
+        assertEqual(fireRes.acted, false, 'Fire skill must be blocked in deep water');
+        assertEqual(st.turns, turnsFire, 'Blocked fire in water must use 0 turns');
+        assertEqual(st.player.stamina, staBefore, 'Blocked fire in water must use 0 stamina');
+
+        // Crossbow works in deep water and shoots OVER deep water!
+        st.player.facing = { dx: 1, dy: 0 };
+        var hpBeforeShot = walker.hp;
+        var shotRes = Engine.stepTurn(st, { type: 'crossbow' });
+        assert(shotRes.acted, 'Crossbow must work in deep water');
+        assert(walker.hp < hpBeforeShot, 'Crossbow shot must pass over deep water and hit target');
+
+        // Stepping from water onto dry land costs 1 turn
+        var turnsOut = st.turns;
+        Engine.stepTurn(st, { type: 'move', dx: -1, dy: 0 });
+        assertEqual(st.player.x, 3, 'Stepped back onto dry land');
+        assertEqual(st.turns, turnsOut + 1, 'Stepping out of water onto dry land costs 1 turn');
+
+        // Equip Eel-Skin Waders -> stepping into deep water costs 1 turn, monster acts once!
+        st.player.gear.push('waders');
+        walker.x = 10;
+        walker.y = 5;
+        walker.energy = 0;
+        var turnsWaders = st.turns;
+        Engine.stepTurn(st, { type: 'move', dx: 1, dy: 0 });
+        assertEqual(st.player.x, 4, 'Player stepped into water with waders');
+        assertEqual(st.turns, turnsWaders + 1, 'With waders, stepping into deep water costs 1 turn');
+        assertEqual(walker.x, 9, 'With waders, monster acts only once');
+
+        // Wolves and slingers treat deep water as a wall; drowned/leech/toad/wisp cross freely
+        var stMob = setupArena('WATER-MOBS', 13, 11);
+        var mw = stMob.map.width;
+        // Build vertical strip of deep water at x=5 across all interior rows
+        for (var wy = 1; wy < stMob.map.height - 1; wy++) {
+          stMob.map.tiles[MapGen.idx(5, wy, mw)] = MapGen.TILE.WATER;
+        }
+        stMob.player.x = 3;
+        stMob.player.y = 5;
+        var wolf = MapGen.makeMonster('wolf', 'mw_wolf', 6, 5, 6);
+        wolf.awake = true;
+        var slinger = MapGen.makeMonster('slinger', 'mw_sl', 6, 3, 6);
+        slinger.awake = true;
+        slinger.aimCooldown = 99;
+        var dr = Marsh.makeMarshMonster('drowned', 'mw_dr', 6, 7, 6, true);
+        dr.awake = true;
+        dr.energy = 50;
+        stMob.map.monsters.push(wolf, slinger, dr);
+        Engine.recomputeFov(stMob);
+
+        Engine.stepTurn(stMob, { type: 'wait' });
+        assert(wolf.x >= 6, 'Wolf must treat deep water as a wall (got x=' + wolf.x + ')');
+        assert(slinger.x >= 6, 'Slinger must treat deep water as a wall (got x=' + slinger.x + ')');
+        assertEqual(dr.x, 5, 'Drowned must cross deep water freely');
+      }
+    },
+    {
+      name: 'Bog gas: all 4 ignition sources, chaining, once per 2x2 body, self-damage, Beaked Mask, XP & pre-cast warning',
+      run: function () {
+        function makeGasArena(seed) {
+          var st = setupArena(seed, 15, 11);
+          st.floor = 6;
+          st.map.gas = new Uint8Array(st.map.width * st.map.height);
+          return st;
+        }
+
+        // 1. Fire skill ignites gas, connected clouds chain, non-touching cloud stays, player-lit kill gives XP, pre-cast warning pill
+        var st1 = makeGasArena('GAS-FIRE');
+        var w = st1.map.width;
+        st1.player.x = 3;
+        st1.player.y = 5;
+        st1.player.facing = { dx: 1, dy: 0 };
+        // Cloud A at (4,5),(5,5) + touching Cloud B at (5,6),(6,6); separate Cloud C at (10,5)
+        st1.map.gas[MapGen.idx(4, 5, w)] = 1;
+        st1.map.gas[MapGen.idx(5, 5, w)] = 1;
+        st1.map.gas[MapGen.idx(5, 6, w)] = 1;
+        st1.map.gas[MapGen.idx(6, 6, w)] = 1;
+        st1.map.gas[MapGen.idx(10, 5, w)] = 1;
+
+        // Pre-cast warning: player at (3,5) is orthogonally next to (4,5) -> warning TRUE!
+        assertEqual(MarshRules.wouldFireHurtPlayerWithGas(st1), true, 'Warning must trigger when fire would hurt player with gas');
+        st1.player.facing = { dx: -1, dy: 0 };
+        assertEqual(MarshRules.wouldFireHurtPlayerWithGas(st1), false, 'Facing away from gas -> warning false');
+        st1.player.facing = { dx: 1, dy: 0 };
+
+        // Put a monster orthogonally next to Cloud B at (7,6) with 14 HP -> dies and grants XP!
+        st1.player.nextXp = 999; // keep level-up heal from masking exact 10 blast damage
+        var victim = Marsh.makeMarshMonster('leech', 'g_vic', 7, 6, 6, false);
+        victim.hp = 14;
+        st1.map.monsters.push(victim);
+        var hpBefore1 = st1.player.hp;
+        var xpBefore1 = st1.player.xp;
+        Engine.stepTurn(st1, { type: 'fire' });
+        assertEqual(hpBefore1 - st1.player.hp, 10, 'Gas explosion deals 10 to adjacent player');
+        assertEqual(st1.map.gas[MapGen.idx(4, 5, w)], 0, 'Cloud A cleared');
+        assertEqual(st1.map.gas[MapGen.idx(6, 6, w)], 0, 'Chained Cloud B cleared');
+        assertEqual(st1.map.gas[MapGen.idx(10, 5, w)], 1, 'Separate non-touching Cloud C must remain');
+        assertEqual(st1.map.monsters.length, 0, 'Monster next to chained cloud died to 14 blast dmg');
+        assertEqual(st1.player.xp, xpBefore1 + victim.xp, 'Player-lit gas kill must award XP');
+
+        // 2. Fire bolt path ignites gas even when bolt misses; 2x2 body hit ONLY ONCE; Beaked Mask halves player damage rounded up
+        var st2 = makeGasArena('GAS-BOLT');
+        st2.player.x = 2;
+        st2.player.y = 5;
+        st2.player.facing = { dx: 1, dy: 0 };
+        st2.player.crossbowLoaded = true;
+        st2.player.loadedBolt = 'fire';
+        st2.player.gear.push('beaked_mask');
+        st2.player.perks.push('thick_cloak'); // +2 armor + 1 base? armor = 2 -> 10-2=8 -> half=4; test armor 3 -> 10-3=7 -> ceil(7/2)=4!
+        st2.player.upgrades.armor = 1; // total armor = 3 -> 10-3 = 7 -> Beaked Mask ceil(7/2) = 4!
+        // Put gas along bolt path (3,5),(4,5),(5,5) right next to player (2,5) and overlapping 2x2 boss at (5,5)-(6,6)
+        st2.map.gas[MapGen.idx(3, 5, w)] = 1;
+        st2.map.gas[MapGen.idx(4, 5, w)] = 1;
+        st2.map.gas[MapGen.idx(5, 5, w)] = 1;
+        st2.map.gas[MapGen.idx(5, 6, w)] = 1;
+        var boss2 = MapGen.makeMonster('boss', 'g_boss', 5, 5, 5, 'Old Snag-Crown', 0);
+        boss2.rootCooldown = 99;
+        boss2.summonCooldown = 99;
+        st2.map.monsters.push(boss2);
+        var bossHpBefore = boss2.hp;
+        var pHp2 = st2.player.hp;
+        var boltDmg = Engine.getStats(st2.player).crossbowDamage; // 9
+        Engine.stepTurn(st2, { type: 'crossbow' });
+        assertEqual(pHp2 - st2.player.hp, 4, 'Beaked Mask must halve post-armour gas dmg rounded up (ceil((10-3)/2)=4)');
+        // Boss takes: 9 (fire bolt) + 14 (gas ONCE!) + 3 (burn turn 1) = 26
+        assertEqual(bossHpBefore - boss2.hp, boltDmg + 14 + Engine.BURN_DAMAGE, '2x2 boss must take gas damage (14) exactly once');
+
+        // 3. Burning monster standing in gas ignites it
+        var st3 = makeGasArena('GAS-BURN');
+        st3.player.x = 2;
+        st3.player.y = 5;
+        st3.map.gas[MapGen.idx(7, 5, w)] = 1;
+        st3.map.gas[MapGen.idx(8, 5, w)] = 1;
+        var burnMon = Marsh.makeMarshMonster('toad', 'g_bm', 7, 5, 6, false);
+        burnMon.burnTurns = 2;
+        burnMon.awake = true;
+        st3.map.monsters.push(burnMon);
+        var bmHp = burnMon.hp;
+        Engine.stepTurn(st3, { type: 'wait' });
+        assertEqual(st3.map.gas[MapGen.idx(7, 5, w)], 0, 'Burning monster in gas must ignite cloud');
+        assertEqual(bmHp - burnMon.hp, Engine.BURN_DAMAGE + 14, 'Burning monster takes burn + 14 gas explosion');
+
+        // 4. Gas death cause text for player
+        var stDead = makeGasArena('GAS-DEATH');
+        stDead.player.x = 3;
+        stDead.player.y = 5;
+        stDead.player.hp = 5;
+        stDead.player.facing = { dx: 1, dy: 0 };
+        stDead.map.gas[MapGen.idx(4, 5, w)] = 1;
+        Engine.stepTurn(stDead, { type: 'fire' });
+        assertEqual(stDead.status, 'dead', 'Lethal gas blast must kill player');
+        assert(stDead.causeOfDeath && stDead.causeOfDeath.toLowerCase().indexOf('gas') !== -1, 'Gas death cause must mention gas');
+      }
+    },
+    {
+      name: 'Leech: speed 200 near water vs 75 dry, latch drain & heal, break on damage & step away, 3-turn cooldown',
+      run: function () {
+        var st = setupArena('LEECH-1', 15, 11);
+        st.floor = 6;
+        var w = st.map.width;
+        st.player.x = 3;
+        st.player.y = 5;
+        st.player.hp = 100;
+        st.player.maxHp = 100;
+
+        // Dry leech: speed 75 (no adjacent water)
+        var dryLeech = Marsh.makeMarshMonster('leech', 'l_dry', 8, 5, 6, false);
+        dryLeech.awake = true;
+        st.map.monsters.push(dryLeech);
+        assertEqual(MarshRules.getEffectiveMonsterSpeed(st, dryLeech), 75, 'Leech away from water has speed 75');
+        Engine.stepTurn(st, { type: 'wait' }); // energy 0->75 (no act)
+        assertEqual(dryLeech.x, 8, 'Dry leech must not act on turn 1');
+        Engine.stepTurn(st, { type: 'wait' }); // energy 75->150 (acts once)
+        assertEqual(dryLeech.x, 7, 'Dry leech acts on turn 2');
+
+        // Water-adjacent leech: speed 200 (acts twice per turn!)
+        st.map.tiles[MapGen.idx(7, 4, w)] = MapGen.TILE.WATER;
+        assertEqual(MarshRules.getEffectiveMonsterSpeed(st, dryLeech), 200, 'Leech next to water has speed 200');
+        dryLeech.energy = 0;
+        Engine.stepTurn(st, { type: 'wait' }); // energy 0->200 -> moves twice (7->6->5)!
+        assertEqual(dryLeech.x, 5, 'Water-adjacent leech must act twice in 1 turn');
+
+        // Latch on bite, drain 6 (armour reduces min 1, no dodge) & heal self up to maxHp
+        var stLatch = setupArena('LEECH-LATCH', 13, 11);
+        stLatch.floor = 6;
+        stLatch.player.x = 5;
+        stLatch.player.y = 5;
+        stLatch.player.hp = 100;
+        stLatch.player.maxHp = 100;
+        stLatch.player.perks.push('thick_cloak'); // armor 2 -> bite 8-2=6, drain 6-2=4
+        var leech = Marsh.makeMarshMonster('leech', 'l_bite', 6, 5, 6, false);
+        leech.hp = 15; // wounded so we verify healing!
+        leech.awake = true;
+        leech.energy = 50; // ready to act on turn 1
+        stLatch.map.monsters.push(leech);
+        Engine.recomputeFov(stLatch);
+
+        var pHp0 = stLatch.player.hp;
+        Engine.stepTurn(stLatch, { type: 'wait' }); // bite (8-2=6 dmg) -> latches!
+        assertEqual(pHp0 - stLatch.player.hp, 6, 'Leech bite deals 8 - 2 armor = 6');
+        assertEqual(leech.latched, true, 'Successful bite must latch leech onto player');
+
+        // Advance 2 turns so dry leech (speed 75) gets exactly one latched drain turn
+        var pHp1 = stLatch.player.hp;
+        var lHp1 = leech.hp;
+        Engine.stepTurn(stLatch, { type: 'wait' }); // energy 25->100 -> drains 6-2=4, heals 4!
+        Engine.stepTurn(stLatch, { type: 'wait' }); // energy 0->75 (no act)
+        assertEqual(pHp1 - stLatch.player.hp, 4, 'Latched drain deals 6 - 2 armor = 4');
+        assertEqual(leech.hp, lHp1 + 4, 'Leech heals itself the drained amount');
+
+        // Attempt to step away breaks latch, uses turn, does NOT move player, sets 3-turn cooldown
+        leech.energy = 0; // 0->75: no leech action on the breaking turn, so the full cooldown shows
+        var turnsBeforeBreak = stLatch.turns;
+        Engine.stepTurn(stLatch, { type: 'move', dx: -1, dy: 0 });
+        assertEqual(stLatch.player.x, 5, 'First attempt to step away must NOT move player');
+        assertEqual(stLatch.turns, turnsBeforeBreak + 1, 'Breaking latch uses the turn');
+        assertEqual(leech.latched, false, 'Attempt to step away breaks latch');
+        assertEqual(leech.latchCooldown, 3, 'Broken latch sets 3-turn cooldown');
+
+        // Next step moves normally!
+        Engine.stepTurn(stLatch, { type: 'move', dx: -1, dy: 0 });
+        assertEqual(stLatch.player.x, 4, 'Second step moves freely');
+
+        // Verify 3-turn latch cooldown AND breaking latch by damage
+        var stCd = setupArena('LEECH-CD', 13, 11);
+        stCd.floor = 6;
+        stCd.player.x = 5;
+        stCd.player.y = 5;
+        stCd.player.hp = 100;
+        stCd.player.maxHp = 100;
+        stCd.player.blade = 'silver'; // wrong blade so leech survives hit!
+        var l2 = Marsh.makeMarshMonster('leech', 'l_cd', 6, 5, 6, false);
+        l2.awake = true;
+        l2.latched = true;
+        stCd.map.monsters.push(l2);
+        // Put water next to l2? No, keep it at speed 100? Actually dry leech acts every 2 turns; put water at (6,4) -> speed 200, or test manually with energy!
+        Engine.stepTurn(stCd, { type: 'move', dx: 1, dy: 0 }); // deals wrong-blade dmg -> breaks latch, cooldown=3!
+        assertEqual(l2.latched, false, 'Damaging leech must break latch');
+        assertEqual(l2.latchCooldown, 3, 'Damage break sets 3-turn cooldown');
+        // Force 3 own turns of l2: must NOT latch on turns 1, 2, 3; CAN latch on turn 4!
+        for (var ct = 1; ct <= 3; ct++) {
+          l2.energy = 50;
+          Engine.stepTurn(stCd, { type: 'wait' });
+          assertEqual(l2.latched, false, 'Leech must not re-latch during cooldown turn ' + ct);
+        }
+        l2.energy = 50;
+        Engine.stepTurn(stCd, { type: 'wait' });
+        assertEqual(l2.latched, true, 'Leech must be able to latch again on own turn 4 after 3 cooldown turns');
+      }
+    },
+    {
+      name: 'Bloat Toad: tongue aim (kind=toad_tongue), damage does not cancel, pull first creature, occupied pull, step aside, pin cancels, melee recovery',
+      run: function () {
+        // 1. Aim, damage doesn't cancel, pull player next to toad & deal 4, cooldown 4
+        var st = setupArena('TOAD-1', 15, 11);
+        st.floor = 6;
+        st.player.x = 2;
+        st.player.y = 5;
+        st.player.facing = { dx: 1, dy: 0 };
+        var toad = Marsh.makeMarshMonster('toad', 't_1', 6, 5, 6, false); // dist 4
+        toad.awake = true;
+        st.map.monsters.push(toad);
+        Engine.recomputeFov(st);
+
+        // Turn 1: toad aims tongue
+        Engine.stepTurn(st, { type: 'wait' });
+        assertEqual(st.pendingAims.length, 1, 'Toad must store aim in pendingAims');
+        assertEqual(st.pendingAims[0].kind, 'toad_tongue', 'Toad aim kind must be toad_tongue');
+        assert(toad.aim === st.pendingAims[0], 'Toad aim must reference pendingAims entry');
+
+        // Turn 2: shoot toad with NORMAL bolt (deals 9 dmg) -> does NOT cancel tongue! Toad pulls player to (5,5) and deals 5!
+        var pHpBefore = st.player.hp;
+        Engine.stepTurn(st, { type: 'crossbow' });
+        assertEqual(st.player.x, 5, 'Toad tongue must pull player to tile next to toad (5,5)');
+        assertEqual(st.player.y, 5, 'Player Y stays 5');
+        assertEqual(pHpBefore - st.player.hp, 5, 'Toad tongue deals 5 damage');
+        assertEqual(toad.tongueCooldown, 4, 'Toad enters 4-turn cooldown');
+        assertEqual(st.pendingAims.length, 0, 'Aim clears after firing');
+
+        // Adjacent melee recovery: hits for 11 on turn A, skips turn B (only acts every other turn after hitting!)
+        var hpBeforeMelee = st.player.hp;
+        Engine.stepTurn(st, { type: 'wait' }); // toad adjacent -> hits for 11, recovering = true
+        assertEqual(hpBeforeMelee - st.player.hp, 11, 'Toad adjacent melee deals 11');
+        assertEqual(toad.recovering, true, 'Toad enters recovery after melee hit');
+        var hpRecover = st.player.hp;
+        Engine.stepTurn(st, { type: 'wait' }); // toad recovers -> 0 dmg!
+        assertEqual(st.player.hp, hpRecover, 'Recovering toad must skip its turn after melee hit');
+        assertEqual(toad.recovering, false, 'Recovery clears after skipping 1 turn');
+
+        // 2. Pulls FIRST creature on the line (monster in front of player gets pulled instead of player!)
+        var stFirst = setupArena('TOAD-FIRST', 15, 11);
+        stFirst.floor = 6;
+        stFirst.player.x = 2;
+        stFirst.player.y = 5;
+        var toadF = Marsh.makeMarshMonster('toad', 't_f', 6, 5, 6, false);
+        toadF.awake = true;
+        var mid = Marsh.makeMarshMonster('leech', 'l_mid', 3, 5, 6, false);
+        mid.awake = true;
+        mid.pinnedTurns = 3; // keep leech in place after pull so we verify exact pull destination
+        stFirst.map.monsters.push(toadF, mid);
+        Engine.recomputeFov(stFirst);
+
+        Engine.stepTurn(stFirst, { type: 'wait' }); // toad aims along y=5
+        var pHpF = stFirst.player.hp;
+        var midHpF = mid.hp;
+        Engine.stepTurn(stFirst, { type: 'wait' }); // pulls mid (first creature) to (5,5) and deals 5!
+        assertEqual(stFirst.player.x, 2, 'Player behind monster must not be pulled');
+        assertEqual(stFirst.player.hp, pHpF, 'Player behind monster takes 0 damage');
+        assertEqual(mid.x, 5, 'First creature on line must be pulled to tile next to toad');
+        assertEqual(midHpF - mid.hp, 5, 'Pulled monster takes 5 damage');
+
+        // 2b. If pull tile is occupied (e.g. misty wraith at (5,5)), pull as far as possible -> (4,5)!
+        var stOcc = setupArena('TOAD-OCC', 15, 11);
+        stOcc.floor = 6;
+        stOcc.player.x = 2;
+        stOcc.player.y = 5;
+        var toadO = Marsh.makeMarshMonster('toad', 't_occ', 6, 5, 6, false);
+        toadO.awake = true;
+        var blocker = MapGen.makeMonster('wraith', 'w_blk', 5, 5, 6);
+        blocker.intangibleTurns = 5;
+        blocker.pinnedTurns = 5;
+        blocker.awake = true;
+        stOcc.map.monsters.push(toadO, blocker);
+        Engine.recomputeFov(stOcc);
+        Engine.stepTurn(stOcc, { type: 'wait' }); // aims through misty wraith
+        Engine.stepTurn(stOcc, { type: 'wait' }); // pulls player as far as possible: (5,5) occupied -> stops at (4,5)!
+        assertEqual(stOcc.player.x, 4, 'Occupied pull tile must pull player as far as possible (4,5)');
+
+        // 3. Step aside avoids tongue pull
+        var stAside = setupArena('TOAD-ASIDE', 15, 11);
+        stAside.floor = 6;
+        stAside.player.x = 2;
+        stAside.player.y = 5;
+        var toadA = Marsh.makeMarshMonster('toad', 't_a', 6, 5, 6, false);
+        toadA.awake = true;
+        stAside.map.monsters.push(toadA);
+        Engine.recomputeFov(stAside);
+        Engine.stepTurn(stAside, { type: 'wait' }); // toad aims along y=5
+        var pHpA = stAside.player.hp;
+        Engine.stepTurn(stAside, { type: 'move', dx: 0, dy: -1 }); // step aside to (2,4)
+        assertEqual(stAside.player.x, 2, 'Stepped aside -> not pulled');
+        assertEqual(stAside.player.y, 4, 'Stayed at (2,4)');
+        assertEqual(stAside.player.hp, pHpA, 'Stepping aside avoids tongue damage');
+
+        // 4. Pinning with barbed bolt cancels toad aim!
+        var stPin = setupArena('TOAD-PIN', 15, 11);
+        stPin.floor = 6;
+        stPin.player.x = 2;
+        stPin.player.y = 5;
+        stPin.player.facing = { dx: 1, dy: 0 };
+        stPin.player.crossbowLoaded = true;
+        stPin.player.loadedBolt = 'barbed';
+        var toadP = Marsh.makeMarshMonster('toad', 't_p', 6, 5, 6, false);
+        toadP.awake = true;
+        stPin.map.monsters.push(toadP);
+        Engine.recomputeFov(stPin);
+
+        Engine.stepTurn(stPin, { type: 'wait' }); // toad aims
+        assertEqual(stPin.pendingAims.length, 1, 'Toad is aiming');
+        var pHpPin = stPin.player.hp;
+        Engine.stepTurn(stPin, { type: 'crossbow' }); // barbed bolt pins toad -> cancels aim!
+        assertEqual(stPin.pendingAims.length, 0, 'Pinning toad must cancel its tongue aim');
+        assertEqual(stPin.player.x, 2, 'Pinned toad must not pull player');
+        assertEqual(stPin.player.hp, pHpPin, 'Pinned toad deals 0 tongue damage');
+      }
+    },
+    {
+      name: 'Marsh Wisp: 3x3 mark, burst at start of next action, own immunity, lights gas (gas hurts wisp), cancel on death, cooldown & cornered melee',
+      run: function () {
+        // 1. Mark 3x3 -> bursts next action: 8 to player (Beaked Mask halves -> 4), 8 to other monster, 0 to self!
+        var st = setupArena('WISP-1', 15, 11);
+        st.floor = 6;
+        st.player.x = 4;
+        st.player.y = 5;
+        st.player.gear.push('beaked_mask');
+        var wisp = Marsh.makeMarshMonster('wisp', 'wi_1', 5, 5, 6, false); // inside 3x3 around player!
+        wisp.awake = true;
+        var bystander = Marsh.makeMarshMonster('toad', 'wi_byst', 3, 4, 6, false); // diagonal inside 3x3, not adjacent!
+        bystander.tongueCooldown = 99;
+        bystander.pinnedTurns = 5;
+        st.map.monsters.push(wisp, bystander);
+        Engine.recomputeFov(st);
+
+        var pHp0 = st.player.hp;
+        var wHp0 = wisp.hp;
+        var bHp0 = bystander.hp;
+        Engine.stepTurn(st, { type: 'wait' }); // wisp marks 3x3 around (4,5)
+        assertEqual(st.pendingBursts.length, 1, 'Wisp must mark a pending 3x3 burst');
+        assertEqual(st.pendingBursts[0].tiles.length, 9, 'Open 3x3 burst covers 9 tiles');
+        assertEqual(st.player.hp, pHp0, 'Marking turn deals 0 burst damage');
+
+        // Next turn: burst detonates at start of wisp's action!
+        Engine.stepTurn(st, { type: 'wait' });
+        assertEqual(st.pendingBursts.length, 0, 'Burst clears after detonation');
+        assertEqual(pHp0 - st.player.hp, 4, 'Beaked Mask halves wisp burst 8 -> 4');
+        assertEqual(bHp0 - bystander.hp, 8, 'Other monster in 3x3 takes 8 burst damage');
+        assertEqual(wisp.hp, wHp0, 'Wisp is immune to its own burst');
+        assertEqual(wisp.burstCooldown, 3, 'Wisp enters 3-turn cooldown after bursting');
+
+        // 2. Wisp burst lights gas -> gas DOES hurt the wisp, and wisp-lit gas kills give NO XP!
+        var stGas = setupArena('WISP-GAS', 15, 11);
+        stGas.floor = 6;
+        stGas.map.gas = new Uint8Array(stGas.map.width * stGas.map.height);
+        stGas.player.x = 4;
+        stGas.player.y = 5;
+        // Put gas at (5,5) inside 3x3 around player, where wisp stands, plus low-HP monster at (6,5)
+        stGas.map.gas[MapGen.idx(5, 5, stGas.map.width)] = 1;
+        var wispG = Marsh.makeMarshMonster('wisp', 'wi_g', 5, 5, 6, false);
+        wispG.awake = true;
+        var extraFoe = Marsh.makeMarshMonster('leech', 'wi_ef', 6, 5, 6, false);
+        extraFoe.hp = 10; // dies to gas (14)
+        extraFoe.awake = false;
+        stGas.map.monsters.push(wispG, extraFoe);
+        Engine.recomputeFov(stGas);
+
+        Engine.stepTurn(stGas, { type: 'wait' }); // marks 3x3
+        var xpBefore = stGas.player.xp;
+        var wispGHp = wispG.hp;
+        Engine.stepTurn(stGas, { type: 'wait' }); // bursts -> lights gas -> hurts wisp for 14 & kills extraFoe (0 XP)
+        assertEqual(stGas.map.gas[MapGen.idx(5, 5, stGas.map.width)], 0, 'Wisp burst must ignite gas');
+        assertEqual(wispGHp - wispG.hp, 14, 'Gas explosion lit by wisp DOES hurt the wisp for 14');
+        assertEqual(stGas.player.xp, xpBefore, 'Wisp-lit gas kill must give 0 XP');
+
+        // 3. Killing the wisp cancels its pending burst!
+        var stKill = setupArena('WISP-KILL', 15, 11);
+        stKill.floor = 6;
+        stKill.player.x = 4;
+        stKill.player.y = 5;
+        stKill.player.blade = 'silver';
+        stKill.player.nextXp = 999; // keep level-up heal from changing HP
+        var wispK = Marsh.makeMarshMonster('wisp', 'wi_k', 5, 5, 6, false);
+        wispK.hp = 5;
+        wispK.awake = true;
+        stKill.map.monsters.push(wispK);
+        Engine.recomputeFov(stKill);
+
+        Engine.stepTurn(stKill, { type: 'wait' }); // marks 3x3
+        assertEqual(stKill.pendingBursts.length, 1, 'Pending burst active');
+        var hpKill = stKill.player.hp;
+        Engine.stepTurn(stKill, { type: 'move', dx: 1, dy: 0 }); // kill wisp!
+        assertEqual(stKill.pendingBursts.length, 0, 'Killing wisp must cancel its pending burst');
+        assertEqual(stKill.player.hp, hpKill, 'Cancelled burst deals 0 damage');
+
+        // 4. Cornered adjacent wisp hits for 4
+        var stCor = setupArena('WISP-CORNER', 9, 9);
+        stCor.floor = 6;
+        stCor.player.x = 2;
+        stCor.player.y = 1;
+        stCor.map.tiles[MapGen.idx(1, 2, stCor.map.width)] = MapGen.TILE.WALL;
+        var wispC = Marsh.makeMarshMonster('wisp', 'wi_c', 1, 1, 6, false);
+        wispC.awake = true;
+        wispC.burstCooldown = 99;
+        stCor.map.monsters.push(wispC);
+        Engine.recomputeFov(stCor);
+        var hpCor = stCor.player.hp;
+        Engine.stepTurn(stCor, { type: 'wait' });
+        assertEqual(hpCor - stCor.player.hp, 4, 'Cornered adjacent wisp must hit for 4');
+      }
+    },
+    {
+      name: 'Marsh perks & gear: Pitch Heart, Headsman, Stubborn once/floor, Bog Lantern, floor 1-5 exclusion, <3 and 0 perks fallback',
+      run: function () {
+        // 1. New perks NEVER offered on floors 1-5; offered on floor 6+
+        var marshOnlyPerks = { pitch_heart: true, headsman: true, stubborn: true };
+        for (var s = 1; s <= 15; s++) {
+          var stLow = setupArena('PERK-F5-' + s);
+          stLow.floor = (s % 5) + 1;
+          stLow.player.xp = stLow.player.nextXp - 1;
+          stLow.player.blade = 'steel';
+          var fodder = MapGen.makeMonster('wolf', 'f_low', 3, 5, stLow.floor);
+          fodder.hp = 1;
+          stLow.map.monsters = [fodder];
+          Engine.stepTurn(stLow, { type: 'move', dx: 1, dy: 0 });
+          assertEqual(stLow.status, 'levelup', 'Should open levelup');
+          for (var p = 0; p < stLow.pendingPerks.length; p++) {
+            assert(!marshOnlyPerks[stLow.pendingPerks[p].id], 'Marsh perk offered on floor ' + stLow.floor);
+          }
+        }
+
+        // On floor 6 with all 10 base perks owned -> offers all 3 marsh perks!
+        var stHigh = setupArena('PERK-F6');
+        stHigh.floor = 6;
+        stHigh.player.perks = Content.PERKS.filter(function (pk) { return !pk.minFloor; }).map(function (pk) { return pk.id; });
+        stHigh.player.xp = stHigh.player.nextXp - 1;
+        stHigh.player.blade = 'steel';
+        var f6 = Marsh.makeMarshMonster('leech', 'f_6', 3, 5, 6, false);
+        f6.hp = 1;
+        stHigh.map.monsters = [f6];
+        Engine.stepTurn(stHigh, { type: 'move', dx: 1, dy: 0 });
+        assertEqual(stHigh.status, 'levelup', 'Floor 6 offers remaining marsh perks');
+        assertEqual(stHigh.pendingPerks.length, 3, 'Should offer the 3 marsh perks');
+        Engine.choosePerk(stHigh, 0);
+
+        // Fewer than 3 perks left (2 left -> offers 2); 0 left -> +6 max HP and heal 6 instead!
+        stHigh.player.xp = stHigh.player.nextXp - 1;
+        var f6b = Marsh.makeMarshMonster('leech', 'f_6b', 3, 5, 6, false);
+        f6b.hp = 1;
+        stHigh.map.monsters = [f6b];
+        Engine.stepTurn(stHigh, { type: 'move', dx: 1, dy: 0 });
+        assertEqual(stHigh.pendingPerks.length, 2, 'When 2 perks remain, offer 2');
+        Engine.choosePerk(stHigh, 0);
+        Engine.choosePerk(stHigh, 0); // invalid when playing -> safe no-op
+
+        // Take last perk, then level up with 0 perks left!
+        stHigh.player.perks = Content.PERKS.map(function (pk) { return pk.id; });
+        stHigh.player.hp = 20;
+        var maxBeforeZero = stHigh.player.maxHp;
+        stHigh.player.xp = stHigh.player.nextXp - 1;
+        var f6c = Marsh.makeMarshMonster('leech', 'f_6c', 3, 5, 6, false);
+        f6c.hp = 1;
+        stHigh.map.monsters = [f6c];
+        Engine.stepTurn(stHigh, { type: 'move', dx: 1, dy: 0 });
+        assertEqual(stHigh.status, 'playing', 'With 0 perks left, stay playing instead of opening perk screen');
+        // Base level-up gives +5 maxHp & heal 8; 0-perks fallback gives +6 maxHp & heal 6 -> total +11 maxHp & heal 14!
+        assertEqual(stHigh.player.maxHp, maxBeforeZero + 11, '0 perks left adds +6 max HP on top of level-up +5');
+        assertEqual(stHigh.player.hp, 34, '0 perks left heals +6 on top of level-up +8');
+
+        // 2. Pitch Heart: fire skill sets surviving target burning for 2 turns
+        var stPitch = setupArena('PERK-PITCH');
+        stPitch.player.x = 2;
+        stPitch.player.y = 5;
+        stPitch.player.facing = { dx: 1, dy: 0 };
+        stPitch.player.perks.push('pitch_heart');
+        var ptTarget = Marsh.makeMarshMonster('toad', 'pt_t', 4, 5, 6, false);
+        ptTarget.tongueCooldown = 99;
+        stPitch.map.monsters.push(ptTarget);
+        Engine.stepTurn(stPitch, { type: 'fire' });
+        // Fire sets burnTurns=2, then toad's turn 1 ticks burn -> burnTurns=1, took 8 + 3 = 11 dmg!
+        assertEqual(ptTarget.burnTurns, 1, 'Pitch Heart sets 2 burn turns (1 left after turn 1 tick)');
+        assertEqual(ptTarget.maxHp - ptTarget.hp, 11, 'Fire 8 + burn turn 1 (3) = 11');
+
+        // 3. Headsman: +5 melee damage strictly below half health
+        var stHead = setupArena('PERK-HEAD');
+        stHead.player.blade = 'steel';
+        stHead.player.perks.push('headsman');
+        var hTarget = Marsh.makeMarshMonster('toad', 'hd_t', 3, 5, 6, false); // maxHp 36
+        hTarget.hp = 18; // exact half -> NOT below half!
+        var atHalf = Engine.computePlayerMeleeDamage(stHead, hTarget).damage;
+        hTarget.hp = 14; // below half -> +5!
+        var belowHalf = Engine.computePlayerMeleeDamage(stHead, hTarget).damage;
+        assertEqual(belowHalf - atHalf, 5, 'Headsman must add +5 melee damage strictly below half health');
+
+        // 4. Stubborn: once per floor killing blow leaves at 1 HP then heals 10 (-> 11 HP); second killing blow kills; next floor resets!
+        var stStub = setupArena('PERK-STUB');
+        stStub.floor = 6;
+        stStub.areaIndex = 1;
+        stStub.player.x = 3;
+        stStub.player.y = 5;
+        stStub.player.hp = 4;
+        stStub.player.perks.push('stubborn');
+        var hitter = Marsh.makeMarshMonster('toad', 'sb_t', 4, 5, 6, false); // atk 9
+        hitter.awake = true;
+        stStub.map.monsters.push(hitter);
+        Engine.recomputeFov(stStub);
+
+        Engine.stepTurn(stStub, { type: 'wait' }); // toad hits for 9 -> lethal -> Stubborn leaves at 1 + heals 10 = 11!
+        assertEqual(stStub.status, 'playing', 'Stubborn must prevent first lethal blow on floor 6');
+        assertEqual(stStub.player.hp, 11, 'Stubborn must leave at 1 HP and heal 10 (total 11)');
+
+        // Descend to floor 7 -> Stubborn available again!
+        stStub.map.tiles[MapGen.idx(3, 5, stStub.map.width)] = MapGen.TILE.STAIRS;
+        Engine.stepTurn(stStub, { type: 'stairs' });
+        assertEqual(stStub.floor, 7, 'Descended to floor 7');
+        stStub.player.hp = 3;
+        var hitter7 = Marsh.makeMarshMonster('toad', 'sb_t7', stStub.player.x + 1, stStub.player.y, 7, false);
+        hitter7.awake = true;
+        stStub.map.monsters = [hitter7];
+        Engine.stepTurn(stStub, { type: 'wait' }); // lethal on floor 7 -> Stubborn triggers again!
+        assertEqual(stStub.status, 'playing', 'Stubborn must trigger once on floor 7');
+        assertEqual(stStub.player.hp, 11, 'Stubborn heals to 11 on floor 7');
+
+        // Second killing blow on SAME floor (7) kills player!
+        stStub.player.hp = 2;
+        hitter7.recovering = false;
+        Engine.stepTurn(stStub, { type: 'wait' });
+        assertEqual(stStub.status, 'dead', 'Second killing blow on same floor must kill player');
+
+        // 5. Bog Lantern gear: +1 vision, +8 max HP & heal 8 on pickup
+        var stLan = setupArena('GEAR-LANTERN');
+        stLan.player.x = 2;
+        stLan.player.y = 5;
+        stLan.player.hp = 30;
+        var visBefore = Engine.getStats(stLan.player).visionRadius;
+        var maxBeforeL = stLan.player.maxHp;
+        stLan.map.items.push({ id: 'bl_1', type: 'gear', gearId: 'bog_lantern', name: 'Bog Lantern', glyph: 'N', x: 3, y: 5 });
+        Engine.stepTurn(stLan, { type: 'move', dx: 1, dy: 0 });
+        assertEqual(Engine.getStats(stLan.player).visionRadius, visBefore + 1, 'Bog Lantern +1 vision');
+        assertEqual(stLan.player.maxHp, maxBeforeL + 8, 'Bog Lantern +8 max HP');
+        assertEqual(stLan.player.hp, 38, 'Bog Lantern heals 8');
+      }
+    },
+    {
+      name: 'Victory after floor 8 & long random marsh play with zero overlaps',
+      run: function () {
+        // 1. Victory after floor 8 via village -> F6 -> F7 -> F8 -> stairs!
+        var st = Engine.createGame('MARSH-WIN-1');
+        st.floor = 5;
+        st.status = 'village';
+        st.village = { areaIndex: 0, contractCoins: 42, killCoins: 5, totalEarned: 47, rested: false };
+        var lv = Village.leaveVillage(st);
+        assert(lv.ok && lv.outcome === 'next_area', 'Leave village into Drowned Marsh');
+        assertEqual(st.floor, 6, 'Entered floor 6');
+
+        st.player.x = st.map.stairsPos.x;
+        st.player.y = st.map.stairsPos.y;
+        Engine.stepTurn(st, { type: 'stairs' });
+        assertEqual(st.floor, 7, 'Descended to floor 7');
+
+        st.player.x = st.map.stairsPos.x;
+        st.player.y = st.map.stairsPos.y;
+        Engine.stepTurn(st, { type: 'stairs' });
+        assertEqual(st.floor, 8, 'Descended to floor 8');
+
+        st.player.x = st.map.stairsPos.x;
+        st.player.y = st.map.stairsPos.y;
+        Engine.stepTurn(st, { type: 'stairs' });
+        assertEqual(st.status, 'victory', 'Taking stairs on floor 8 must end run in victory');
+        assertEqual(st.victoryAreaId, 'drowned_marsh', 'Victory records drowned_marsh');
+
+        // 2. Long random play across marsh floors 6-8: zero overlaps, wolves/slingers never enter water
+        var actions = [
+          { type: 'move', dx: 1, dy: 0 },
+          { type: 'move', dx: -1, dy: 0 },
+          { type: 'move', dx: 0, dy: 1 },
+          { type: 'move', dx: 0, dy: -1 },
+          { type: 'wait' },
+          { type: 'fire' },
+          { type: 'crossbow' }
+        ];
+        for (var s = 1; s <= 4; s++) {
+          var sim = Engine.createGame('MARSH-OVERLAP-' + s);
+          sim.floor = 5 + ((s - 1) % 3) + 1; // 6, 7, 8, 6
+          sim.areaIndex = 1;
+          sim.map = Engine.buildFloorForState(sim, sim.floor);
+          sim.player.x = sim.map.startPos.x;
+          sim.player.y = sim.map.startPos.y;
+          sim.player.hp = 9999;
+          sim.player.maxHp = 9999;
+          sim.player.bolts = 10;
+          for (var a = 0; a < sim.map.monsters.length; a++) {
+            sim.map.monsters[a].awake = true;
+          }
+          Engine.recomputeFov(sim);
+
+          var playRng = RNG.createRng('PLAY-SEED-' + s);
+          for (var turn = 0; turn < 60; turn++) {
+            if (sim.status === 'levelup') Engine.choosePerk(sim, 0);
+            if (sim.status !== 'playing') break;
+            Engine.stepTurn(sim, playRng.pick(actions));
+
+            var occ = {};
+            occ[sim.player.x + ',' + sim.player.y] = 'player';
+            assert(
+              MapGen.isWalkableTile(sim.map.tiles[MapGen.idx(sim.player.x, sim.player.y, sim.map.width)]),
+              'Player overlapped wall on turn ' + turn
+            );
+            for (var mi = 0; mi < sim.map.monsters.length; mi++) {
+              var mon = sim.map.monsters[mi];
+              if (mon.hp <= 0) continue;
+              var t = sim.map.tiles[MapGen.idx(mon.x, mon.y, sim.map.width)];
+              assert(MapGen.isWalkableTile(t), mon.kind + ' overlapped wall');
+              if (mon.kind === 'wolf' || mon.kind === 'slinger') {
+                assert(t !== MapGen.TILE.WATER, mon.kind + ' entered deep water on turn ' + turn);
+              }
+              var k = mon.x + ',' + mon.y;
+              assert(!occ[k], mon.kind + ' overlapped ' + occ[k] + ' at ' + k + ' on turn ' + turn);
+              occ[k] = mon.id;
+            }
+          }
+        }
+      }
+    },
+    {
+      name: 'Marsh save round trips: water, gas, aimed toad tongue ref, pending wisp burst, active leech latch, stubborn & perks',
+      run: function () {
+        function makeStore() {
+          var data = {};
+          return {
+            getItem: function (k) { return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
+            setItem: function (k, v) { data[k] = String(v); },
+            removeItem: function (k) { delete data[k]; }
+          };
+        }
+
+        function marshSnap(st) {
+          return JSON.stringify({
+            rng: st.rng.getState(),
+            floor: st.floor,
+            turns: st.turns,
+            kills: st.kills,
+            status: st.status,
+            player: st.player,
+            tiles: Array.from(st.map.tiles),
+            gas: st.map.gas ? Array.from(st.map.gas) : null,
+            pendingAims: st.pendingAims,
+            pendingBursts: st.pendingBursts,
+            monsters: st.map.monsters.map(function (m) {
+              return {
+                id: m.id, kind: m.kind, x: m.x, y: m.y, hp: m.hp, speed: m.speed, energy: m.energy,
+                veteran: !!m.veteran, latched: !!m.latched, latchCooldown: m.latchCooldown || 0,
+                tongueCooldown: m.tongueCooldown || 0, recovering: !!m.recovering,
+                burstCooldown: m.burstCooldown || 0, aim: m.aim || null,
+                burnTurns: m.burnTurns || 0, pinnedTurns: m.pinnedTurns || 0
+              };
+            }),
+            log: st.log
+          });
+        }
+
+        function buildMarshSaveScenario(seed) {
+          var st = setupArena(seed, 15, 11);
+          st.floor = 6;
+          st.areaIndex = 1;
+          st.map.areaId = 'drowned_marsh';
+          st.map.gas = new Uint8Array(st.map.width * st.map.height);
+          var w = st.map.width;
+          st.map.tiles[MapGen.idx(3, 5, w)] = MapGen.TILE.WATER;
+          st.map.gas[MapGen.idx(7, 5, w)] = 1;
+          st.map.gas[MapGen.idx(8, 5, w)] = 1;
+          st.player.x = 4;
+          st.player.y = 5;
+          st.player.hp = 90;
+          st.player.maxHp = 90;
+          st.player.gear = ['waders', 'beaked_mask', 'bog_lantern'];
+          st.player.perks = ['pitch_heart', 'headsman', 'stubborn'];
+          st.player.stubbornUsedFloor = 6;
+
+          var leech = Marsh.makeMarshMonster('leech', 'sv_leech', 4, 4, 6, false);
+          leech.awake = true;
+          leech.latched = true;
+          var toad = Marsh.makeMarshMonster('toad', 'sv_toad', 8, 5, 6, false);
+          toad.awake = true;
+          var wisp = Marsh.makeMarshMonster('wisp', 'sv_wisp', 4, 9, 6, false);
+          wisp.awake = true;
+          st.map.monsters.push(leech, toad, wisp);
+          Engine.recomputeFov(st);
+          return st;
+        }
+
+        var cont = buildMarshSaveScenario('MARSH-SAVE-1');
+        var saved = buildMarshSaveScenario('MARSH-SAVE-1');
+        var store = makeStore();
+
+        // Turn 1: wait -> leech drains (latched), toad aims tongue, wisp marks 3x3 burst!
+        Engine.stepTurn(cont, { type: 'wait' });
+        Engine.stepTurn(saved, { type: 'wait' });
+
+        assert(saved.pendingAims.length === 1 && saved.pendingAims[0].kind === 'toad_tongue', 'Toad tongue aimed before save');
+        assert(saved.pendingBursts.length === 1, 'Wisp burst pending before save');
+        assert(MarshRules.hasLatchedLeech(saved), 'Leech latched before save');
+
+        // Save and reload with tongue aimed, burst pending, latch active, water & gas present!
+        assertEqual(Save.saveGame(saved, store), true, 'Marsh saveGame must succeed');
+        var restored = Save.loadGame(store);
+        assert(restored !== null, 'Marsh loadGame must succeed');
+        assert(restored.map.gas instanceof Uint8Array, 'Restored map.gas must be Uint8Array');
+        assertEqual(restored.map.tiles[MapGen.idx(3, 5, restored.map.width)], MapGen.TILE.WATER, 'Restored deep water tile');
+        assertEqual(restored.player.stubbornUsedFloor, 6, 'Restored stubbornUsedFloor');
+
+        var restoredToad = restored.map.monsters.find(function (m) { return m.id === 'sv_toad'; });
+        assert(
+          restoredToad && restoredToad.aim === restored.pendingAims[0],
+          'Restored toad.aim must be exact shared reference to pendingAims[0]'
+        );
+        assertEqual(restored.pendingAims[0].kind, 'toad_tongue', 'Restored aim preserves kind=toad_tongue');
+        assertEqual(restored.pendingBursts.length, 1, 'Restored pendingBursts');
+        assertEqual(MarshRules.hasLatchedLeech(restored), true, 'Restored leech latch active');
+        assertEqual(marshSnap(restored), marshSnap(cont), 'Immediate post-load marsh state must match identically');
+
+        // Continue scripted turns after reload (step away to break latch, burst fires, tongue pulls, fire lights gas!)
+        var followUp = [
+          { type: 'move', dx: -1, dy: 0 }, // breaks latch
+          { type: 'move', dx: -1, dy: 0 }, // steps into water (1 turn with waders)
+          { type: 'wait' },
+          { type: 'crossbow' },
+          { type: 'wait' }
+        ];
+        for (var fi = 0; fi < followUp.length; fi++) {
+          Engine.stepTurn(cont, followUp[fi]);
+          Engine.stepTurn(restored, followUp[fi]);
+          if (cont.status === 'levelup') Engine.choosePerk(cont, 0);
+          if (restored.status === 'levelup') Engine.choosePerk(restored, 0);
+        }
+        assertEqual(marshSnap(restored), marshSnap(cont), 'Saved vs unsaved marsh run must match identically after follow-up turns');
+      }
+    },
+    {
+      name: 'Marsh localization (EN & KO), help tabs input, marsh sprites & renderer smoke',
+      run: function () {
+        // Help tab keyboard switching
+        var helpCtx = { screen: 'playing', helpOpen: true, inTextInput: false };
+        assertEqual(Input.mapKeyEvent({ code: 'Digit1', key: '1' }, helpCtx).type, 'help_tab');
+        assertEqual(Input.mapKeyEvent({ code: 'Digit1', key: '1' }, helpCtx).tab, 0);
+        assertEqual(Input.mapKeyEvent({ code: 'Digit2', key: '2' }, helpCtx).tab, 1);
+        assertEqual(Input.mapKeyEvent({ code: 'ArrowRight', key: 'ArrowRight' }, helpCtx).tab, 1);
+        assertEqual(Input.mapKeyEvent({ code: 'ArrowLeft', key: 'ArrowLeft' }, helpCtx).tab, 0);
+        assertEqual(Input.mapKeyEvent({ code: 'Tab', key: 'Tab' }, helpCtx).type, 'help_tab_toggle');
+
+        // Check all new parameterized EN & KO strings
+        var samples = [
+          ['title.header_marsh', { first: 6, last: 8 }],
+          ['hud.pill_burst_warn', { turns: 1 }],
+          ['death.gas', { floor: 7 }],
+          ['death.leech_drain', { monsterKind: 'leech', floor: 6 }],
+          ['death.toad_tongue', { monsterKind: 'toad', floor: 7 }],
+          ['death.wisp_burst', { monsterKind: 'wisp', floor: 8 }],
+          ['log.level_no_perks', { level: 15 }],
+          ['log.stubborn_save', { healed: 10 }],
+          ['log.gas_hit_player', { amount: 10 }],
+          ['log.gas_hit_monster', { monsterKind: 'toad', amount: 14 }],
+          ['log.leech_latch', { monsterKind: 'leech' }],
+          ['log.leech_drain', { monsterKind: 'leech', amount: 4, healed: 4 }],
+          ['log.leech_unlatch_hit', { monsterKind: 'leech' }],
+          ['log.toad_aim', { monsterKind: 'toad' }],
+          ['log.toad_aim_cancelled', { monsterKind: 'toad' }],
+          ['log.toad_pull_player', { monsterKind: 'toad', amount: 4 }],
+          ['log.toad_pull_monster', { monsterKind: 'toad', targetKind: 'leech', amount: 4 }],
+          ['log.toad_tongue_miss', { monsterKind: 'toad' }],
+          ['log.wisp_mark', { monsterKind: 'wisp' }],
+          ['log.wisp_burst', { monsterKind: 'wisp' }],
+          ['log.wisp_burst_hit_player', { monsterKind: 'wisp', amount: 8 }],
+          ['log.wisp_burst_hit_monster', { monsterKind: 'wisp', targetKind: 'drowned', amount: 8 }],
+          ['canvas.burst_warn', { turns: 1 }]
+        ];
+        for (var i = 0; i < samples.length; i++) {
+          var key = samples[i][0];
+          var params = samples[i][1];
+          var enOut = key.indexOf('log.') === 0
+            ? I18n.resolveLogEntry('en', { key: key, params: params })
+            : key.indexOf('death.') === 0
+              ? I18n.resolveCauseOfDeath('en', { key: key, params: params })
+              : I18n.t('en', key, params);
+          var koOut = key.indexOf('log.') === 0
+            ? I18n.resolveLogEntry('ko', { key: key, params: params })
+            : key.indexOf('death.') === 0
+              ? I18n.resolveCauseOfDeath('ko', { key: key, params: params })
+              : I18n.t('ko', key, params);
+          assert(enOut && !/\{[^}]+\}/.test(enOut), 'EN unresolved in ' + key + ': ' + enOut);
+          assert(koOut && !/\{[^}]+\}/.test(koOut), 'KO unresolved in ' + key + ': ' + koOut);
+          assert(!/[A-Za-z]{2,}/.test(koOut), 'KO leaked English in ' + key + ': ' + koOut);
+        }
+
+        // Sprite helpers for marsh monsters, gear overlays, special bolt items
+        function makeAvail(list) {
+          var m = {};
+          for (var j = 0; j < list.length; j++) m[list[j]] = true;
+          return function (n) { return !!m[n]; };
+        }
+        assertEqual(Sprites.selectMonsterSprite('leech', { attacking: true }, makeAvail(['leech', 'leech_atk'])).name, 'leech_atk');
+        assertEqual(Sprites.selectMonsterSprite('toad', { attacking: true }, makeAvail(['toad', 'toad_atk'])).name, 'toad_atk');
+        assertEqual(Sprites.selectMonsterSprite('wisp', { attacking: false }, makeAvail(['wisp'])).name, 'wisp');
+        assertEqual(Sprites.selectItemSprite({ type: 'bolts', boltType: 'fire' }, makeAvail(['item_bolts_fire'])), 'item_bolts_fire');
+        assertEqual(Sprites.selectItemSprite({ type: 'bolts', boltType: 'barbed' }, makeAvail(['item_bolts_barbed'])), 'item_bolts_barbed');
+        assertEqual(Sprites.selectItemSprite({ type: 'gear', gearId: 'waders' }, makeAvail(['item_waders'])), 'item_waders');
+        var mOv = Sprites.selectHunterOverlays(['waders', 'beaked_mask', 'bog_lantern'], makeAvail(['hunter_waders', 'hunter_beaked_mask', 'hunter_bog_lantern']));
+        assertEqual(mOv.beforeSword.length, 3, 'All 3 marsh hunter overlays selected when sprites exist');
+
+        // Headless renderer smoke test on marsh floor
+        var noop = function () {};
+        var mockGrad = { addColorStop: noop };
+        var mockCtx = {
+          save: noop, restore: noop, translate: noop, rotate: noop, scale: noop, setTransform: noop,
+          fillRect: noop, strokeRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
+          moveTo: noop, lineTo: noop, quadraticCurveTo: noop, arc: noop, ellipse: noop,
+          fill: noop, stroke: noop, setLineDash: noop, fillText: noop, strokeText: noop,
+          drawImage: noop,
+          measureText: function (s) { return { width: String(s || '').length * 8 }; },
+          createRadialGradient: function () { return mockGrad; }
+        };
+        var mockCanvas = { width: 864, height: 528, getContext: function () { return mockCtx; } };
+        var r = Renderer.createRenderer(mockCanvas);
+        var st = Engine.createGame('MARSH-RENDER');
+        st.floor = 6;
+        st.areaIndex = 1;
+        st.map = Engine.buildFloorForState(st, 6);
+        st.player.x = st.map.startPos.x;
+        st.player.y = st.map.startPos.y;
+        st.player.gear = ['waders', 'beaked_mask', 'bog_lantern'];
+        Engine.recomputeFov(st);
+        r.snapCamera(st);
+        r.spawnEvents([
+          { type: 'gas_explode', tiles: [{ x: st.player.x, y: st.player.y }], blastTiles: [{ x: st.player.x, y: st.player.y }] },
+          { type: 'wisp_burst', x: st.player.x, y: st.player.y, tiles: [{ x: st.player.x, y: st.player.y }] },
+          { type: 'projectile', projKind: 'tongue', fromX: st.player.x + 2, fromY: st.player.y, toX: st.player.x, toY: st.player.y, dx: -1, dy: 0, tiles: [{ x: st.player.x + 1, y: st.player.y }, { x: st.player.x, y: st.player.y }], hit: true },
+          { type: 'entity_slide', entity: 'player', fromX: st.player.x, fromY: st.player.y, toX: st.player.x + 1, toY: st.player.y }
+        ], st);
+        r.render(st, 1000, 'en', { showMinimap: true });
+        r.render(st, 1120, 'ko', { showMinimap: true });
+      }
+    },
+    {
+      name: 'Floors 1-5 unchanged: no marsh tiles, gas, marsh gear, marsh monsters, or floor-6+ perks on floors 1-5',
+      run: function () {
+        var marshGear = { waders: true, beaked_mask: true, bog_lantern: true };
+        var marshMonsters = { leech: true, toad: true, wisp: true };
+        var marshPerks = { pitch_heart: true, headsman: true, stubborn: true };
+
+        for (var s = 1; s <= 25; s++) {
+          var g = Engine.createGame('F15-CLEAN-' + s);
+          assertEqual(g.floorSeeds.length, 5, 'createGame draws exactly 5 initial floor seeds to preserve F1-5 RNG');
+          for (var f = 1; f <= 5; f++) {
+            var map = Engine.buildFloorForState(g, f);
+            assert(!map.gas, 'Floor ' + f + ' must not have bog gas');
+            for (var ti = 0; ti < map.tiles.length; ti++) {
+              assert(map.tiles[ti] <= 2, 'Floor ' + f + ' must not contain deep water tiles');
+            }
+            for (var ii = 0; ii < map.items.length; ii++) {
+              if (map.items[ii].gearId) {
+                assert(!marshGear[map.items[ii].gearId], 'Floor ' + f + ' must not spawn marsh gear');
+              }
+            }
+            for (var mi = 0; mi < map.monsters.length; mi++) {
+              assert(!marshMonsters[map.monsters[mi].kind], 'Floor ' + f + ' must not spawn marsh monsters');
+              assert(!map.monsters[mi].veteran, 'Floor ' + f + ' must not spawn marsh veterans');
+            }
+          }
+          // Level-up on floor 5 offers only original 10 perks
+          g.floor = 5;
+          g.player.xp = g.player.nextXp - 1;
+          g.map.monsters = [MapGen.makeMonster('wolf', 'f5_w', g.player.x + 1, g.player.y, 5)];
+          g.map.monsters[0].hp = 1;
+          g.map.tiles[MapGen.idx(g.player.x + 1, g.player.y, g.map.width)] = MapGen.TILE.FLOOR;
+          g.player.blade = 'steel';
+          Engine.stepTurn(g, { type: 'move', dx: 1, dy: 0 });
+          assertEqual(g.status, 'levelup', 'Should level up on floor 5');
+          for (var pk = 0; pk < g.pendingPerks.length; pk++) {
+            assert(!marshPerks[g.pendingPerks[pk].id], 'Floor 5 must not offer marsh perks');
+          }
+        }
       }
     }
   ];
