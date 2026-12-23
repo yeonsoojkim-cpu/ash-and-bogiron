@@ -93,12 +93,14 @@
   <script src="src/decor.js"></script>
   <script src="src/decor-draw.js"></script>
   <script src="src/renderer.js"></script>
+  <script src="src/sound.js"></script>
   <script src="src/tests-core.js"></script>
   <script src="src/tests-decor.js"></script>
   <script src="src/tests-tutorial.js"></script>
   <script src="src/tests-progress.js"></script>
   <script src="src/tests-forest.js"></script>
   <script src="src/tests-route.js"></script>
+  <script src="src/tests-sound.js"></script>
   <script>
     (function () {
       var coreSummary = window.AshBogiron.TestsCore.runAllTests();
@@ -107,11 +109,12 @@
       var progressSummary = window.AshBogiron.TestsProgress.runAllTests();
       var forestSummary = window.AshBogiron.TestsForest.runAllTests();
       var routeSummary = window.AshBogiron.TestsRoute.runAllTests();
+      var soundSummary = window.AshBogiron.TestsSound.runAllTests();
       var summary = {
-        total: coreSummary.total + decorSummary.total + tutorialSummary.total + progressSummary.total + forestSummary.total + routeSummary.total,
-        passed: coreSummary.passed + decorSummary.passed + tutorialSummary.passed + progressSummary.passed + forestSummary.passed + routeSummary.passed,
-        failed: coreSummary.failed + decorSummary.failed + tutorialSummary.failed + progressSummary.failed + forestSummary.failed + routeSummary.failed,
-        results: coreSummary.results.concat(decorSummary.results, tutorialSummary.results, progressSummary.results, forestSummary.results, routeSummary.results)
+        total: coreSummary.total + decorSummary.total + tutorialSummary.total + progressSummary.total + forestSummary.total + routeSummary.total + soundSummary.total,
+        passed: coreSummary.passed + decorSummary.passed + tutorialSummary.passed + progressSummary.passed + forestSummary.passed + routeSummary.passed + soundSummary.passed,
+        failed: coreSummary.failed + decorSummary.failed + tutorialSummary.failed + progressSummary.failed + forestSummary.failed + routeSummary.failed + soundSummary.failed,
+        results: coreSummary.results.concat(decorSummary.results, tutorialSummary.results, progressSummary.results, forestSummary.results, routeSummary.results, soundSummary.results)
       };
       var summaryEl = document.getElementById('summary');
       var resultsEl = document.getElementById('results');

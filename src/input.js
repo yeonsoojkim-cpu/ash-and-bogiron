@@ -56,6 +56,11 @@
 
     var scroll = isScrollKey(code, key);
 
+    // Sound on/off works on every screen
+    if (code === 'KeyN' || (!code && (key === 'n' || key === 'N'))) {
+      return { type: 'toggle_sound', preventDefault: true };
+    }
+
     if (ctx.bestiaryOpen) {
       if (code === 'Escape' || key === 'Escape') {
         return { type: 'close_bestiary', preventDefault: true };

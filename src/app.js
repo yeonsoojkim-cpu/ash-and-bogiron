@@ -199,6 +199,10 @@
     var pendingTitleSeed = null;
     var tutSkipConfirmOpen = false;
 
+    var soundSettings = NS.Storage.loadSound();
+    var musicSlider = document.getElementById('sound-music');
+    var fxSlider = document.getElementById('sound-fx');
+
     function prefersReducedMotion() {
       try {
         return !!(
@@ -322,6 +326,29 @@
         b.classList.toggle('active', hintsEnabled);
         b.setAttribute('aria-pressed', hintsEnabled ? 'true' : 'false');
       }
+    }
+
+    function updateSoundUI() {
+      ['sound-toggle-top', 'sound-toggle-title'].forEach(function (id) {
+        var b = document.getElementById(id);
+        if (!b) return;
+        b.textContent = t(soundSettings.on ? 'ui.sound_on' : 'ui.sound_off');
+        b.setAttribute('aria-pressed', soundSettings.on ? 'true' : 'false');
+      });
+      if (musicSlider) musicSlider.value = soundSettings.music;
+      if (fxSlider) fxSlider.value = soundSettings.fx;
+    }
+
+    function changeSound(patch) {
+      for (var k in patch) soundSettings[k] = patch[k];
+      NS.Storage.saveSound(soundSettings);
+      NS.Sound.setSettings(soundSettings);
+      NS.Sound.unlock();
+      updateSoundUI();
+    }
+
+    function toggleSound() {
+      changeSound({ on: !soundSettings.on });
     }
 
     function setDifficultyChoice(diff) {
@@ -686,6 +713,7 @@
       }
       updateLangToggleButtons();
       updateSettingsUI();
+      updateSoundUI();
       updateKitUI();
     }
 
@@ -2081,6 +2109,7 @@
         if (tRes.events && tRes.events.length > 0) {
           renderer.spawnEvents(tRes.events, state);
         }
+        NS.Sound.playTurn(tRes.events, action, tRes.acted !== false);
         if (tRes.completed || state.status === 'tutorial_complete') {
           NS.Storage.saveTutorialDone(true);
           updateHud();
@@ -2099,6 +2128,7 @@
       if (res.events && res.events.length > 0) {
         renderer.spawnEvents(res.events, state);
       }
+      NS.Sound.playTurn(res.events, action, res.acted);
 
       syncBestiary(state, res.events);
 
@@ -2151,6 +2181,7 @@
       if (!state || state.status !== 'village' || villageTransitionPending) return;
       var res = NS.Village.buyShopItem(state, itemId);
       if (res.ok) {
+        NS.Sound.sfx('silver');
         leaveConfirmOpen = false;
         persistCurrentRun();
         updateHud();
@@ -2527,7 +2558,40 @@
       handlePerkChoice(parseInt(btn.getAttribute('data-perk-index'), 10));
     });
 
+    // Sound: starts at the first click or key press, pauses while the tab is hidden
+    NS.Sound.setSettings(soundSettings);
+    window.addEventListener('pointerdown', NS.Sound.unlock, true);
+    window.addEventListener('keydown', NS.Sound.unlock, true);
+    document.addEventListener('visibilitychange', function () {
+      NS.Sound.onHidden(document.hidden);
+    });
+    document.addEventListener('click', function (ev) {
+      var b = ev.target.closest && ev.target.closest('button');
+      if (b && !b.closest('.action-grid, .blade-grid')) NS.Sound.sfx('click');
+    });
+    ['sound-toggle-top', 'sound-toggle-title'].forEach(function (id) {
+      var b = document.getElementById(id);
+      if (!b) return;
+      b.addEventListener('click', function () {
+        toggleSound();
+        b.blur();
+      });
+    });
+    if (musicSlider) {
+      musicSlider.addEventListener('input', function () {
+        changeSound({ on: true, music: +musicSlider.value });
+      });
+    }
+    if (fxSlider) {
+      fxSlider.addEventListener('input', function () {
+        changeSound({ on: true, fx: +fxSlider.value });
+        NS.Sound.sfx('sword');
+      });
+    }
+
     window.addEventListener('keydown', function (ev) {
+      // Arrow keys move a focused volume slider instead of the help tabs
+      if (helpOpen && ev.target && ev.target.type === 'range' && /^(Arrow|Home|End|Tab)/.test(ev.code)) return;
       var screen = getCurrentScreen();
       // Trap Tab inside the village dialog and support Enter cleanly via ev.code
       if (screen === 'village' && !helpOpen && !villageTransitionPending) {
@@ -2597,6 +2661,8 @@
           renderVillageScreen();
           if (els.villageLeaveBtn) els.villageLeaveBtn.focus();
         }
+      } else if (mapped.type === 'toggle_sound') {
+        if (!ev.repeat) toggleSound();
       } else if (mapped.type === 'toggle_minimap') {
         showMinimap = !showMinimap;
         NS.Storage.saveMinimapVisible(showMinimap);
@@ -2621,6 +2687,8 @@
 
     // Animation loop (non-blocking)
     function tick(now) {
+      var onTitle = !els.titleOverlay.classList.contains('hidden');
+      NS.Sound.setTrack(NS.Sound.trackFor(state, onTitle, state ? NS.Engine.getCurrentArea(state) : null));
       if (state) {
         renderer.render(state, now, currentLang, {
           showMinimap: showMinimap,

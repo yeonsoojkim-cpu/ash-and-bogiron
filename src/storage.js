@@ -12,6 +12,8 @@
   var MERIT_STORAGE_KEY = 'ash_bogiron_merit_v1';
   var SELECTED_KIT_KEY = 'ash_bogiron_kit_v1';
   var BESTIARY_STORAGE_KEY = 'ash_bogiron_bestiary_v1';
+  var SOUND_STORAGE_KEY = 'ash_bogiron_sound_v1';
+  var soundFallback = { on: true, music: 60, fx: 60 };
   var memoryFallback = null;
   var minimapFallback = true;
   var unlocksFallback = [];
@@ -48,6 +50,37 @@
     if (!store) return false;
     try {
       store.setItem(MINIMAP_STORAGE_KEY, minimapFallback ? '1' : '0');
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function cleanSound(raw) {
+    function vol(v) {
+      return typeof v === 'number' && isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : 60;
+    }
+    var r = raw && typeof raw === 'object' ? raw : {};
+    return { on: r.on !== false, music: vol(r.music), fx: vol(r.fx) };
+  }
+
+  function loadSound(storageOverride) {
+    var store = storageOverride !== undefined ? storageOverride : safeGetLocalStorage();
+    if (!store) return cleanSound(soundFallback);
+    try {
+      var raw = store.getItem(SOUND_STORAGE_KEY);
+      return cleanSound(raw ? JSON.parse(raw) : null);
+    } catch (err) {
+      return cleanSound(null);
+    }
+  }
+
+  function saveSound(settings, storageOverride) {
+    soundFallback = cleanSound(settings);
+    var store = storageOverride !== undefined ? storageOverride : safeGetLocalStorage();
+    if (!store) return false;
+    try {
+      store.setItem(SOUND_STORAGE_KEY, JSON.stringify(soundFallback));
       return true;
     } catch (err) {
       return false;
@@ -485,6 +518,9 @@
     MERIT_STORAGE_KEY: MERIT_STORAGE_KEY,
     SELECTED_KIT_KEY: SELECTED_KIT_KEY,
     BESTIARY_STORAGE_KEY: BESTIARY_STORAGE_KEY,
+    SOUND_STORAGE_KEY: SOUND_STORAGE_KEY,
+    loadSound: loadSound,
+    saveSound: saveSound,
     rankRun: rankRun,
     loadBestRun: loadBestRun,
     hasStoredBestRun: hasStoredBestRun,

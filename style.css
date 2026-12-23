@@ -1298,6 +1298,22 @@ html[lang='ko'] .summary-val {
   gap: 6px;
 }
 
+.title-top-row .lang-toggle + .lang-toggle {
+  margin-left: 6px;
+}
+
+.sound-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+}
+
+.sound-slider input {
+  width: 84px;
+  accent-color: var(--gold);
+}
+
 .opt-label {
   font-size: 12px;
   color: var(--muted);

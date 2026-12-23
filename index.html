@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ash &amp; Bogiron — Contract Roguelike</title>
-  <link rel="stylesheet" href="style.css?v=15" />
+  <link rel="stylesheet" href="style.css?v=16" />
 </head>
 <body>
   <div class="app-shell">
@@ -19,6 +19,7 @@
         <button id="lang-toggle-top" class="btn lang-toggle" type="button" data-i18n-aria="ui.lang_aria">
           <span data-lang-opt="ko">한국어</span> / <span data-lang-opt="en">English</span>
         </button>
+        <button id="sound-toggle-top" class="btn lang-toggle" type="button" aria-pressed="true">♪</button>
         <button id="help-toggle-btn" class="btn" type="button" data-i18n="ui.help_btn">[?] Help</button>
         <button id="new-run-btn" class="btn" type="button" data-i18n="ui.title_btn">Title / Contract</button>
       </div>
@@ -168,6 +169,7 @@
   <div id="title-overlay" class="overlay">
     <div class="modal-box">
       <div class="title-top-row">
+        <button id="sound-toggle-title" class="btn lang-toggle" type="button" aria-pressed="true">♪</button>
         <button id="lang-toggle-title" class="btn lang-toggle" type="button" data-i18n-aria="ui.lang_aria">
           <span data-lang-opt="ko">한국어</span> / <span data-lang-opt="en">English</span>
         </button>
@@ -379,6 +381,7 @@
             <li data-i18n="help.ctrl_stairs">E / Enter: Descend stairs when standing on ▼</li>
             <li data-i18n="help.ctrl_perk">1 / 2 / 3 (level-up): Choose one of three perks</li>
             <li data-i18n="help.ctrl_minimap">M: Toggle minimap overlay</li>
+            <li data-i18n="help.ctrl_sound">N: Sound on / off</li>
             <li data-i18n="help.ctrl_restart">R: Start a new run after death or victory</li>
             <li data-i18n="help.ctrl_help">?: Toggle this help sheet</li>
           </ul>
@@ -443,6 +446,8 @@
           <span class="opt-label" data-i18n="help.hints_setting">In-game Hints:</span>
           <button id="help-hints-btn" class="btn opt-toggle active" type="button" aria-pressed="true" data-i18n="title.hints_on">On</button>
           <button id="help-bestiary-btn" class="btn" type="button" data-i18n="help.bestiary_btn">Bestiary</button>
+          <label class="opt-label sound-slider"><span data-i18n="help.sound_music">Music:</span><input id="sound-music" type="range" min="0" max="100" step="5" /></label>
+          <label class="opt-label sound-slider"><span data-i18n="help.sound_fx">Effects:</span><input id="sound-fx" type="range" min="0" max="100" step="5" /></label>
         </div>
         <button id="help-close-btn" class="btn btn-primary" type="button" data-i18n="help.close">Back to the Dark</button>
       </div>
@@ -505,34 +510,35 @@
     </div>
   </div>
 
-  <script src="src/rng.js?v=15"></script>
-  <script src="src/i18n.js?v=15"></script>
-  <script src="src/input.js?v=15"></script>
-  <script src="src/content.js?v=15"></script>
-  <script src="src/progress.js?v=15"></script>
-  <script src="src/waypoint.js?v=15"></script>
-  <script src="src/bestiary.js?v=15"></script>
-  <script src="src/fov.js?v=15"></script>
-  <script src="src/mapgen.js?v=15"></script>
-  <script src="src/marsh.js?v=15"></script>
-  <script src="src/marsh-rules.js?v=15"></script>
-  <script src="src/ferryman.js?v=15"></script>
-  <script src="src/forest.js?v=15"></script>
-  <script src="src/forest-rules.js?v=15"></script>
-  <script src="src/smith.js?v=15"></script>
-  <script src="src/route.js?v=15"></script>
-  <script src="src/engine.js?v=15"></script>
-  <script src="src/village.js?v=15"></script>
-  <script src="src/storage.js?v=15"></script>
-  <script src="src/save.js?v=15"></script>
-  <script src="src/hints.js?v=15"></script>
-  <script src="src/tutorial.js?v=15"></script>
-  <script src="src/sprite-data.js?v=15"></script>
-  <script src="src/sprites.js?v=15"></script>
-  <script src="src/shoreline.js?v=15"></script>
-  <script src="src/decor.js?v=15"></script>
-  <script src="src/decor-draw.js?v=15"></script>
-  <script src="src/renderer.js?v=15"></script>
-  <script src="src/app.js?v=15"></script>
+  <script src="src/rng.js?v=16"></script>
+  <script src="src/i18n.js?v=16"></script>
+  <script src="src/input.js?v=16"></script>
+  <script src="src/content.js?v=16"></script>
+  <script src="src/progress.js?v=16"></script>
+  <script src="src/waypoint.js?v=16"></script>
+  <script src="src/bestiary.js?v=16"></script>
+  <script src="src/fov.js?v=16"></script>
+  <script src="src/mapgen.js?v=16"></script>
+  <script src="src/marsh.js?v=16"></script>
+  <script src="src/marsh-rules.js?v=16"></script>
+  <script src="src/ferryman.js?v=16"></script>
+  <script src="src/forest.js?v=16"></script>
+  <script src="src/forest-rules.js?v=16"></script>
+  <script src="src/smith.js?v=16"></script>
+  <script src="src/route.js?v=16"></script>
+  <script src="src/engine.js?v=16"></script>
+  <script src="src/village.js?v=16"></script>
+  <script src="src/storage.js?v=16"></script>
+  <script src="src/save.js?v=16"></script>
+  <script src="src/hints.js?v=16"></script>
+  <script src="src/tutorial.js?v=16"></script>
+  <script src="src/sprite-data.js?v=16"></script>
+  <script src="src/sprites.js?v=16"></script>
+  <script src="src/shoreline.js?v=16"></script>
+  <script src="src/decor.js?v=16"></script>
+  <script src="src/decor-draw.js?v=16"></script>
+  <script src="src/renderer.js?v=16"></script>
+  <script src="src/sound.js?v=16"></script>
+  <script src="src/app.js?v=16"></script>
 </body>
 </html>
