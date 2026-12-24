@@ -50,6 +50,7 @@
     var shownAt = new Map();
     var backDepth = 0;
     var ignorePop = false;
+    var offlineNews = false; // told once, when nothing more urgent is on screen
 
     try {
       var savedZoom = parseInt(root.localStorage.getItem(ZOOM_KEY), 10);
@@ -609,6 +610,10 @@
         if (armed) disarm();
         hush();
       }
+      if (offlineNews && !promptUntil && !sheet) {
+        offlineNews = false;
+        say(t('offline_ready'), 5000);
+      }
       var state = api.getState();
       if (!state) return;
       if (aim && aim.turns !== state.turns) cancelAim();
@@ -829,7 +834,7 @@
       root.queueMicrotask(function () {
         check();
         NS.Offline.start(function () {
-          if (on) say(t('offline_ready'), 5000);
+          offlineNews = true;
         });
         if (root.matchMedia('(display-mode: standalone)').matches && root.navigator.storage && root.navigator.storage.persist) {
           root.navigator.storage.persist();

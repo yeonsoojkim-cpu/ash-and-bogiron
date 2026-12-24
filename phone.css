@@ -820,7 +820,8 @@ html.phone #title-overlay .title-header h1 {
 
 html.phone #title-overlay .title-sub {
   margin-top: 2px;
-  font-size: 14px;
+  font-size: 13px;
+  letter-spacing: 0.4px;
 }
 
 html.phone #title-overlay .title-header p {
@@ -882,6 +883,7 @@ html.phone.ph-roomy #title-overlay .kit-row { grid-area: 1 / 1 / 3 / 2; }
 html.phone.ph-roomy #title-overlay .kit-info { grid-area: 3 / 1; }
 html.phone.ph-roomy #title-overlay .continue-box { grid-area: 1 / 2; }
 html.phone.ph-roomy #title-overlay .title-actions { grid-area: 2 / 2 / 4 / 3; align-self: start; }
+html.phone.ph-roomy #title-overlay .continue-box.hidden ~ .title-actions { grid-row: 1 / 4; }
 html.phone.ph-roomy #title-overlay .title-actions-left { flex-wrap: wrap; }
 
 html.phone.ph-low #title-overlay .title-header {
@@ -1075,14 +1077,39 @@ html.phone .village-content {
   overscroll-behavior: contain;
 }
 
-html.phone .village-head {
+/* Name and story scroll away; the purse stays in sight while shopping */
+html.phone .village-head,
+html.phone .village-title-col {
+  display: contents;
+}
+
+html.phone .village-title-col h1 {
+  padding-top: 10px;
+}
+
+html.phone .village-coins-col {
   position: sticky;
   top: 0;
   z-index: 2;
+  display: flex;
+  flex-direction: row-reverse;
   align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   margin: 0 -11px;
-  padding: 8px 11px;
+  padding: 5px 11px;
+  text-align: left;
   background: rgba(27, 21, 15, 0.97);
+  border-bottom: 1px solid var(--border);
+}
+
+html.phone .village-coins-row {
+  flex: none;
+}
+
+html.phone .village-coins-val,
+html.phone .village-breakdown {
+  font-family: inherit;
 }
 
 html.phone .village-title-col h1 {

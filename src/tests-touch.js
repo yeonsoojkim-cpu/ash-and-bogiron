@@ -1,0 +1,365 @@
+(function (root) {
+  'use strict';
+
+  // Phones: what a finger means, what it may never do, and how the screen is divided
+  var NS = (root.AshBogiron = root.AshBogiron || {});
+  var req = typeof require === 'function' ? require : null;
+  var Engine = NS.Engine || (req ? req('./engine.js') : null);
+  var MapGen = NS.MapGen || (req ? req('./mapgen.js') : null);
+  var I18n = NS.I18n || (req ? req('./i18n.js') : null);
+  var Touch = NS.Touch || (req ? req('./touch.js') : null);
+  var PhoneText = NS.PhoneText || (req ? req('./i18n-phone.js') : null);
+  if (req && !NS.SpriteData) req('./sprite-data.js');
+  var Offline = NS.Offline || (req ? req('./offline.js') : null);
+  var Renderer = NS.Renderer || (req ? req('./renderer.js') : null);
+
+  function eq(a, b, msg) {
+    if (a !== b) throw new Error((msg || '') + ': expected ' + JSON.stringify(b) + ', got ' + JSON.stringify(a));
+  }
+
+  function ok(v, msg) {
+    if (!v) throw new Error(msg);
+  }
+
+  // An empty, fully known 12x9 room with the hunter at 5,4
+  function room() {
+    var s = Engine.createGame('TOUCH');
+    var m = s.map;
+    for (var i = 0; i < m.tiles.length; i++) {
+      var x = i % m.width;
+      var y = Math.floor(i / m.width);
+      m.tiles[i] = x > 0 && x < 12 && y > 0 && y < 9 ? MapGen.TILE.FLOOR : MapGen.TILE.WALL;
+      m.explored[i] = 1;
+    }
+    m.monsters = [];
+    m.items = [];
+    s.player.x = 5;
+    s.player.y = 4;
+    Engine.recomputeFov(s);
+    return s;
+  }
+
+  function addWolf(s, x, y) {
+    var wolf = {
+      id: 'w' + x + '_' + y, kind: 'wolf', name: 'Mire Wolf', x: x, y: y, hp: 14, maxHp: 14, atk: 3, armor: 0,
+      speed: 1, xp: 5, energy: 0, awake: true
+    };
+    s.map.monsters.push(wolf);
+    return wolf;
+  }
+
+  function setTile(s, x, y, tile) {
+    s.map.tiles[MapGen.idx(x, y, s.map.width)] = tile;
+  }
+
+  var TESTS = [
+    {
+      name: 'Touch: next to you steps or strikes, a far monster is only looked at',
+      run: function () {
+        var s = room();
+        var step = Touch.planTap(s, 6, 4);
+        eq(step.kind + step.dx + step.dy, 'step10', 'neighbour');
+        eq(Touch.planTap(s, 5, 4).kind, 'none', 'the hunter');
+        var wolf = addWolf(s, 6, 4);
+        var hit = Touch.planTap(s, 6, 4);
+        eq(hit.kind + hit.dx + hit.dy, 'attack10', 'strike');
+        wolf.x = 8;
+        eq(Touch.planTap(s, 8, 4).kind, 'inspect', 'out of reach');
+        wolf.x = 6;
+        wolf.y = 5;
+        eq(Touch.planTap(s, 6, 5).kind, 'inspect', 'no diagonal attack');
+      }
+    },
+    {
+      name: 'Touch: a far tap walks there, but one step at a time while a foe is in sight',
+      run: function () {
+        var s = room();
+        var walk = Touch.planTap(s, 9, 6);
+        eq(walk.kind, 'walk', 'walk');
+        eq(walk.path.length, 6, 'shortest way');
+        eq(walk.path[5].x + ',' + walk.path[5].y, '9,6', 'arrives');
+        addWolf(s, 2, 1);
+        var step = Touch.planTap(s, 9, 6);
+        eq(step.kind, 'step', 'single step');
+        eq(step.path.length, 1, 'one tile');
+      }
+    },
+    {
+      name: 'Touch: a walk never enters danger and a dangerous neighbour needs a second tap',
+      run: function () {
+        var s = room();
+        s.pendingBursts = [{ x: 7, y: 4, turnsRemaining: 1, tiles: [{ x: 7, y: 3 }, { x: 7, y: 4 }, { x: 7, y: 5 }] }];
+        var walk = Touch.planTap(s, 9, 4);
+        ok(walk.path.every(function (p) { return !Touch.dangerAt(s, p.x, p.y); }), 'goes around the marks');
+        for (var y = 1; y < 9; y++) s.pendingBursts[0].tiles.push({ x: 7, y: y });
+        var no = Touch.planTap(s, 9, 4);
+        eq(no.kind + ' ' + no.reason, 'refuse danger', 'no safe way');
+        s.pendingBursts[0].tiles = [{ x: 6, y: 4 }];
+        var ask = Touch.planTap(s, 6, 4);
+        eq(ask.kind + ' ' + ask.reason + ' ' + ask.then.kind, 'confirm marked step', 'asks first');
+        s.pendingBursts = [];
+        setTile(s, 6, 4, MapGen.TILE.WATER);
+        eq(Touch.planTap(s, 6, 4).reason, 'water', 'deep water asks too');
+      }
+    },
+    {
+      name: 'Touch: planning a tap or a button never changes the run (20 seeds)',
+      run: function () {
+        for (var n = 0; n < 20; n++) {
+          var s = Engine.createGame('TOUCH-' + n);
+          var before = JSON.stringify(s);
+          for (var y = 0; y < s.map.height; y += 3) for (var x = 0; x < s.map.width; x += 3) Touch.planTap(s, x, y);
+          ['crossbow', 'fire', 'skill', 'potion', 'oil', 'wait', 'stairs'].forEach(function (id) { Touch.planButton(s, id); });
+          Touch.pickAim(s, Touch.listAims(s, 'fire'));
+          Touch.pickAim(s, Touch.listAims(s, 'crossbow'));
+          eq(JSON.stringify(s), before, 'seed ' + n);
+        }
+      }
+    },
+    {
+      name: 'Touch: walks on 40 real maps arrive safely by the plan alone',
+      run: function () {
+        var walked = 0;
+        for (var n = 0; n < 40; n++) {
+          var s = Engine.createGame('WALK-' + n);
+          for (var t = 0; t < 12 && s.status === 'playing'; t++) {
+            var x = 1 + ((n * 7 + t * 11) % (s.map.width - 2));
+            var y = 1 + ((n * 5 + t * 3) % (s.map.height - 2));
+            var plan = Touch.planTap(s, x, y);
+            if (plan.kind !== 'walk') continue;
+            for (var i = 0; i < plan.path.length; i++) {
+              var next = plan.path[i];
+              eq(Touch.dangerAt(s, next.x, next.y), null, 'safe tile');
+              eq(Math.abs(next.x - s.player.x) + Math.abs(next.y - s.player.y), 1, 'one step');
+              var a = Touch.snapshot(s);
+              Engine.stepTurn(s, { type: 'move', dx: next.x - s.player.x, dy: next.y - s.player.y });
+              walked++;
+              if (Touch.shouldStop(a, Touch.snapshot(s), next)) break;
+            }
+          }
+        }
+        ok(walked > 100, 'walked ' + walked);
+      }
+    },
+    {
+      name: 'Touch: a walk stops for pain, foes, finds, blocked ways and new screens',
+      run: function () {
+        var a = { status: 'playing', floor: 1, hp: 30, x: 1, y: 1, items: 3, foes: 0, coins: 0 };
+        function stop(change) {
+          return Touch.shouldStop(a, Object.assign({}, a, { x: 2 }, change), { x: 2, y: 1 });
+        }
+        eq(stop({}), null, 'goes on');
+        eq(stop({ hp: 29 }), 'hurt', 'hurt');
+        eq(stop({ foes: 1 }), 'foe', 'foe');
+        eq(stop({ items: 2 }), 'item', 'item');
+        eq(stop({ x: 1 }), 'blocked', 'blocked');
+        eq(stop({ status: 'levelup' }), 'screen', 'screen');
+      }
+    },
+    {
+      name: 'Touch: whatever spends an item or stamina takes two taps',
+      run: function () {
+        var s = room();
+        var p = s.player;
+        eq(Touch.planButton(s, 'potion').reason, 'full', 'full health');
+        p.hp = 10;
+        eq(Touch.planButton(s, 'potion').kind + Touch.planButton(s, 'potion').reason, 'armpotion', 'potion');
+        p.toxicity = 59;
+        eq(Touch.planButton(s, 'potion').reason, 'toxic', 'too toxic');
+        eq(Touch.planButton(s, 'oil').reason, 'oil', 'oil');
+        p.oilCharges[p.blade] = 3;
+        eq(Touch.planButton(s, 'oil').reason, 'oiled', 'still oiled');
+        eq(Touch.planButton(s, 'crossbow').kind, 'aim', 'loaded');
+        p.crossbowLoaded = false;
+        eq(Touch.planButton(s, 'crossbow').kind, 'act', 'reloading needs no aim');
+        eq(Touch.planButton(s, 'fire').kind, 'aim', 'fire');
+        addWolf(s, 7, 4);
+        eq(Touch.planButton(s, 'skill').kind, 'arm', 'skill');
+        s.status = 'levelup';
+        eq(Touch.planButton(s, 'potion').kind, 'none', 'nothing outside the game');
+      }
+    },
+    {
+      name: 'Touch: aiming finds the foe, and a tap on it picks its line',
+      run: function () {
+        var s = room();
+        var wolf = addWolf(s, 5, 7);
+        var aims = Touch.listAims(s, 'crossbow');
+        eq(aims.length, 4, 'four ways');
+        eq(aims[Touch.pickAim(s, aims)].dy, 1, 'at the wolf');
+        eq(aims[Touch.aimFromTap(s, aims, wolf.x, wolf.y)].targets[0], wolf.id, 'tap the wolf');
+        eq(aims[Touch.aimFromTap(s, aims, 9, 5)].dx, 1, 'tap to the side');
+        eq(Touch.aimFromTap(s, aims, 5, 4), -1, 'tap yourself to cancel');
+      }
+    },
+    {
+      name: 'Touch: slides, second fingers and bounces are not taps; holding looks once',
+      run: function () {
+        var g = Touch.createGesture();
+        g.down(1, 100, 100, 0);
+        eq(g.up(1, 103, 101, 80).type, 'tap', 'tap');
+        g.down(1, 100, 100, 100);
+        eq(g.up(1, 100, 100, 130), null, 'bounce');
+        g.down(1, 100, 100, 1000);
+        g.move(1, 100, 130);
+        eq(g.up(1, 100, 130, 1080), null, 'slide');
+        g.down(1, 100, 100, 2000);
+        g.down(2, 200, 200, 2010);
+        eq(g.up(1, 100, 100, 2050), null, 'two fingers');
+        eq(g.up(2, 200, 200, 2060), null, 'second finger');
+        g.down(1, 100, 100, 3000);
+        eq(g.hold(3100), null, 'too short');
+        eq(g.hold(3400).type, 'hold', 'hold');
+        eq(g.hold(3500), null, 'only once');
+        eq(g.up(1, 100, 100, 3600), null, 'a hold is never also a tap');
+      }
+    },
+    {
+      name: 'Phone back button: closes the top thing first and never drops a run',
+      run: function () {
+        var all = { sheet: true, aiming: true, layer: true, screen: 'playing' };
+        eq(Touch.planBack(all), 'close_sheet', 'panel');
+        all.sheet = false;
+        eq(Touch.planBack(all), 'cancel', 'aim');
+        all.aiming = false;
+        eq(Touch.planBack(all), 'close_layer', 'layer');
+        all.layer = false;
+        eq(Touch.planBack(all), 'menu', 'menu');
+        ['village', 'levelup', 'waypoint', 'route'].forEach(function (screen) {
+          eq(Touch.planBack({ screen: screen }), 'menu', screen);
+        });
+        eq(Touch.planBack({ screen: 'end' }), 'title', 'end');
+        eq(Touch.planBack({ screen: 'title' }), 'leave', 'title');
+      }
+    },
+    {
+      name: 'Phone layout: chosen by the space there is, for common Samsung sizes',
+      run: function () {
+        [
+          [360, 780, 'tall', 'S series'], [360, 660, 'tall', 'S series with address bar'], [412, 915, 'tall', 'S Ultra, A series'],
+          [780, 360, 'wide', 'S series on its side'], [915, 412, 'wide', 'S Ultra on its side'], [740, 304, 'wide', 'with address bar'],
+          [411, 960, 'tall', 'Fold7 cover'], [960, 411, 'wide', 'Fold7 cover on its side'],
+          [750, 832, 'square', 'Fold7 open'], [832, 750, 'square', 'Fold7 open, turned'], [750, 700, 'square', 'Fold7 open with address bar'],
+          [656, 728, 'square', 'Fold7 open, larger display setting'], [360, 880, 'tall', 'Z Flip'], [320, 640, 'tall', 'largest display setting'],
+          [360, 380, 'tall', 'split screen'], [375, 750, 'tall', 'Fold7 open, split in two']
+        ].forEach(function (c) {
+          eq(Touch.chooseLayout(c[0], c[1]).kind, c[2], c[3]);
+        });
+        ok(Touch.chooseLayout(360, 380).compact, 'split screen saves space');
+        ok(!Touch.chooseLayout(360, 660).compact, 'a normal phone does not');
+      }
+    },
+    {
+      name: 'Phone layout: every size from 320 to 1000 gives tiles a finger can hit and room to see',
+      run: function () {
+        for (var w = 320; w <= 1000; w += 10) {
+          for (var h = 320; h <= 1000; h += 10) {
+            var kind = Touch.chooseLayout(w, h).kind;
+            var fw = kind === 'wide' ? w - (w <= 720 ? 334 : 376) : w - 10;
+            var fh = kind === 'wide' ? h - 10 : kind === 'square' ? h - 175 : h - (h < 540 ? 215 : 300);
+            var v = Touch.computeView(fw, fh, 1, 48);
+            ok(v.tile >= 30 && v.tile <= 52, w + 'x' + h + ' tile ' + v.tile);
+            ok(fw / v.tile >= 5 && fh / v.tile >= 3, w + 'x' + h + ' shows ' + fw / v.tile + ' by ' + fh / v.tile);
+            ok(Math.abs(v.w / v.h - fw / fh) < 0.05, 'not stretched');
+          }
+        }
+      }
+    },
+    {
+      name: 'Phone resize during a run: the view changes, the run does not, and a held finger is dropped',
+      run: function () {
+        var s = Engine.createGame('UNFOLD');
+        var before = JSON.stringify(s);
+        var painter = new Proxy({}, {
+          get: function (o, k) {
+            if (k in o) return o[k];
+            return function () { return { addColorStop: function () {}, width: 0, data: [] }; };
+          },
+          set: function (o, k, v) { o[k] = v; return true; }
+        });
+        var canvas = { width: 0, height: 0, getContext: function () { return painter; } };
+        var r = Renderer.createRenderer(canvas);
+        try {
+          [[402, 551], [736, 569], [539, 320], [350, 147]].forEach(function (f) {
+            var v = Touch.computeView(f[0], f[1], 1, Renderer.TILE_SIZE);
+            r.setView(v.w, v.h, 40, 0);
+            eq(Renderer.LOGICAL_W + 'x' + Renderer.LOGICAL_H, v.w + 'x' + v.h, 'view follows');
+            eq(canvas.width / canvas.height === v.w / v.h, true, 'canvas follows');
+          });
+        } finally {
+          r.setView(864, 528, 0, 0);
+        }
+        eq(JSON.stringify(s), before, 'run untouched');
+        var g = Touch.createGesture();
+        g.down(1, 50, 50, 0);
+        g.cancel();
+        eq(g.up(1, 50, 50, 60), null, 'finger down while unfolding');
+        g.down(1, 50, 50, 500);
+        eq(g.up(1, 50, 50, 560).type, 'tap', 'the next tap works');
+      }
+    },
+    {
+      name: 'Phone wording: both languages, same values, no key names left, computer text untouched',
+      run: function () {
+        var plain = I18n.t('en', 'hud.btn_potion');
+        var dropsKey = { 'log.wrong_blade_tip': true }; // names the key on a computer only
+        ['en', 'ko'].forEach(function (lang) {
+          Object.keys(PhoneText.TOUCH[lang]).forEach(function (key) {
+            ok(I18n.STRINGS[lang][key] !== undefined, lang + ' ' + key + ' replaces nothing');
+          });
+          Object.keys(I18n.STRINGS[lang]).forEach(function (key) {
+            var text = PhoneText.adapt(lang, key, I18n.STRINGS[lang][key]);
+            ok(!/\[(?:[0-9A-Z?]|Esc|Enter)\]|WASD|\bPress [A-Z0-9]\b/.test(text), lang + ' ' + key + ' still names a key: ' + text);
+          });
+          Object.keys(I18n.STRINGS.en).filter(function (key) { return key.indexOf('phone.') === 0; }).forEach(function (key) {
+            ok(I18n.STRINGS.ko[key], key + ' in Korean');
+          });
+        });
+        Object.keys(PhoneText.TOUCH.en).forEach(function (key) {
+          if (dropsKey[key]) return;
+          (PhoneText.TOUCH.en[key].match(/\{\w+/g) || []).forEach(function (name) {
+            ok(I18n.STRINGS.en[key].indexOf(name) !== -1, key + ' uses unknown ' + name);
+          });
+        });
+        PhoneText.use(true);
+        eq(I18n.t('en', 'hud.btn_potion'), 'Potion', 'phone');
+        PhoneText.use(false);
+        eq(I18n.t('en', 'hud.btn_potion'), plain, 'computer');
+        eq(plain, '[Q] Potion', 'computer keeps its key');
+      }
+    },
+    {
+      name: 'Offline copy: every picture on the list exists',
+      run: function () {
+        var list = Offline.listPictures();
+        ok(list.length > 100, 'only ' + list.length + ' pictures');
+        if (!req) return; // file check needs the command line
+        var fs = req('fs');
+        list.forEach(function (url) {
+          ok(fs.existsSync(__dirname + '/../' + url.split('?')[0]), 'missing ' + url);
+        });
+      }
+    }
+  ];
+
+  function runAllTests() {
+    var results = TESTS.map(function (t) {
+      var t0 = Date.now();
+      try {
+        t.run();
+        return { name: t.name, ok: true, ms: Date.now() - t0 };
+      } catch (err) {
+        return { name: t.name, ok: false, ms: Date.now() - t0, error: String((err && err.message) || err) };
+      }
+    });
+    var passed = results.filter(function (r) {
+      return r.ok;
+    }).length;
+    return { total: results.length, passed: passed, failed: results.length - passed, results: results };
+  }
+
+  NS.TestsTouch = { TESTS: TESTS, runAllTests: runAllTests };
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = NS.TestsTouch;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : window);
