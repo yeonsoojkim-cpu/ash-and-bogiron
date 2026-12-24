@@ -961,8 +961,8 @@
     },
     "hands": {
       "front": {
-        "x": 141,
-        "y": 150
+        "x": 144,
+        "y": 149
       },
       "back": {
         "x": 26,
@@ -973,8 +973,8 @@
       "up": {
         "hands": {
           "front": {
-            "x": 145,
-            "y": 151
+            "x": 149,
+            "y": 154
           },
           "back": {
             "x": 18,
@@ -985,7 +985,7 @@
       "down": {
         "hands": {
           "front": {
-            "x": 146,
+            "x": 150,
             "y": 151
           },
           "back": {
@@ -998,16 +998,16 @@
     "swords": {
       "steel": {
         "gripX": 19,
-        "gripY": 130
+        "gripY": 128
       },
       "silver": {
         "gripX": 18,
-        "gripY": 130
+        "gripY": 128
       }
     },
     "crossbow": {
       "gripX": 58,
-      "gripY": 39
+      "gripY": 47
     }
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

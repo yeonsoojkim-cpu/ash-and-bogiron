@@ -442,7 +442,7 @@
       }
       if (els.kitPortrait) {
         var look = NS.Sprites.getHunterLook(lockedKitHintId || selectedKit);
-        els.kitPortrait.src = 'assets/sprites/' + look + '.webp';
+        els.kitPortrait.src = 'assets/sprites/portrait_' + look + '.webp';
         els.kitPortrait.classList.toggle('kit-portrait-locked', !!lockedKitHintId);
       }
       if (els.kitSkill) {

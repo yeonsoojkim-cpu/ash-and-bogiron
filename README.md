@@ -99,7 +99,7 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - `src/i18n.js` — English/Korean localization tables, particle helper (`을/를`, `이/가`, `은/는`, `과/와`, `으로/로`), and language detection/persistence.
 - `src/input.js` — Pure DOM-free keyboard mapper using physical `ev.code` (Hangul IME-safe) and respecting modifier keys.
 - `src/content.js` — Original folklore contracts, area descriptors, village shop table, monster definitions, 16 perks (13 base + 3 unlockable), and 10 pieces of gear.
-- `src/sprite-looks.js` — Generated sizes and hand positions for the Swordsman, Fire-keeper and Rogue pictures (each class has its own body and fitted gear).
+- `src/sprite-looks.js` — Generated sizes and hand positions for the Swordsman, Fire-keeper and Rogue pictures (each class has its own body and fitted gear), plus the closed fists that hold the weapon in every class.
 - `src/feel.js` — Hit feedback: screen shake, short freezes and the kill streak (no rules).
 - `src/packs.js` — Packs of weaker monsters added to finished floors.
 - `src/skills.js` — Pure rules for the four class skills.

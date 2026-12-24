@@ -424,6 +424,16 @@
     };
   }
 
+  // The hand that holds the weapon: a steel fist once the gauntlets are painted on, else the class's own
+  function selectFistSprite(look, afterSword, isAvailableFn) {
+    var avail = typeof isAvailableFn === 'function' ? isAvailableFn : isReady;
+    var gloved = (afterSword || []).some(function (name) {
+      return name.slice(-17) === '_whetstone_gloves';
+    });
+    var name = 'fist_' + (gloved ? 'steel' : look || 'hunter');
+    return avail(name) ? name : null;
+  }
+
   function selectSwordSprite(blade, isAvailableFn) {
     var avail = typeof isAvailableFn === 'function' ? isAvailableFn : isReady;
     var name = blade === 'silver' ? 'sword_silver' : 'sword_steel';
@@ -1153,6 +1163,7 @@
     selectHunterPose: selectHunterPose,
     getHunterLook: getHunterLook,
     getHunterHands: getHunterHands,
+    selectFistSprite: selectFistSprite,
     selectSwordSprite: selectSwordSprite,
     selectCrossbowSprite: selectCrossbowSprite,
     selectItemSprite: selectItemSprite,

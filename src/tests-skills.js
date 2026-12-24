@@ -456,6 +456,28 @@
       }
     },
     {
+      name: 'Grip: every class has a closed fist that sits on the sword hand, steel when gauntlets are worn',
+      run: function () {
+        var data = NS.SpriteData;
+        var have = function (n) { return !!data.sprites[n]; };
+        ['hunter', 'swordsman', 'firekeeper', 'rogue'].forEach(function (look) {
+          [[1, 0], [0, 1], [0, -1]].forEach(function (d) {
+            [[], ['whetstone_gloves']].forEach(function (gear) {
+              var pose = Sprites.selectHunterPose({ dx: d[0], dy: d[1] }, gear, have, look);
+              var fist = Sprites.selectFistSprite(pose.look, pose.overlays.afterSword, have);
+              eq(fist, gear.length ? 'fist_steel' : 'fist_' + look, 'fist');
+              var body = data.sprites[pose.spriteName];
+              var hand = Sprites.getHunterHands(pose.resolvedDir, body, data, look).front;
+              eq(hand.x > body.footX && hand.x < body.w && hand.y > body.h * 0.55 && hand.y < body.h * 0.7, true, look + ' hand');
+              var f = data.sprites[fist];
+              eq(Math.abs(f.w / 2 - f.footX) < 4 && Math.abs(f.h / 2 - f.footY) < 4, true, 'handle runs through the fist');
+            });
+          });
+        });
+        eq(Sprites.selectFistSprite('rogue', [], function () { return false; }), null, 'nothing while loading');
+      }
+    },
+    {
       name: 'Boss guide: following its four steps really cools the smith',
       run: function () {
         var s = Engine.createGame('guide', { unlocked: ['kit_firekeeper'], kit: 'firekeeper' });

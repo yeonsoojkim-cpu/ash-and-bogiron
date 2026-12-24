@@ -13,7 +13,7 @@
   var SLIDE_MS = 120;
   var FOOT_OFFSET_Y = 5;
   var ITEM_ICON_H = 34;
-  var SWORD_REST_RAD = (25 * Math.PI) / 180;
+  var SWORD_REST_RAD = (38 * Math.PI) / 180;
   var CANVAS_FONT = '"Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", Consolas, monospace';
 
   function computeCamera(playerX, playerY, mapW, mapH, viewW, viewH, tile) {
@@ -672,7 +672,7 @@
             fromY: ev.fromY,
             toX: ev.toX,
             toY: ev.toY,
-            dx: ev.dx || 1,
+            dx: ev.dx || (ev.dy ? 0 : 1),
             dy: ev.dy || 0,
             tiles: projTiles,
             hit: !!ev.hit,
@@ -4342,11 +4342,34 @@
         var isOiled = p.oilCharges[p.blade] > 0;
         var swordName = S.selectSwordSprite(p.blade);
         var swordAngle = isUp
-          ? 0.21 - tr.swordAngleOffset * 0.95
+          ? 0.59 - tr.swordAngleOffset * 0.95
           : isDown
-            ? 0.38 + tr.swordAngleOffset * 1.05
+            ? 0.66 + tr.swordAngleOffset * 1.05
             : dirSign * (SWORD_REST_RAD + tr.swordAngleOffset);
         var trailMode = isUp ? 'up' : isDown ? 'down' : 'side';
+
+        // The closed fist turns with the weapon, so the hand always stays on the handle
+        var fistName = S.selectFistSprite ? S.selectFistSprite(pose.look, overlays.afterSword) : null;
+        var drawFist = function () {
+          var fMetrics = fistName ? S.getSpriteMetrics(fistName) : null;
+          if (!fMetrics) return;
+          // Aiming a crossbow away from the viewer turns it a quarter left: mirror the fist to keep the wrist at the arm
+          var fistFlipped = isSide ? flipped : isUp && tr.showCrossbow;
+          var fCanvas = S.getScaledSprite(fistName, fMetrics.drawW, fMetrics.drawH, backingScale, fistFlipped);
+          if (!fCanvas) return;
+          ctx.save();
+          ctx.translate(fx, fy);
+          ctx.rotate(tr.showCrossbow ? weaponAngle : swordAngle);
+          ctx.drawImage(
+            fCanvas,
+            fistFlipped ? fMetrics.footX - fMetrics.drawW : -fMetrics.footX,
+            -fMetrics.footY,
+            fMetrics.drawW,
+            fMetrics.drawH
+          );
+          ctx.restore();
+        };
+        var weaponAngle = 0;
 
         var drawActiveWeapon = function () {
           if (tr.showCrossbow) {
@@ -4360,6 +4383,7 @@
               if (shootDy < 0) crossAngle = flipped ? Math.PI * 0.5 : -Math.PI * 0.5;
               else if (shootDy > 0) crossAngle = flipped ? -Math.PI * 0.5 : Math.PI * 0.5;
             }
+            weaponAngle = crossAngle;
             var crossName = S.selectCrossbowSprite ? S.selectCrossbowSprite() : null;
             var drewCrossSprite = false;
             if (crossName) {
@@ -4459,6 +4483,7 @@
         // When facing up, weapon (sword or upward shot) is drawn BEHIND the body
         if (isUp) {
           drawActiveWeapon();
+          drawFist();
         }
 
         // 1. Body
@@ -4499,6 +4524,10 @@
             ovCanvasesAfter.push(ac);
             ctx.drawImage(ac, -pivotX, -pivotY, metrics.drawW, metrics.drawH);
           }
+        }
+
+        if (!isUp) {
+          drawFist();
         }
 
         // 5. Flint-spark ring glow at hands.back of that direction

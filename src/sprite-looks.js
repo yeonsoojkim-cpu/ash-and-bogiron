@@ -699,6 +699,46 @@
         "footX": 56,
         "footY": 225,
         "cssH": 76.6
+      },
+      "fist_hunter": {
+        "file": "fist_hunter.webp",
+        "w": 34,
+        "h": 33,
+        "footX": 17,
+        "footY": 16,
+        "cssH": 11.0
+      },
+      "fist_swordsman": {
+        "file": "fist_swordsman.webp",
+        "w": 35,
+        "h": 34,
+        "footX": 18,
+        "footY": 17,
+        "cssH": 11.33
+      },
+      "fist_firekeeper": {
+        "file": "fist_firekeeper.webp",
+        "w": 29,
+        "h": 28,
+        "footX": 15,
+        "footY": 14,
+        "cssH": 9.33
+      },
+      "fist_rogue": {
+        "file": "fist_rogue.webp",
+        "w": 29,
+        "h": 28,
+        "footX": 15,
+        "footY": 14,
+        "cssH": 9.33
+      },
+      "fist_steel": {
+        "file": "fist_steel.webp",
+        "w": 36,
+        "h": 33,
+        "footX": 17,
+        "footY": 17,
+        "cssH": 11.0
       }
     },
     "looks": {
@@ -706,7 +746,7 @@
         "side": {
           "front": {
             "x": 144,
-            "y": 149
+            "y": 148
           },
           "back": {
             "x": 18,
@@ -715,8 +755,8 @@
         },
         "up": {
           "front": {
-            "x": 132,
-            "y": 147
+            "x": 136,
+            "y": 152
           },
           "back": {
             "x": 14,
@@ -725,8 +765,8 @@
         },
         "down": {
           "front": {
-            "x": 133,
-            "y": 147
+            "x": 135,
+            "y": 149
           },
           "back": {
             "x": 14,
@@ -738,7 +778,7 @@
         "side": {
           "front": {
             "x": 118,
-            "y": 148
+            "y": 147
           },
           "back": {
             "x": 11,
@@ -747,7 +787,7 @@
         },
         "up": {
           "front": {
-            "x": 106,
+            "x": 107,
             "y": 145
           },
           "back": {
@@ -757,8 +797,8 @@
         },
         "down": {
           "front": {
-            "x": 104,
-            "y": 149
+            "x": 106,
+            "y": 147
           },
           "back": {
             "x": 12,
@@ -769,8 +809,8 @@
       "rogue": {
         "side": {
           "front": {
-            "x": 115,
-            "y": 147
+            "x": 114,
+            "y": 145
           },
           "back": {
             "x": 12,
@@ -779,7 +819,7 @@
         },
         "up": {
           "front": {
-            "x": 99,
+            "x": 100,
             "y": 145
           },
           "back": {
@@ -789,7 +829,7 @@
         },
         "down": {
           "front": {
-            "x": 99,
+            "x": 100,
             "y": 146
           },
           "back": {
@@ -798,9 +838,32 @@
           }
         }
       }
+    },
+    "fists": {
+      "hunter": {
+        "gripX": 17.0,
+        "gripY": 16.5
+      },
+      "swordsman": {
+        "gripX": 17.5,
+        "gripY": 17.0
+      },
+      "firekeeper": {
+        "gripX": 14.7,
+        "gripY": 13.9
+      },
+      "rogue": {
+        "gripX": 14.7,
+        "gripY": 13.9
+      },
+      "steel": {
+        "gripX": 17.0,
+        "gripY": 16.6
+      }
     }
   };
   if (!NS.SpriteData) return;
   for (var name in add.sprites) NS.SpriteData.sprites[name] = add.sprites[name];
   NS.SpriteData.looks = add.looks;
+  NS.SpriteData.fists = add.fists;
 })(typeof globalThis !== 'undefined' ? globalThis : window);
