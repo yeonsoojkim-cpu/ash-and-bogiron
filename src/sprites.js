@@ -296,7 +296,14 @@
     return avail('hunter') ? 'hunter' : null;
   }
 
-  function selectHunterOverlays(gearList, dirOrAvailFn, isAvailableFn) {
+  // Each starting class has its own body and its own fitted gear; the prisoner is the plain 'hunter'
+  var KIT_LOOKS = { swordsman: 'swordsman', firekeeper: 'firekeeper', crossbowman: 'rogue' };
+
+  function getHunterLook(kit) {
+    return Object.prototype.hasOwnProperty.call(KIT_LOOKS, kit) ? KIT_LOOKS[kit] : 'hunter';
+  }
+
+  function selectHunterOverlays(gearList, dirOrAvailFn, isAvailableFn, look) {
     var avail;
     var dir = 'side';
     if (typeof dirOrAvailFn === 'function' || dirOrAvailFn === undefined || dirOrAvailFn === null) {
@@ -305,7 +312,7 @@
       dir = typeof dirOrAvailFn === 'string' ? dirOrAvailFn : getHunterDirection(dirOrAvailFn);
       avail = typeof isAvailableFn === 'function' ? isAvailableFn : isReady;
     }
-    var prefix = dir === 'up' ? 'hunter_up_' : dir === 'down' ? 'hunter_down_' : 'hunter_';
+    var prefix = (look || 'hunter') + (dir === 'up' ? '_up_' : dir === 'down' ? '_down_' : '_');
     var owned = {};
     if (gearList && gearList.length) {
       for (var i = 0; i < gearList.length; i++) {
@@ -334,20 +341,22 @@
     };
   }
 
-  function selectHunterPose(facing, gearList, isAvailableFn) {
+  function selectHunterPose(facing, gearList, isAvailableFn, look) {
     var avail = typeof isAvailableFn === 'function' ? isAvailableFn : isReady;
+    // Until a class picture has loaded, the prisoner stands in
+    if (!look || !avail(look)) look = 'hunter';
     var requestedDir = typeof facing === 'string' ? facing : getHunterDirection(facing);
     var spriteName = null;
     var resolvedDir = requestedDir;
 
-    if (requestedDir === 'up' && avail('hunter_up')) {
-      spriteName = 'hunter_up';
+    if (requestedDir === 'up' && avail(look + '_up')) {
+      spriteName = look + '_up';
       resolvedDir = 'up';
-    } else if (requestedDir === 'down' && avail('hunter_down')) {
-      spriteName = 'hunter_down';
+    } else if (requestedDir === 'down' && avail(look + '_down')) {
+      spriteName = look + '_down';
       resolvedDir = 'down';
-    } else if (avail('hunter')) {
-      spriteName = 'hunter';
+    } else if (avail(look)) {
+      spriteName = look;
       resolvedDir = 'side';
     } else {
       spriteName = null;
@@ -355,7 +364,7 @@
     }
 
     var overlays = spriteName
-      ? selectHunterOverlays(gearList, resolvedDir, avail)
+      ? selectHunterOverlays(gearList, resolvedDir, avail, look)
       : { beforeSword: [], afterSword: [] };
 
     // Gauntlets replace the prisoner's shackles: same body without the dangling chains
@@ -364,6 +373,7 @@
     }
 
     return {
+      look: look,
       requestedDir: requestedDir,
       resolvedDir: resolvedDir,
       spriteName: spriteName,
@@ -371,11 +381,14 @@
     };
   }
 
-  function getHunterHands(resolvedDir, entry, spriteData) {
+  function getHunterHands(resolvedDir, entry, spriteData, look) {
     var data = spriteData || getSpriteData();
     var dir = resolvedDir === 'up' || resolvedDir === 'down' ? resolvedDir : 'side';
     var handsDef = null;
-    if (dir === 'up' || dir === 'down') {
+    var lookHands = look && data && data.looks && data.looks[look];
+    if (lookHands) {
+      handsDef = lookHands[dir];
+    } else if (dir === 'up' || dir === 'down') {
       handsDef = data && data.dirs && data.dirs[dir] && data.dirs[dir].hands ? data.dirs[dir].hands : null;
     } else {
       handsDef = data && data.hands ? data.hands : null;
@@ -1138,6 +1151,7 @@
     selectHunterSprite: selectHunterSprite,
     selectHunterOverlays: selectHunterOverlays,
     selectHunterPose: selectHunterPose,
+    getHunterLook: getHunterLook,
     getHunterHands: getHunterHands,
     selectSwordSprite: selectSwordSprite,
     selectCrossbowSprite: selectCrossbowSprite,

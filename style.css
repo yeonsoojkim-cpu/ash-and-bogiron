@@ -2230,3 +2230,21 @@ html[lang='ko'] .summary-val {
   border-color: #6fb9e0;
   color: #9fdcff;
 }
+
+/* Title screen: the chosen class beside its description; locked classes are silhouettes */
+.kit-info {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.kit-portrait {
+  flex: none;
+  width: 62px;
+  height: 86px;
+  object-fit: contain;
+}
+
+.kit-portrait-locked {
+  filter: brightness(0.12);
+}

@@ -10,6 +10,11 @@
   var Save = NS.Save || (req ? req('./save.js') : null);
   var Tutorial = NS.Tutorial || (req ? req('./tutorial.js') : null);
   var Feel = NS.Feel || (req ? req('./feel.js') : null);
+  var Sprites = NS.Sprites || (req ? req('./sprites.js') : null);
+  if (req) {
+    req('./sprite-data.js');
+    req('./sprite-looks.js');
+  }
   var Packs = NS.Packs || (req ? req('./packs.js') : null);
   var Hints = NS.Hints || (req ? req('./hints.js') : null);
   var Smith = NS.Smith || (req ? req('./smith.js') : null);
@@ -422,6 +427,32 @@
         c.freeze(1300, 50, 100);
         c.freeze(1360, 50, 100);
         eq(c.read(1500), 1300, 'freezes never pile up');
+      }
+    },
+    {
+      name: 'Class looks: every class has its own body, hands and fitted gear from all three sides',
+      run: function () {
+        var data = NS.SpriteData;
+        var have = function (n) { return !!data.sprites[n]; };
+        var gear = ['boarhide_vest', 'whetstone_gloves', 'bog_boots', 'waders', 'salt_charm', 'bog_lantern', 'silver_medallion', 'beaked_mask', 'ash_cloak'];
+        eq(Sprites.getHunterLook('prisoner') + Sprites.getHunterLook(undefined) + Sprites.getHunterLook('toString'), 'hunterhunterhunter', 'prisoner by default');
+        ['swordsman', 'firekeeper', 'crossbowman'].forEach(function (kit) {
+          var look = Sprites.getHunterLook(kit);
+          [[1, 0, ''], [0, 1, '_down'], [0, -1, '_up']].forEach(function (d) {
+            var pose = Sprites.selectHunterPose({ dx: d[0], dy: d[1] }, gear, have, look);
+            eq(pose.spriteName, look + d[2], kit + ' body');
+            var layers = pose.overlays.beforeSword.concat(pose.overlays.afterSword);
+            eq(layers.length, d[2] === '_up' ? 8 : 9, kit + d[2] + ' layers');
+            layers.forEach(function (n) {
+              var a = data.sprites[n];
+              var b = data.sprites[pose.spriteName];
+              eq([a.w, a.h, a.footX, a.footY].join(), [b.w, b.h, b.footX, b.footY].join(), n + ' lines up');
+            });
+            var hands = Sprites.getHunterHands(pose.resolvedDir, data.sprites[pose.spriteName], data, look);
+            eq(hands.front.x > hands.back.x && hands.front.x <= data.sprites[pose.spriteName].w, true, 'hands');
+          });
+          eq(Sprites.selectHunterPose({ dx: 1, dy: 0 }, [], function (n) { return n === 'hunter'; }, look).spriteName, 'hunter', 'stand-in while loading');
+        });
       }
     },
     {

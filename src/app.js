@@ -34,6 +34,7 @@
       diffDesc: document.getElementById('diff-desc'),
       kitButtons: document.getElementById('kit-buttons'),
       kitDesc: document.getElementById('kit-desc'),
+      kitPortrait: document.getElementById('kit-portrait'),
       titleBestiaryBtn: document.getElementById('title-bestiary-btn'),
       titleHintsBtn: document.getElementById('title-hints-btn'),
       continueWrap: document.getElementById('continue-wrap'),
@@ -438,6 +439,11 @@
           els.kitDesc.textContent = t('kit.' + selectedKit + '.desc') + ' ' + t('kit.' + selectedKit + '.story');
           els.kitDesc.classList.remove('kit-desc-locked');
         }
+      }
+      if (els.kitPortrait) {
+        var look = NS.Sprites.getHunterLook(lockedKitHintId || selectedKit);
+        els.kitPortrait.src = 'assets/sprites/' + look + '.webp';
+        els.kitPortrait.classList.toggle('kit-portrait-locked', !!lockedKitHintId);
       }
       if (els.kitSkill) {
         // A locked class still shows what its skill would do

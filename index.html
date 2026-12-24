@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ash &amp; Bogiron — Contract Roguelike</title>
-  <link rel="stylesheet" href="style.css?v=20" />
+  <link rel="stylesheet" href="style.css?v=21" />
 </head>
 <body>
   <div class="app-shell">
@@ -211,8 +211,13 @@
         <span class="opt-label" data-i18n="title.kit_label">Start as:</span>
         <div id="kit-buttons" class="kit-buttons"></div>
       </div>
-      <div id="kit-desc" class="kit-desc"></div>
-      <div id="kit-skill" class="kit-desc kit-skill"></div>
+      <div class="kit-info">
+        <img id="kit-portrait" class="kit-portrait" alt="" />
+        <div>
+          <div id="kit-desc" class="kit-desc"></div>
+          <div id="kit-skill" class="kit-desc kit-skill"></div>
+        </div>
+      </div>
       <div id="continue-wrap" class="continue-box hidden">
         <button id="continue-btn" class="btn btn-primary continue-btn" type="button">
           <span data-i18n="title.continue">Continue</span>
@@ -518,38 +523,39 @@
     </div>
   </div>
 
-  <script src="src/rng.js?v=20"></script>
-  <script src="src/i18n.js?v=20"></script>
-  <script src="src/input.js?v=20"></script>
-  <script src="src/content.js?v=20"></script>
-  <script src="src/progress.js?v=20"></script>
-  <script src="src/waypoint.js?v=20"></script>
-  <script src="src/bestiary.js?v=20"></script>
-  <script src="src/fov.js?v=20"></script>
-  <script src="src/mapgen.js?v=20"></script>
-  <script src="src/marsh.js?v=20"></script>
-  <script src="src/marsh-rules.js?v=20"></script>
-  <script src="src/ferryman.js?v=20"></script>
-  <script src="src/forest.js?v=20"></script>
-  <script src="src/forest-rules.js?v=20"></script>
-  <script src="src/smith.js?v=20"></script>
-  <script src="src/route.js?v=20"></script>
-  <script src="src/packs.js?v=20"></script>
-  <script src="src/skills.js?v=20"></script>
-  <script src="src/feel.js?v=20"></script>
-  <script src="src/engine.js?v=20"></script>
-  <script src="src/village.js?v=20"></script>
-  <script src="src/storage.js?v=20"></script>
-  <script src="src/save.js?v=20"></script>
-  <script src="src/hints.js?v=20"></script>
-  <script src="src/tutorial.js?v=20"></script>
-  <script src="src/sprite-data.js?v=20"></script>
-  <script src="src/sprites.js?v=20"></script>
-  <script src="src/shoreline.js?v=20"></script>
-  <script src="src/decor.js?v=20"></script>
-  <script src="src/decor-draw.js?v=20"></script>
-  <script src="src/renderer.js?v=20"></script>
-  <script src="src/sound.js?v=20"></script>
-  <script src="src/app.js?v=20"></script>
+  <script src="src/rng.js?v=21"></script>
+  <script src="src/i18n.js?v=21"></script>
+  <script src="src/input.js?v=21"></script>
+  <script src="src/content.js?v=21"></script>
+  <script src="src/progress.js?v=21"></script>
+  <script src="src/waypoint.js?v=21"></script>
+  <script src="src/bestiary.js?v=21"></script>
+  <script src="src/fov.js?v=21"></script>
+  <script src="src/mapgen.js?v=21"></script>
+  <script src="src/marsh.js?v=21"></script>
+  <script src="src/marsh-rules.js?v=21"></script>
+  <script src="src/ferryman.js?v=21"></script>
+  <script src="src/forest.js?v=21"></script>
+  <script src="src/forest-rules.js?v=21"></script>
+  <script src="src/smith.js?v=21"></script>
+  <script src="src/route.js?v=21"></script>
+  <script src="src/packs.js?v=21"></script>
+  <script src="src/skills.js?v=21"></script>
+  <script src="src/feel.js?v=21"></script>
+  <script src="src/engine.js?v=21"></script>
+  <script src="src/village.js?v=21"></script>
+  <script src="src/storage.js?v=21"></script>
+  <script src="src/save.js?v=21"></script>
+  <script src="src/hints.js?v=21"></script>
+  <script src="src/tutorial.js?v=21"></script>
+  <script src="src/sprite-data.js?v=21"></script>
+  <script src="src/sprite-looks.js?v=21"></script>
+  <script src="src/sprites.js?v=21"></script>
+  <script src="src/shoreline.js?v=21"></script>
+  <script src="src/decor.js?v=21"></script>
+  <script src="src/decor-draw.js?v=21"></script>
+  <script src="src/renderer.js?v=21"></script>
+  <script src="src/sound.js?v=21"></script>
+  <script src="src/app.js?v=21"></script>
 </body>
 </html>

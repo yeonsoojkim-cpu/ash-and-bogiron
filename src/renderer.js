@@ -4273,7 +4273,7 @@
       var footY = py + TILE_SIZE - FOOT_OFFSET_Y + waterSinkY;
 
       var pose = S && S.selectHunterPose
-        ? S.selectHunterPose(p.facing, p.gear)
+        ? S.selectHunterPose(p.facing, p.gear, null, S.getHunterLook(state.kit))
         : {
             requestedDir: 'side',
             resolvedDir: 'side',
@@ -4313,8 +4313,14 @@
         var pivotX = flipped ? metrics.drawW - metrics.footX : metrics.footX;
         var pivotY = metrics.footY;
         var overlays = pose.overlays;
+        // Is this piece already in the picture (any class, any direction)? If not, a simple shape is drawn
+        var gearPainted = function (id) {
+          return overlays.beforeSword.some(function (name) {
+            return name.slice(-id.length - 1) === '_' + id;
+          });
+        };
         var hands = S.getHunterHands
-          ? S.getHunterHands(resolvedDir, metrics.entry, data)
+          ? S.getHunterHands(resolvedDir, metrics.entry, data, pose.look)
           : {
               front: data && data.hands && data.hands.front ? data.hands.front : null,
               back: data && data.hands && data.hands.back ? data.hands.back : null
@@ -4501,7 +4507,7 @@
         }
         // Side-only canvas fallbacks for marsh gear when side overlays are absent (never mixed into up/down)
         if (isSide) {
-          if (hasGearItem(p, 'waders') && overlays.beforeSword.indexOf('hunter_waders') === -1) {
+          if (hasGearItem(p, 'waders') && !gearPainted('waders')) {
             ctx.fillStyle = 'rgba(54, 78, 62, 0.88)';
             ctx.strokeStyle = '#bed4c2';
             ctx.lineWidth = 1;
@@ -4510,7 +4516,7 @@
             ctx.fillRect(2, -15, 7, 13);
             ctx.strokeRect(2, -15, 7, 13);
           }
-          if (hasGearItem(p, 'bog_lantern') && overlays.beforeSword.indexOf('hunter_bog_lantern') === -1) {
+          if (hasGearItem(p, 'bog_lantern') && !gearPainted('bog_lantern')) {
             var lx = -dirSign * 9;
             var ly = -24;
             ctx.fillStyle = '#9ef08a';
@@ -4521,7 +4527,7 @@
             ctx.fillStyle = '#f2ffcf';
             ctx.fillRect(lx - 1, ly - 2, 2, 4);
           }
-          if (hasGearItem(p, 'beaked_mask') && overlays.beforeSword.indexOf('hunter_beaked_mask') === -1) {
+          if (hasGearItem(p, 'beaked_mask') && !gearPainted('beaked_mask')) {
             ctx.fillStyle = '#ded4bc';
             ctx.strokeStyle = '#473e30';
             ctx.lineWidth = 1;
@@ -4533,7 +4539,7 @@
             ctx.fill();
             ctx.stroke();
           }
-          if (hasGearItem(p, 'ash_cloak') && overlays.beforeSword.indexOf('hunter_ash_cloak') === -1) {
+          if (hasGearItem(p, 'ash_cloak') && !gearPainted('ash_cloak')) {
             ctx.fillStyle = 'rgba(92, 85, 80, 0.88)';
             ctx.strokeStyle = '#d98a4a';
             ctx.lineWidth = 1.2;
