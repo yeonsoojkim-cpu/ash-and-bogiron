@@ -7,7 +7,6 @@
   var ForestRules = NS.ForestRules || (typeof require === 'function' ? require('./forest-rules.js') : null);
   var MarshRules = NS.MarshRules || (typeof require === 'function' ? require('./marsh-rules.js') : null);
 
-  var STAMINA_PER_KILL = 2;
   var SKILLS = {
     // Prisoner: the broken shackle chain drags one enemy in and makes it lose its turn
     prisoner: { id: 'chain', cost: 3, range: 4, damageMult: 0.6 },
@@ -15,8 +14,8 @@
     swordsman: { id: 'slash', cost: 4, damageMult: 0.9 },
     // Fire-keeper: every tile around, survivors burn (one more stamina than the fire cone)
     firekeeper: { id: 'ring', extraCost: 1, burnTurns: 1, damageMult: 0.6 },
-    // Crossbowman: up to three bolts in a spreading fan, straight from the quiver (no loading needed)
-    crossbowman: { id: 'volley', cost: 5, bolts: 3, damageMult: 0.8, rangeCut: 1 }
+    // Rogue: three bolts in a spreading fan; costs stamina only, never the bolts in the quiver
+    crossbowman: { id: 'volley', cost: 5, damageMult: 0.8, rangeCut: 1 }
   };
   // After each of the first two area bosses the hunter picks one of two upgrades (kept for the run).
   // `set` replaces the skill's numbers; everything else is read in useSkill.
@@ -35,7 +34,7 @@
     ],
     volley: [
       [{ id: 'volley_pierce', set: { pierce: true, damageMult: 0.9 } }, { id: 'volley_heavy', set: { damageMult: 1 } }],
-      [{ id: 'volley_pin', set: { pinTurns: 2 } }, { id: 'volley_thrift', set: { maxSpent: 1 } }]
+      [{ id: 'volley_pin', set: { pinTurns: 2 } }, { id: 'volley_thrift', set: { cost: 4 } }]
     ]
   };
   var DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -57,14 +56,13 @@
     return UPGRADES[base.id];
   }
 
-  // The upgrades this run has, in tier order. Ids of other classes are ignored.
+  // Every upgrade this run has, in tier order (the Ash Altar can add a second one to a tier). Ids of other classes are ignored.
   function getUpgrades(state) {
     var ids = Array.isArray(state.skillUpgrades) ? state.skillUpgrades : [];
     if (ids.length === 0) return [];
     var out = [];
     getTiers(state).forEach(function (tier) {
-      var own = tier.filter(function (u) { return ids.indexOf(u.id) !== -1; })[0];
-      if (own) out.push(own);
+      out = out.concat(tier.filter(function (u) { return ids.indexOf(u.id) !== -1; }));
     });
     return out;
   }
@@ -208,7 +206,6 @@
     var cost = getCost(state, engine.getStats(p));
     var reason = null;
     if (p.stamina < cost) reason = 'stamina';
-    else if (sk.id === 'volley' && !p.crossbowLoaded && !(p.bolts || p.boltsFire || p.boltsBarbed)) reason = 'no_bolts';
     else if (sk.id === 'ring' && MarshRules && !MarshRules.canCastFireHere(state)) reason = 'water';
     var aim = reason ? null : getAim(state, engine);
     if (!reason && !aim) reason = 'no_target';
@@ -344,9 +341,9 @@
   }
 
   NS.Skills = {
-    STAMINA_PER_KILL: STAMINA_PER_KILL,
     SKILLS: SKILLS,
     UPGRADES: UPGRADES,
+    getTiers: getTiers,
     getUpgrades: getUpgrades,
     getOffer: getOffer,
     chooseUpgrade: chooseUpgrade,

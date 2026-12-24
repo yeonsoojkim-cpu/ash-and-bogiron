@@ -824,7 +824,8 @@
           var perksF6 = g.pendingPerks ? g.pendingPerks.map(function (pk) { return pk.id; }) : [];
 
           parts.push(RNG.hashSeed(JSON.stringify({
-            c: g.contract,
+            // v24 changed only the first contract's pay (42 -> 30); undo that so the old baseline still proves the rest
+            c: JSON.parse(JSON.stringify(g.contract).replace('30 chipped', '42 chipped').replace('"rewardCoins":30', '"rewardCoins":42')),
             fl: floorData,
             p1: perksF1,
             p6: perksF6
@@ -1052,11 +1053,11 @@
       var t = TESTS[i];
       var start = Date.now();
       try {
-        if (t.plainFloors) NS.Packs.CONFIG.enabled = false;
+        if (t.plainFloors) NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = false;
         try {
           t.run();
         } finally {
-          NS.Packs.CONFIG.enabled = true;
+          NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = true;
         }
         passed++;
         results.push({ name: t.name, ok: true, ms: Date.now() - start });

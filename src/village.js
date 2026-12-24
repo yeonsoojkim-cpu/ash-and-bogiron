@@ -5,6 +5,7 @@
   var Content = NS.Content || (typeof require === 'function' ? require('./content.js') : null);
   var Route = NS.Route || (typeof require === 'function' ? require('./route.js') : null);
   var Engine = NS.Engine || (typeof require === 'function' ? require('./engine.js') : null);
+  var Curses = NS.Curses || (typeof require === 'function' ? require('./curses.js') : null);
 
   function ensureUpgrades(player) {
     if (!player.upgrades || typeof player.upgrades !== 'object') {
@@ -68,6 +69,12 @@
     return 0;
   }
 
+  // The Iron Price curse raises the Smith's and the Herbalist's prices; the inn stays as it is
+  function getPrice(state, item) {
+    var base = item.price || 0;
+    return item.place === 'inn' ? base : Curses.getShopPrice(base, state);
+  }
+
   function canBuyItem(state, itemId) {
     if (!state || state.status !== 'village' || !state.player) {
       return { ok: false, reason: 'not_in_village', owned: 0, max: null, price: 0, item: null };
@@ -81,7 +88,7 @@
     var owned = getOwnedCount(state, item);
     var maxPerRun = getItemMaxPerRun(state, item);
     var max = typeof maxPerRun === 'number' ? maxPerRun : item.carryLimit || null;
-    var price = item.price || 0;
+    var price = getPrice(state, item);
 
     if (!isItemUnlocked(state, item)) {
       return { ok: false, reason: 'locked', owned: owned, max: max, price: price, item: item };
@@ -132,7 +139,7 @@
 
     var item = check.item;
     var p = state.player;
-    var price = item.price || 0;
+    var price = check.price;
     if ((p.coins || 0) < price) {
       return { ok: false, reason: 'no_coins', item: item };
     }
@@ -281,6 +288,7 @@
     if (NS.Hints && NS.Hints.applyRunHints) {
       NS.Hints.applyRunHints(state, Engine.addLog);
     }
+    Engine.enterFloor(state);
 
     return {
       ok: true,

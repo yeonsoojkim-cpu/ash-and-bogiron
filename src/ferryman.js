@@ -4,6 +4,7 @@
   var NS = (root.AshBogiron = root.AshBogiron || {});
   var Content = NS.Content || (typeof require === 'function' ? require('./content.js') : null);
   var MapGen = NS.MapGen || (typeof require === 'function' ? require('./mapgen.js') : null);
+  var Curses = NS.Curses || (typeof require === 'function' ? require('./curses.js') : null);
   var Marsh = NS.Marsh || (typeof require === 'function' ? require('./marsh.js') : null);
   var MarshRules = NS.MarshRules || (typeof require === 'function' ? require('./marsh-rules.js') : null);
 
@@ -1266,7 +1267,7 @@
 
   function onFerrymanPhase2(state, boss, events, hooks) {
     if (!boss || boss.kind !== 'ferryman' || boss.hp <= 0 || boss.phase === 2) return false;
-    if (boss.hp > Math.floor(boss.maxHp / 2)) return false;
+    if (boss.hp > Math.floor(boss.maxHp * Curses.getBossPhaseThreshold(state))) return false;
 
     var spec = Content.MONSTERS.ferryman;
     boss.phase = 2;

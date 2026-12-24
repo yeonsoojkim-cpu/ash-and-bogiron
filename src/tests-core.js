@@ -1581,6 +1581,8 @@
               cCopy[ck] = st.contract[ck];
             }
           }
+          // v24 changed only the first contract's pay (42 -> 30); undo that so the old baseline still proves the rest
+          cCopy.reward = cCopy.reward.replace('30 chipped', '42 chipped');
           return JSON.stringify({
             seed: st.seed,
             floor: st.floor,
@@ -2649,11 +2651,11 @@
     {
       name: 'Coins & boss payout: starts at 0, nothing before boss, exact rewardCoins (0-4) + area kills breakdown',
       run: function () {
-        var expectedCoins = [42, 55, 38, 60, 48];
+        var expectedCoins = [30, 55, 38, 60, 48];
         assertEqual(
           JSON.stringify(Content.REWARD_COINS),
           JSON.stringify(expectedCoins),
-          'REWARD_COINS must match 42, 55, 38, 60, 48'
+          'REWARD_COINS must match 30, 55, 38, 60, 48'
         );
 
         for (var rIdx = 0; rIdx < 5; rIdx++) {
@@ -5749,11 +5751,11 @@
       var t = TESTS[i];
       var start = Date.now();
       try {
-        if (t.plainFloors) NS.Packs.CONFIG.enabled = false;
+        if (t.plainFloors) NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = false;
         try {
           t.run();
         } finally {
-          NS.Packs.CONFIG.enabled = true;
+          NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = true;
         }
         passed++;
         results.push({ name: t.name, ok: true, ms: Date.now() - start });

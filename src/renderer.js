@@ -2296,6 +2296,53 @@
           ctx.beginPath();
           ctx.arc(px + 24, py + 16, 2.4, 0, Math.PI * 2);
           ctx.fill();
+        } else if (gid === 'quenched_tongs') {
+          // Crossed smithy tongs with pale blue-silver quenched jaws
+          ctx.strokeStyle = '#4e565e';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.moveTo(px + 14, py + 37);
+          ctx.lineTo(px + 29, py + 16);
+          ctx.moveTo(px + 34, py + 37);
+          ctx.lineTo(px + 19, py + 16);
+          ctx.stroke();
+          ctx.strokeStyle = '#9fd4ec';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(px + 19, py + 16);
+          ctx.lineTo(px + 15, py + 11);
+          ctx.lineTo(px + 22, py + 12);
+          ctx.moveTo(px + 29, py + 16);
+          ctx.lineTo(px + 33, py + 11);
+          ctx.lineTo(px + 26, py + 12);
+          ctx.stroke();
+          ctx.fillStyle = '#d4e9f5';
+          ctx.beginPath();
+          ctx.arc(px + 24, py + 23, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (gid === 'charcoal_ward') {
+          // Stitched ash-pouch amulet with a warm ember knot
+          ctx.fillStyle = '#3b3735';
+          ctx.strokeStyle = '#a89f96';
+          ctx.lineWidth = 1.7;
+          ctx.beginPath();
+          ctx.moveTo(px + 20, py + 12);
+          ctx.lineTo(px + 28, py + 12);
+          ctx.lineTo(px + 35, py + 25);
+          ctx.lineTo(px + 31, py + 37);
+          ctx.lineTo(px + 17, py + 37);
+          ctx.lineTo(px + 13, py + 25);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#f09446';
+          ctx.beginPath();
+          ctx.arc(px + 24, py + 26, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffe29a';
+          ctx.beginPath();
+          ctx.arc(px + 24, py + 26, 1.8, 0, Math.PI * 2);
+          ctx.fill();
         } else {
           ctx.strokeStyle = '#bcd3e6';
           ctx.lineWidth = 1.4;
@@ -2452,6 +2499,172 @@
         ctx.restore();
       }
       effects.doorFlashes = active;
+    }
+
+    // Elites: each affix has its own colour, foot-ring pattern, and head emblem shape so
+    // affixes stay readable even without colour.
+    var ELITE_MARKERS = {
+      armored: { color: '#b8d0e6', shape: 'shield', ring: 'double', mark: '◈' },
+      hasted: { color: '#ffe14d', shape: 'bolt', ring: 'dashed', mark: '»' },
+      smoldering: { color: '#ff7a2e', shape: 'flame', ring: 'spiked', mark: '▲' },
+      leeching: { color: '#f05ad0', shape: 'drop', ring: 'concentric', mark: '♦' }
+    };
+
+    function getEliteMarker(affixId) {
+      return Object.prototype.hasOwnProperty.call(ELITE_MARKERS, affixId)
+        ? ELITE_MARKERS[affixId]
+        : { color: '#ffffff', shape: 'crown', ring: 'solid', mark: '★' };
+    }
+
+    function drawEliteRing(x, y, affixId) {
+      var marker = getEliteMarker(affixId);
+      ctx.save();
+      ctx.globalAlpha = 0.28;
+      ctx.fillStyle = marker.color;
+      ctx.beginPath();
+      ctx.ellipse(x, y - 2, 21, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      if (marker.ring === 'dashed' && typeof ctx.setLineDash === 'function') {
+        ctx.setLineDash([6, 4]);
+      }
+      ctx.beginPath();
+      ctx.ellipse(x, y - 2, 21, 10, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = '#120d0a';
+      ctx.lineWidth = 4.5;
+      ctx.stroke();
+      ctx.strokeStyle = marker.color;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
+
+      if (marker.ring === 'double') {
+        // Armored: heavy inner bezel ring
+        ctx.beginPath();
+        ctx.ellipse(x, y - 2, 16, 7.2, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = '#120d0a';
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+        ctx.strokeStyle = marker.color;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      } else if (marker.ring === 'concentric') {
+        // Leeching: inner siphon dot-ring
+        if (typeof ctx.setLineDash === 'function') ctx.setLineDash([2, 3]);
+        ctx.beginPath();
+        ctx.ellipse(x, y - 2, 15, 6.8, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = marker.color;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
+      } else if (marker.ring === 'spiked') {
+        // Smoldering: 6 ember barbs around the outer edge
+        ctx.strokeStyle = '#120d0a';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        for (var si = 0; si < 6; si++) {
+          var ang = (si * Math.PI) / 3;
+          ctx.moveTo(x + Math.cos(ang) * 20, y - 2 + Math.sin(ang) * 9.5);
+          ctx.lineTo(x + Math.cos(ang) * 25, y - 2 + Math.sin(ang) * 12.2);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = marker.color;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawEliteCrown(x, y, affixId) {
+      var marker = getEliteMarker(affixId);
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#120d0a';
+      ctx.fillStyle = marker.color;
+
+      if (marker.shape === 'shield') {
+        // Armored: heater shield with dark inner plate cross
+        ctx.beginPath();
+        [[-6, -6], [6, -6], [6, 0], [0, 7], [-6, 0]].forEach(function (pt, i) {
+          if (i) ctx.lineTo(x + pt[0], y + pt[1]);
+          else ctx.moveTo(x + pt[0], y + pt[1]);
+        });
+        ctx.closePath();
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(x, y - 4);
+        ctx.lineTo(x, y + 4);
+        ctx.moveTo(x - 3.5, y - 1);
+        ctx.lineTo(x + 3.5, y - 1);
+        ctx.strokeStyle = '#120d0a';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      } else if (marker.shape === 'bolt') {
+        // Hasted: twin speed chevrons (>>)
+        ctx.beginPath();
+        ctx.moveTo(x - 6, y - 5);
+        ctx.lineTo(x - 1, y);
+        ctx.lineTo(x - 6, y + 5);
+        ctx.moveTo(x + 1, y - 5);
+        ctx.lineTo(x + 6, y);
+        ctx.lineTo(x + 1, y + 5);
+        ctx.lineWidth = 4.4;
+        ctx.strokeStyle = '#120d0a';
+        ctx.stroke();
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = marker.color;
+        ctx.stroke();
+      } else if (marker.shape === 'flame') {
+        // Smoldering: pointed flame silhouette with dark inner core
+        ctx.beginPath();
+        [[0, -7], [5, -1], [6, 3], [3, 6], [-3, 6], [-6, 3], [-5, -1]].forEach(function (pt, i) {
+          if (i) ctx.lineTo(x + pt[0], y + pt[1]);
+          else ctx.moveTo(x + pt[0], y + pt[1]);
+        });
+        ctx.closePath();
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fill();
+        ctx.beginPath();
+        [[0, -2], [2.5, 2], [0, 4.5], [-2.5, 2]].forEach(function (pt, i) {
+          if (i) ctx.lineTo(x + pt[0], y + pt[1]);
+          else ctx.moveTo(x + pt[0], y + pt[1]);
+        });
+        ctx.closePath();
+        ctx.fillStyle = '#120d0a';
+        ctx.fill();
+      } else if (marker.shape === 'drop') {
+        // Leeching: blood-drop diamond with dark hollow center
+        ctx.beginPath();
+        [[0, -7], [5.5, 1.5], [3.5, 6], [-3.5, 6], [-5.5, 1.5]].forEach(function (pt, i) {
+          if (i) ctx.lineTo(x + pt[0], y + pt[1]);
+          else ctx.moveTo(x + pt[0], y + pt[1]);
+        });
+        ctx.closePath();
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(x, y + 2, 1.9, 0, Math.PI * 2);
+        ctx.fillStyle = '#120d0a';
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        [[-7, 5], [-7, -4], [-3, 0], [0, -6], [3, 0], [7, -4], [7, 5]].forEach(function (pt, i) {
+          if (i) ctx.lineTo(x + pt[0], y + pt[1]);
+          else ctx.moveTo(x + pt[0], y + pt[1]);
+        });
+        ctx.closePath();
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fill();
+      }
+      ctx.restore();
     }
 
     function drawHeadBadge(centerX, topY, text, bg, fg) {
@@ -5568,9 +5781,82 @@
       ctx.restore();
     }
 
+    function drawCharcoalCisterns(state, seenTiles, camX, camY, now) {
+      var map = state.map;
+      if (!map || !Array.isArray(map.cisterns) || map.cisterns.length === 0) return;
+
+      // 1. Subtle 3x3 damp ash firebreak halo around each cistern
+      for (var stIdx = 0; stIdx < seenTiles.length; stIdx++) {
+        var st = seenTiles[stIdx];
+        if (!NS.ForestRules || !NS.ForestRules.isCisternWetAt(map, st.x, st.y)) continue;
+        ctx.save();
+        ctx.fillStyle = st.dim ? 'rgba(46, 86, 104, 0.14)' : 'rgba(66, 128, 152, 0.22)';
+        ctx.fillRect(st.px + 1, st.py + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+        if (!st.dim) {
+          ctx.strokeStyle = 'rgba(130, 198, 224, 0.24)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(st.px + 1.5, st.py + 1.5, TILE_SIZE - 3, TILE_SIZE - 3);
+        }
+        ctx.restore();
+      }
+
+      // 2. Sunken stone rainwater cistern on the center tile
+      var pulse = prefersReducedMotion() ? 0 : Math.sin(now / 520) * 1.2;
+      for (var ci = 0; ci < map.cisterns.length; ci++) {
+        var cs = map.cisterns[ci];
+        var idxC = cs.y * map.width + cs.x;
+        var vis = state.visible[idxC] === 1;
+        var exp = map.explored[idxC] === 1;
+        if (!vis && !exp) continue;
+        var px = cs.x * TILE_SIZE - camX;
+        var py = cs.y * TILE_SIZE - camY;
+        if (px + TILE_SIZE < 0 || px > LOGICAL_W || py + TILE_SIZE < 0 || py > LOGICAL_H) continue;
+
+        ctx.save();
+        if (!vis) ctx.globalAlpha = 0.55;
+        var cx = px + TILE_SIZE / 2;
+        var cy = py + TILE_SIZE / 2 + 1;
+
+        // Outer stone curb
+        ctx.fillStyle = '#50585e';
+        ctx.strokeStyle = '#181c20';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 18, 14, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Inner bevel
+        ctx.strokeStyle = '#8b969e';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy - 1, 16, 12, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Dark rainwater basin
+        ctx.fillStyle = '#1c5368';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 13.5, 9.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Shimmering water ripples
+        ctx.strokeStyle = '#7ad4ed';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 7 + pulse, 4.2 + pulse * 0.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#bfefff';
+        ctx.beginPath();
+        ctx.arc(cx - 4, cy - 2, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     function drawForestFireAndAshPiles(state, seenTiles, camX, camY, now) {
       var map = state.map;
       if (!map) return;
+      drawCharcoalCisterns(state, seenTiles, camX, camY, now);
       var fire = map.fire;
       var grass = map.grass;
       if (fire) {
@@ -6531,6 +6817,15 @@
         }
       }
 
+      if (Array.isArray(map.cisterns)) {
+        for (var mci = 0; mci < map.cisterns.length; mci++) {
+          var mcs = map.cisterns[mci];
+          if (!map.explored[mcs.y * map.width + mcs.x]) continue;
+          ctx.fillStyle = '#62d6f0';
+          ctx.fillRect(ox + mcs.x * MINIMAP_TILE, oy + mcs.y * MINIMAP_TILE, MINIMAP_TILE, MINIMAP_TILE);
+        }
+      }
+
       for (var ii = 0; ii < map.items.length; ii++) {
         var it = map.items[ii];
         if (!map.explored[it.y * map.width + it.x]) continue;
@@ -6650,7 +6945,7 @@
       ctx.fillRect(trackX, trackY, Math.round(trackW * ratio), trackH);
 
       ctx.fillStyle = '#ffe599';
-      ctx.fillRect(trackX + Math.round(trackW * 0.5), trackY, 2, trackH);
+      ctx.fillRect(trackX + Math.round(trackW * NS.Curses.getBossPhaseThreshold(state)), trackY, 2, trackH);
       ctx.strokeStyle = '#4c3b29';
       ctx.lineWidth = 1;
       ctx.strokeRect(trackX + 0.5, trackY + 0.5, trackW - 1, trackH - 1);
@@ -7080,6 +7375,7 @@
           );
           playerUsedSprite = playerOverlay.usedSprite;
         } else {
+          if (ent.type === 'monster' && ent.monster.elite) drawEliteRing(ent.footX - camX, ent.footY - camY, ent.monster.elite);
           var mInfo = drawMonsterEntity(ent, camX, camY, now, state);
           if (mInfo.usedSprite) {
             spriteRenderedIds[ent.id] = true;
@@ -7299,6 +7595,8 @@
                                 ? '#ede6dd'
                                 : '#d4f0ff';
         var badgeTop = drawHeadBadge(inf.footX, inf.headTopY, badgeChar, badgeBg, badgeFg);
+
+        if (mObj.elite) drawEliteCrown(inf.footX - 17, badgeTop + 7, mObj.elite);
 
         // Wrong-sword key cap hint beside letter badge (never covers badge, HP bar, or warnings)
         if (NS.Hints && NS.Hints.getEnemySwordHint) {
@@ -7537,11 +7835,19 @@
     };
   }
 
+  var ELITE_MARKER_SHAPES = {
+    armored: { color: '#b8d0e6', shape: 'shield', ring: 'double', mark: '◈' },
+    hasted: { color: '#ffe14d', shape: 'bolt', ring: 'dashed', mark: '»' },
+    smoldering: { color: '#ff7a2e', shape: 'flame', ring: 'spiked', mark: '▲' },
+    leeching: { color: '#f05ad0', shape: 'drop', ring: 'concentric', mark: '♦' }
+  };
+
   NS.Renderer = {
     LOGICAL_W: LOGICAL_W,
     LOGICAL_H: LOGICAL_H,
     TILE_SIZE: TILE_SIZE,
     MINIMAP_TILE: MINIMAP_TILE,
+    ELITE_MARKERS: ELITE_MARKER_SHAPES,
     computeCamera: computeCamera,
     createRenderer: createRenderer
   };

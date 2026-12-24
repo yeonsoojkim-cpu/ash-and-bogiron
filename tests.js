@@ -10,6 +10,11 @@ var TestsRoute = require('./src/tests-route.js');
 var TestsSound = require('./src/tests-sound.js');
 var TestsSkills = require('./src/tests-skills.js');
 var TestsRecords = require('./src/tests-records.js');
+var TestsCurses = require('./src/tests-curses.js');
+var TestsPassives = require('./src/tests-passives.js');
+var TestsShrine2 = require('./src/tests-shrine2.js');
+var TestsElites = require('./src/tests-elites.js');
+var TestsCutscenes = require('./src/tests-cutscenes.js');
 
 var suites = [
   TestsCore.runAllTests(),
@@ -20,7 +25,12 @@ var suites = [
   TestsRoute.runAllTests(),
   TestsSound.runAllTests(),
   TestsSkills.runAllTests(),
-  TestsRecords.runAllTests()
+  TestsRecords.runAllTests(),
+  TestsCurses.runAllTests(),
+  TestsPassives.runAllTests(),
+  TestsShrine2.runAllTests(),
+  TestsElites.runAllTests(),
+  TestsCutscenes.runAllTests()
 ];
 var total = 0;
 var passed = 0;

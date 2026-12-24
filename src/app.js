@@ -84,6 +84,9 @@
       skillName: document.getElementById('skill-name'),
       skillCost: document.getElementById('skill-cost'),
       kitSkill: document.getElementById('kit-skill'),
+      kitPassive: document.getElementById('kit-passive'),
+      curseButtons: document.getElementById('curse-buttons'),
+      curseBonus: document.getElementById('curse-bonus'),
       btnStairs: document.getElementById('btn-stairs'),
       potionCount: document.getElementById('potion-count'),
       oilCount: document.getElementById('oil-count'),
@@ -102,6 +105,9 @@
 
       waypointOverlay: document.getElementById('waypoint-overlay'),
       waypointCards: document.getElementById('waypoint-cards'),
+      waypointTitle: document.getElementById('waypoint-title'),
+      waypointStory: document.getElementById('waypoint-story'),
+      waypointSub: document.getElementById('waypoint-sub'),
 
       routeOverlay: document.getElementById('route-overlay'),
       routeTitle: document.getElementById('route-title'),
@@ -185,7 +191,22 @@
       scoresOverlay: document.getElementById('scores-overlay'),
       scoresTable: document.getElementById('scores-table'),
       scoresRule: document.getElementById('scores-rule'),
-      scoresName: document.getElementById('scores-name-input')
+      scoresName: document.getElementById('scores-name-input'),
+
+      cutsceneOverlay: document.getElementById('cutscene-overlay'),
+      cutscenePortrait: document.getElementById('cutscene-portrait'),
+      cutsceneStage: document.getElementById('cutscene-stage'),
+      cutsceneBeat: document.getElementById('cutscene-beat'),
+      cutsceneSpeaker: document.getElementById('cutscene-speaker'),
+      cutsceneText: document.getElementById('cutscene-text'),
+      cutsceneHint: document.getElementById('cutscene-hint'),
+      cutsceneNextBtn: document.getElementById('cutscene-next-btn'),
+      cutsceneSkipBtn: document.getElementById('cutscene-skip-btn'),
+      introStage: document.getElementById('intro-stage'),
+      introTitle: document.getElementById('intro-title'),
+      introPlace: document.getElementById('intro-place'),
+      introDots: document.getElementById('intro-dots'),
+      replayIntroBtn: document.getElementById('replay-intro-btn')
     };
 
     var currentLang = I18n.detectInitialLanguage();
@@ -201,6 +222,7 @@
     var scoresBoard = 'single';
     var lastScore = null; // table line of the run that just ended
     var retryReady = false;
+    var cursesJustUnlocked = false;
     var previewSeed = generateRandomSeedLabel();
     var state = null;
     var helpOpen = false;
@@ -217,6 +239,11 @@
     var pendingNewSeed = null;
     var pendingTitleSeed = null;
     var tutSkipConfirmOpen = false;
+    var activeCutscene = null;
+    var cutsceneOpenedAt = 0;
+    var shownIntroScene = '';
+    var cutsceneSwapTimer = null;
+    var lastCutscenePortrait = '';
 
     var soundSettings = NS.Storage.loadSound();
     var musicSlider = document.getElementById('sound-music');
@@ -386,6 +413,7 @@
       selectedDifficulty = diff === 'easy' ? 'easy' : 'normal';
       NS.Storage.saveDifficulty(selectedDifficulty);
       updateSettingsUI();
+      updateCurseUI();
     }
 
     function toggleHintsSetting() {
@@ -457,6 +485,8 @@
           els.kitDesc.classList.remove('kit-desc-locked');
         }
       }
+      // A locked class keeps its story for when it is earned
+      if (els.replayIntroBtn) els.replayIntroBtn.classList.toggle('hidden', !!lockedKitHintId);
       if (els.kitPortrait) {
         var look = NS.Sprites.getHunterLook(lockedKitHintId || selectedKit);
         els.kitPortrait.src = 'assets/sprites/portrait_' + look + '.webp';
@@ -464,12 +494,75 @@
       }
       if (els.kitSkill) {
         // A locked class still shows what its skill would do
-        var skillId = NS.Skills.SKILLS[lockedKitHintId || selectedKit].id;
+        var kitSkill = NS.Skills.SKILLS[lockedKitHintId || selectedKit];
+        var skillId = kitSkill.id;
         els.kitSkill.textContent = t('title.kit_skill', {
           name: t('skill.' + skillId + '.name'),
-          desc: t('skill.' + skillId + '.desc', { cost: 7 })
+          desc: t('skill.' + skillId + '.desc', { cost: kitSkill.cost || 7 })
         });
       }
+      if (els.kitPassive) {
+        var passiveId = NS.Passives.getPassive(lockedKitHintId || selectedKit).id;
+        els.kitPassive.textContent = t('title.kit_passive', {
+          name: t('passive.' + passiveId + '.name'),
+          desc: t('passive.' + passiveId + '.desc')
+        });
+      }
+    }
+
+    // Curses only count once they are unlocked, whatever is stored
+    function getChosenCurses() {
+      return NS.Curses.isUnlocked() ? NS.Curses.loadSelectedCurses() : [];
+    }
+
+    function percentOver(multiplier) {
+      return Math.round((multiplier - 1) * 100);
+    }
+
+    function kitNarrativeId(kitId) {
+      return kitId === 'swordsman' || kitId === 'firekeeper' || kitId === 'crossbowman' ? kitId : 'prisoner';
+    }
+
+    function updateCurseUI() {
+      var open = NS.Curses.isUnlocked();
+      var chosen = getChosenCurses();
+      els.curseButtons.classList.toggle('hidden', !open);
+      els.curseBonus.classList.toggle('active', chosen.length > 0);
+      if (!open) {
+        els.curseBonus.textContent = '🔒 ' + t('title.curses_locked');
+        return;
+      }
+      els.curseBonus.textContent = chosen.length
+        ? selectedDifficulty === 'easy'
+          ? t('title.curses_bonus_easy', {
+              merit: percentOver(NS.Curses.getMeritMultiplier({ curses: chosen }))
+            })
+          : t('title.curses_bonus', {
+              score: percentOver(NS.Curses.getScoreMultiplier({ curses: chosen, difficulty: selectedDifficulty })),
+              merit: percentOver(NS.Curses.getMeritMultiplier({ curses: chosen }))
+            })
+        : t('title.curses_none');
+      els.curseButtons.innerHTML = NS.Curses.CURSES.map(function (c) {
+        var on = chosen.indexOf(c.id) !== -1;
+        var tip = t('curse.' + c.id + '.omen') + '\n' + t('curse.' + c.id + '.desc');
+        return (
+          '<button class="btn kit-btn curse-btn' + (on ? ' active' : '') + '" type="button" data-curse-id="' + c.id +
+          '" aria-pressed="' + on + '" title="' + escapeHtml(tip) + '">' +
+          escapeHtml(t('curse.' + c.id + '.name')) + '</button>'
+        );
+      }).join('');
+    }
+
+    function toggleCurse(id) {
+      var chosen = getChosenCurses();
+      var next = chosen.filter(function (c) {
+        return c !== id;
+      });
+      if (next.length === chosen.length) next.push(id);
+      NS.Curses.saveSelectedCurses(next);
+      updateCurseUI();
+      var btn = els.curseButtons.querySelector('[data-curse-id="' + id + '"]');
+      if (btn) btn.focus();
     }
 
     function selectKitChoice(kitId) {
@@ -656,6 +749,7 @@
       }
       els.scoresRule.textContent =
         t('scores.rule', { floor: NS.Records.SCORE_CONFIG.perFloor, bonus: NS.Records.SCORE_CONFIG.turnBonusMax }) +
+        ' ' + t('scores.curse_rule', { pct: percentOver(NS.Curses.getScoreMultiplier({ curses: ['blood_moon'] })) }) +
         ' ' + t('scores.local');
       if (list.length === 0) {
         els.scoresTable.innerHTML = '<div class="empty-note">' + escapeHtml(t('scores.empty')) + '</div>';
@@ -671,6 +765,7 @@
           var tags = [];
           if (e.difficulty === 'easy') tags.push(t('scores.easy'));
           if (e.retries > 0) tags.push(t('scores.retries', { n: e.retries }));
+          if (e.curses) tags.push(t('scores.curses', { n: e.curses.length }));
           var mine = lastScore && lastScore.board === scoresBoard && lastScore.id === e.id;
           var cells = [
             String(idx + 1),
@@ -821,6 +916,7 @@
       updateSettingsUI();
       updateSoundUI();
       updateKitUI();
+      updateCurseUI();
     }
 
     function updateContractPreview(seedStr) {
@@ -850,6 +946,15 @@
         escapeHtml(t('title.pay')) +
         '</strong> ' +
         escapeHtml(contract.reward) +
+        '</span>' +
+        '<span class="contract-gift"><strong>' +
+        escapeHtml(t('title.gift')) +
+        '</strong> ' +
+        escapeHtml(
+          NS.Content.REWARD_GIFTS[rawContract.rewardIndex]
+            ? t('title.gift_when', { gift: t('contract.gift.' + rawContract.rewardIndex) })
+            : t('contract.gift.' + rawContract.rewardIndex)
+        ) +
         '</span>';
       els.contractBest.textContent = formatBestRun(NS.Storage.loadBestRun());
     }
@@ -870,7 +975,7 @@
             : t('end.death_banner');
       els.endBanner.className = 'end-banner ' + (isWin ? 'end-win' : 'end-loss');
       els.endFlavor.textContent = isForestWin
-        ? t('end.victory_forest_flavor')
+        ? t('end.victory_forest_flavor') + ' ' + t('end.victory_forest_kit.' + kitNarrativeId(state.kit))
         : isMarshWin
           ? t('end.victory_marsh_flavor')
           : isWin
@@ -943,6 +1048,16 @@
             escapeHtml(t('kit.' + state.kit + '.name')) +
             '</strong></div>'
           : '';
+      var runCurses = NS.Curses.getActiveCurses(state);
+      var curseText = runCurses
+        .map(function (id) {
+          return t('curse.' + id + '.name');
+        })
+        .concat(cursesJustUnlocked ? [t('end.curses_unlocked')] : [])
+        .join(' · ');
+      var curseRow = curseText
+        ? '<div class="end-row end-row-full"><span>' + escapeHtml(t('end.curses')) + '</span><strong>' + escapeHtml(curseText) + '</strong></div>'
+        : '';
       var takenRoutes = NS.Route ? NS.Route.getTakenRoutes(state) : [];
       var routesRow =
         takenRoutes.length > 0
@@ -1001,6 +1116,7 @@
         state.turns +
         '</strong></div>' +
         kitRow +
+        curseRow +
         routesRow +
         causeRow;
 
@@ -1022,6 +1138,9 @@
           kills: ms.breakdown.killPoints,
           bosses: ms.breakdown.bossPoints
         });
+        if (ms.breakdown.cursePoints > 0) {
+          els.meritBreakdownText.textContent += t('end.merit_curses', { points: ms.breakdown.cursePoints });
+        }
 
         if (ms.alreadyPaid > 0) {
           els.meritBreakdownText.textContent = t('end.merit_retry', { earned: ms.earned, paid: ms.alreadyPaid });
@@ -1116,9 +1235,17 @@
         ? t('village.far_landing_title')
         : contract.village;
       if (els.villageSubtitle) {
-        els.villageSubtitle.textContent = isSecondVillage
-          ? t('village.far_landing_subtitle')
-          : t('village.subtitle');
+        if (isSecondVillage) {
+          els.villageSubtitle.textContent = t('village.far_landing_subtitle');
+        } else {
+          var giftIdx =
+            state.contract && typeof state.contract.rewardIndex === 'number' &&
+            state.contract.rewardIndex >= 0 && state.contract.rewardIndex < NS.Content.REWARD_GIFTS.length
+              ? state.contract.rewardIndex
+              : 3;
+          els.villageSubtitle.textContent =
+            t('village.subtitle') + ' ' + t('village.gift_note.' + giftIdx, { employer: contract.employer });
+        }
       }
       els.villageCoins.textContent = t('village.coins_val', { coins: p.coins || 0 });
       var routeBonus = vInfo.routeBonusCoins || 0;
@@ -1166,8 +1293,9 @@
       // Hunter summary
       var upg = p.upgrades || {};
       var upgParts = [];
-      if (upg.steel > 0) upgParts.push(t('village.upg_steel', { val: upg.steel * 2 }));
-      if (upg.silver > 0) upgParts.push(t('village.upg_silver', { val: upg.silver * 2 }));
+      var bladeStats = NS.Engine.getStats(p);
+      if (bladeStats.steelBonus > 0) upgParts.push(t('village.upg_steel', { val: bladeStats.steelBonus }));
+      if (bladeStats.silverBonus > 0) upgParts.push(t('village.upg_silver', { val: bladeStats.silverBonus }));
       if (upg.armor > 0) upgParts.push(t('village.upg_armor', { val: upg.armor }));
       if (upg.crossbow > 0) upgParts.push(t('village.upg_crossbow', { val: upg.crossbow * 3 }));
       if (upg.antler_charm > 0) upgParts.push(t('village.upg_antler_charm'));
@@ -1189,6 +1317,9 @@
         }),
         upgText
       ];
+      if (!isSecondVillage && NS.Content.REWARD_GIFTS[state.contract.rewardIndex]) {
+        summaryChips.push(t('contract.gift.' + state.contract.rewardIndex));
+      }
       if (state.checkpoints) summaryChips.push(t('village.checkpoint_chip'));
       els.villageSummary.innerHTML = summaryChips
         .map(function (txt) {
@@ -1245,7 +1376,12 @@
 
       ['inn', 'smith', 'herbalist'].forEach(function (who) {
         var sayEl = document.getElementById('village-say-' + who);
-        if (sayEl) sayEl.textContent = t('village.say.' + who + '.' + (isSecondVillage ? 2 : 1));
+        if (!sayEl) return;
+        if (!isSecondVillage && who === 'smith') {
+          sayEl.textContent = t('village.kit.' + kitNarrativeId(state.kit));
+        } else {
+          sayEl.textContent = t('village.say.' + who + '.' + (isSecondVillage ? 2 : 1));
+        }
       });
 
       renderPlace(els.villageItemsInn, 'inn');
@@ -1287,6 +1423,9 @@
         if (state.status === 'dead' || state.status === 'victory') {
           renderEndScreen(false);
         }
+      }
+      if (activeCutscene) {
+        renderCutscene(false);
       }
     }
 
@@ -1400,9 +1539,219 @@
       els.tutorialPanel.classList.toggle('dock-top', playerScreenY > NS.Renderer.LOGICAL_H * 0.52);
     }
 
+    function setHeroPainted(painted) {
+      if (els.cutsceneOverlay) {
+        els.cutsceneOverlay.classList.toggle('hero-painted', !!painted);
+      }
+      if (els.cutscenePortrait && els.cutscenePortrait.parentElement) {
+        els.cutscenePortrait.parentElement.setAttribute('aria-hidden', painted ? 'true' : 'false');
+      }
+    }
+
+    function clearCutsceneOverlay() {
+      if (cutsceneSwapTimer !== null) {
+        clearTimeout(cutsceneSwapTimer);
+        cutsceneSwapTimer = null;
+      }
+      activeCutscene = null;
+      shownIntroScene = '';
+      lastCutscenePortrait = '';
+      if (els.introStage) {
+        Array.prototype.forEach.call(els.introStage.children, function (layer) {
+          layer.classList.remove('active');
+          layer.innerHTML = '';
+        });
+      }
+      if (els.cutscenePortrait) {
+        els.cutscenePortrait.classList.remove('swapping');
+      }
+      setHeroPainted(false);
+      if (els.cutsceneOverlay) {
+        els.cutsceneOverlay.classList.remove('is-intro');
+        els.cutsceneOverlay.classList.add('hidden');
+      }
+    }
+
+    // Fades the next backdrop in over the current one. A painting, when there is one, covers the SVG.
+    function showIntroBackdrop(scene) {
+      var layers = els.introStage ? els.introStage.children : [];
+      if (layers.length < 2 || !NS.CutsceneArt) return;
+      var key = activeCutscene.cutscene.kit + '.' + scene.id;
+      if (shownIntroScene === key) return;
+      shownIntroScene = key;
+      var next = layers[0].classList.contains('active') ? layers[1] : layers[0];
+      var prev = next === layers[0] ? layers[1] : layers[0];
+      next.innerHTML = NS.CutsceneArt.backdropSvg(scene.backdrop) + NS.CutsceneArt.motionHtml(scene.backdrop);
+      setHeroPainted(!!(scene.backdropImage && scene.heroInPainting));
+      if (scene.backdropImage) {
+        var painting = new Image();
+        painting.className = 'intro-painting';
+        painting.alt = '';
+        painting.onload = function () {
+          painting.classList.add('ready');
+        };
+        painting.onerror = function () {
+          painting.remove();
+          if (shownIntroScene === key) setHeroPainted(false);
+        };
+        next.insertBefore(painting, next.querySelector('.intro-motion'));
+        painting.src = scene.backdropImage;
+      }
+      // Layout has to settle at opacity 0 or the fade is skipped
+      void next.offsetWidth;
+      next.classList.add('active');
+      prev.classList.remove('active');
+    }
+
+    function renderIntroChrome(scene) {
+      els.cutsceneOverlay.classList.toggle('is-intro', !!scene);
+      if (!scene) {
+        setHeroPainted(false);
+        return;
+      }
+      var progress = NS.Cutscenes.getProgress(activeCutscene);
+      showIntroBackdrop(scene);
+      els.introTitle.textContent = t(scene.titleKey);
+      els.introPlace.textContent = t(scene.placeKey);
+      els.introDots.innerHTML = activeCutscene.cutscene.beats
+        .map(function (b, i) {
+          var cls = (i <= activeCutscene.index ? 'done' : '') + (i === activeCutscene.index ? ' now' : '') + (i && b.scene !== activeCutscene.cutscene.beats[i - 1].scene ? ' chapter' : '');
+          return '<i class="' + cls.trim() + '"></i>';
+        })
+        .join('');
+      els.cutsceneBeat.textContent = t('cutscene.intro.progress', progress);
+      els.cutsceneHint.textContent = t('cutscene.intro.hint');
+    }
+
+    function renderCutscene(animateSwap) {
+      if (!activeCutscene || !els.cutsceneOverlay) return;
+      var beats = activeCutscene.cutscene.beats;
+      var beatIndex = activeCutscene.index;
+      var beat = NS.Cutscenes.currentBeat(activeCutscene);
+      var introScene = NS.Cutscenes.currentScene(activeCutscene);
+      var speakerName = t(beat.speakerKey);
+      if (els.cutsceneStage) {
+        els.cutsceneStage.textContent = t(activeCutscene.cutscene.stageKey);
+      }
+      if (els.cutsceneBeat) {
+        els.cutsceneBeat.textContent = (beatIndex + 1) + ' / ' + beats.length;
+      }
+      if (els.cutsceneSpeaker) {
+        els.cutsceneSpeaker.textContent = speakerName;
+        els.cutsceneSpeaker.classList.toggle('boss-speaker', beat.role === 'boss');
+      }
+      if (els.cutsceneText) {
+        els.cutsceneText.textContent = t(beat.lineKey);
+        els.cutsceneText.classList.toggle('narration', beat.role === 'narrator');
+        if (animateSwap) {
+          els.cutsceneText.classList.remove('beat-in');
+          void els.cutsceneText.offsetWidth;
+          els.cutsceneText.classList.add('beat-in');
+        }
+      }
+      if (els.cutsceneHint) {
+        els.cutsceneHint.textContent = t('cutscene.hint');
+      }
+      if (els.cutsceneSkipBtn) {
+        els.cutsceneSkipBtn.textContent = t('cutscene.skip');
+      }
+      var isLast = beatIndex >= beats.length - 1;
+      var lastKey = !introScene ? 'cutscene.continue' : activeCutscene.replay ? 'cutscene.replay_done' : 'cutscene.begin';
+      if (els.cutsceneNextBtn) {
+        els.cutsceneNextBtn.textContent = t(isLast ? lastKey : 'cutscene.next');
+      }
+      var wasPortraitHidden = els.cutsceneOverlay.classList.contains('hero-painted');
+      renderIntroChrome(introScene);
+      if (els.cutscenePortrait) {
+        var nextSrc = beat.portrait || '';
+        var changed = !!(lastCutscenePortrait && nextSrc && lastCutscenePortrait !== nextSrc);
+        els.cutscenePortrait.alt = beat.portraitKey ? t(beat.portraitKey) : speakerName;
+        if (cutsceneSwapTimer !== null) {
+          clearTimeout(cutsceneSwapTimer);
+          cutsceneSwapTimer = null;
+        }
+        if (animateSwap && changed && !wasPortraitHidden && !prefersReducedMotion()) {
+          els.cutscenePortrait.classList.add('swapping');
+          cutsceneSwapTimer = setTimeout(function () {
+            cutsceneSwapTimer = null;
+            if (els.cutscenePortrait) {
+              els.cutscenePortrait.src = nextSrc;
+              els.cutscenePortrait.classList.remove('swapping');
+            }
+          }, 110);
+        } else {
+          els.cutscenePortrait.classList.remove('swapping');
+          if (els.cutscenePortrait.getAttribute('src') !== nextSrc) {
+            els.cutscenePortrait.src = nextSrc;
+          }
+        }
+        lastCutscenePortrait = nextSrc;
+      }
+      if (beats.length > beatIndex + 1) {
+        var upcomingSrc = beats[beatIndex + 1].portrait;
+        if (upcomingSrc && upcomingSrc !== beat.portrait) {
+          var preloadImg = new Image();
+          preloadImg.src = upcomingSrc;
+        }
+      }
+    }
+
+    function openCutscene(stageId, replayKit) {
+      if (!NS.Cutscenes || !els.cutsceneOverlay || (!state && !replayKit)) return false;
+      var playback = NS.Cutscenes.createPlayback(stageId, replayKit || state.kit, !!replayKit);
+      if (!playback) return false;
+      clearCutsceneOverlay();
+      activeCutscene = playback;
+      cutsceneOpenedAt = Date.now();
+      if (stageId === NS.Cutscenes.INTRO_STAGE && !playback.replay) {
+        // Saved as soon as it opens, so reloading halfway through never plays it again
+        NS.Cutscenes.markSeen(state, stageId);
+        persistCurrentRun();
+      }
+      (playback.cutscene.scenes || []).forEach(function (scene) {
+        if (scene.backdropImage) new Image().src = scene.backdropImage;
+      });
+      renderCutscene(false);
+      els.cutsceneOverlay.classList.remove('hidden');
+      if (els.cutsceneNextBtn && typeof els.cutsceneNextBtn.focus === 'function') {
+        els.cutsceneNextBtn.focus();
+      }
+      return true;
+    }
+
+    function closeCutscene() {
+      if (!activeCutscene) return;
+      var finished = activeCutscene;
+      NS.Cutscenes.skip(finished);
+      clearCutsceneOverlay();
+      if (finished.replay) {
+        if (els.replayIntroBtn) els.replayIntroBtn.focus();
+        return;
+      }
+      if (state) {
+        NS.Cutscenes.markSeen(state, finished.cutscene.id);
+        persistCurrentRun();
+        updateHud();
+      }
+    }
+
+    function advanceCutscene() {
+      if (!activeCutscene) return;
+      if (NS.Cutscenes.advance(activeCutscene)) renderCutscene(true);
+      else closeCutscene();
+    }
+
+    function maybeOpenCutscene() {
+      if (!state || activeCutscene || !NS.Cutscenes || !els.cutsceneOverlay) return false;
+      var stageId = NS.Cutscenes.shouldTrigger(state);
+      if (!stageId) return false;
+      return openCutscene(stageId);
+    }
+
     function startTutorial(seedForAfter) {
       if (!NS.Tutorial) return;
       cancelVillageDelay();
+      clearCutsceneOverlay();
       var chosenSeed = seedForAfter;
       if (!chosenSeed) {
         var typed = els.seedInput.value.trim();
@@ -1483,6 +1832,7 @@
 
     function startNewRun(explicitSeed, difficultyOverride) {
       cancelVillageDelay();
+      clearCutsceneOverlay();
       var chosenSeed = explicitSeed;
       if (!chosenSeed) {
         var typed = els.seedInput.value.trim();
@@ -1497,7 +1847,7 @@
       var unlocked = NS.Storage.loadUnlocks();
       var kitId = NS.Progress ? NS.Progress.resolveStartingKit(selectedKit, unlocked).id : 'prisoner';
       selectedKit = kitId;
-      state = NS.Engine.createGame(chosenSeed, { unlocked: unlocked, difficulty: diff, kit: kitId });
+      state = NS.Engine.createGame(chosenSeed, { unlocked: unlocked, difficulty: diff, kit: kitId, curses: getChosenCurses() });
       state.runId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
       state.checkpoints = checkpointsOn;
       NS.Records.clearCheckpoint();
@@ -1530,6 +1880,7 @@
       if (els.tutorialCompleteOverlay) els.tutorialCompleteOverlay.classList.add('hidden');
 
       updateHud();
+      maybeOpenCutscene();
     }
 
     function continueSavedRun() {
@@ -1540,6 +1891,7 @@
         return;
       }
       cancelVillageDelay();
+      clearCutsceneOverlay();
       pendingNewSeed = null;
       leaveConfirmOpen = false;
       state = restored;
@@ -1573,11 +1925,14 @@
       if (state.status === 'village') {
         renderVillageScreen();
         focusFirstVillageControl();
+      } else {
+        maybeOpenCutscene();
       }
     }
 
     function showTitleScreen() {
       cancelVillageDelay();
+      clearCutsceneOverlay();
       leaveConfirmOpen = false;
       tutSkipConfirmOpen = false;
       bestiaryOpen = false;
@@ -1590,6 +1945,7 @@
       updateTitleSaveUI();
       updateSettingsUI();
       updateKitUI();
+      updateCurseUI();
       els.endOverlay.classList.add('hidden');
       els.perkOverlay.classList.add('hidden');
       if (els.waypointOverlay) els.waypointOverlay.classList.add('hidden');
@@ -1608,6 +1964,82 @@
       if (firstBtn && typeof firstBtn.focus === 'function') {
         firstBtn.focus();
       }
+    }
+
+    function showShrine(prefix, cardsHtml, isTwoCol) {
+      els.waypointTitle.textContent = t(prefix + '.title');
+      els.waypointStory.textContent = t(prefix + '.story');
+      if (els.waypointSub) {
+        els.waypointSub.textContent = t(isTwoCol ? 'shrine2.pact_pick.subtitle' : 'waypoint.subtitle');
+      }
+      els.waypointCards.classList.toggle('two-col', !!isTwoCol);
+      els.waypointCards.innerHTML = cardsHtml;
+      els.waypointOverlay.classList.remove('hidden');
+    }
+
+    function buildAltarCards() {
+      return NS.Shrine2.buildShrine2Offer(state).choices.map(function (ch) {
+        var key = 'shrine2.' + ch.id;
+        var line = '';
+        var extraBox = '';
+        if (ch.disabled) {
+          line = t(key + '.none');
+        } else if (ch.id === 'blood_temper') {
+          line = t(key + '.preview', Object.assign({ gain: ch.preview.steelBonusAfter - ch.preview.steelBonusBefore }, ch.preview));
+        } else if (ch.id === 'ashen_pact') {
+          var opts = ch.upgradeOptions || [];
+          if (opts.length > 1) {
+            line = t(key + '.preview_choose', ch.preview);
+            extraBox =
+              '<div class="waypoint-relic-box">' +
+              escapeHtml(t(key + '.choose_two', {
+                a: t('skillup.' + opts[0] + '.name'),
+                b: t('skillup.' + opts[1] + '.name')
+              })) + '</div>';
+          } else if (opts.length === 1) {
+            line = t(key + '.preview', ch.preview);
+            extraBox =
+              '<div class="waypoint-relic-box">' +
+              escapeHtml(t(key + '.skill_line', {
+                name: t('skillup.' + opts[0] + '.name'),
+                desc: t('skillup.' + opts[0] + '.desc')
+              })) + '</div>';
+          } else {
+            line = t(key + '.preview_stamina', ch.preview);
+          }
+        } else {
+          line = t(key + '.preview', ch.preview);
+        }
+        return (
+          '<button class="perk-card" type="button" data-waypoint-index="' + ch.index + '"' + (ch.disabled ? ' disabled' : '') + '>' +
+          '<div class="perk-card-head"><span class="perk-key">[' + (ch.index + 1) + ']</span><span class="perk-tag">' +
+          escapeHtml(t(key + '.tag')) + '</span></div>' +
+          '<div class="perk-card-title">' + escapeHtml(t(key + '.title')) + '</div>' +
+          '<div class="perk-card-desc">' + escapeHtml(t(key + '.desc')) + '</div>' +
+          extraBox +
+          '<div class="waypoint-card-preview">' + escapeHtml(line) + '</div></button>'
+        );
+      }).join('');
+    }
+
+    function buildAltarPactPickCards() {
+      var offer = NS.Shrine2.buildShrine2Offer(state);
+      var pact = offer.choices[1];
+      var cards = (pact.upgradeOptions || []).map(function (upId, idx) {
+        return (
+          '<button class="perk-card" type="button" data-waypoint-index="' + idx + '">' +
+          '<div class="perk-card-head"><span class="perk-key">[' + (idx + 1) + ']</span><span class="perk-tag">' +
+          escapeHtml(t('shrine2.ashen_pact.tag')) + '</span></div>' +
+          '<div class="perk-card-title">' + escapeHtml(t('skillup.' + upId + '.name')) + '</div>' +
+          '<div class="perk-card-desc">' + escapeHtml(t('skillup.' + upId + '.desc')) + '</div>' +
+          '<div class="waypoint-card-preview">' + escapeHtml(t('shrine2.ashen_pact.preview', pact.preview)) + '</div></button>'
+        );
+      }).join('');
+      return (
+        cards +
+        '<div class="shrine-back-wrap"><button class="btn shrine-back-btn" type="button" data-shrine2-back="1">' +
+        escapeHtml(t('shrine2.pact_pick.back')) + '</button></div>'
+      );
     }
 
     function updateHud() {
@@ -1716,8 +2148,8 @@
             var loadedType = p.loadedBolt || 'normal';
             els.crossbowStatus.textContent = t('hud.xbow_ready_typed', {
               type: t('hud.bolt_' + loadedType),
-              bolts: selCount,
-              max: selMax
+              bolts: NS.Engine.getBoltCount(p, loadedType),
+              max: NS.Engine.getBoltMax(loadedType)
             });
           } else if (totalBolts > 0) {
             els.crossbowStatus.textContent = t('hud.xbow_reload_typed', {
@@ -1776,12 +2208,62 @@
       }
       pills.push('<span class="pill">' + escapeHtml(t('hud.pill_atk', { val: stats.meleeDamage })) + '</span>');
       pills.push('<span class="pill">' + escapeHtml(t('hud.pill_arm', { val: stats.armor })) + '</span>');
-      if ((p.swapBonusTurns || 0) > 0) {
+      var hudCurses = NS.Curses.getActiveCurses(state);
+      if (hudCurses.length > 0) {
+        var curseTips = hudCurses.map(function (id) {
+          return t('curse.' + id + '.name') + ': ' + t('curse.' + id + '.desc') + ' (' + t('curse.' + id + '.omen') + ')';
+        });
+        pills.push(
+          '<span class="pill pill-danger" title="' + escapeHtml(curseTips.join('\n')) + '">' +
+            escapeHtml(t('hud.pill_curses', { count: hudCurses.length })) + '</span>'
+        );
+      }
+      if (NS.Passives.isLastDitchActive && NS.Passives.isLastDitchActive(state, stats)) {
         pills.push(
           '<span class="pill pill-buff">' +
-            escapeHtml(t('hud.pill_turn_blade', { turns: p.swapBonusTurns })) +
+            escapeHtml(t('hud.pill_last_ditch', { bonus: NS.Passives.PASSIVES.prisoner.meleeBonus })) +
             '</span>'
         );
+      }
+      if (NS.Passives.getIncomingMeleeReduction(state) > 0) {
+        pills.push('<span class="pill pill-buff">' + escapeHtml(t('hud.pill_braced')) + '</span>');
+      }
+      // One line per kind of elite in sight, so its rule is known before the fight
+      var seenAffixes = {};
+      var eliteMarkers = (NS.Renderer && NS.Renderer.ELITE_MARKERS) || {};
+      state.map.monsters.forEach(function (m) {
+        if (!NS.Elites.getAffix(m) || seenAffixes[m.elite] || !NS.Engine.isMonsterVisible(state, m)) return;
+        seenAffixes[m.elite] = true;
+        var mark = (eliteMarkers[m.elite] && eliteMarkers[m.elite].mark) || '★';
+        pills.push(
+          '<span class="pill pill-warn">' +
+            escapeHtml(t('hud.pill_elite', { mark: mark, name: t('elite.' + m.elite + '.name'), desc: t('elite.' + m.elite + '.desc') })) +
+            '</span>'
+        );
+      });
+      if ((p.wetTurns || 0) > 0) {
+        pills.push(
+          '<span class="pill pill-buff">' +
+            escapeHtml(t('hud.pill_soaked', { turns: p.wetTurns })) +
+            '</span>'
+        );
+      }
+      if ((p.swapBonusTurns || 0) > 0) {
+        var hasTurnPerk = p.perks.indexOf('turning_blade') !== -1;
+        var swapExtra = (hasTurnPerk ? NS.Engine.TURNING_BLADE_BONUS : 0) + (stats.swapMeleeBonus || 0);
+        if (stats.swapMeleeBonus > 0) {
+          pills.push(
+            '<span class="pill pill-buff">' +
+              escapeHtml(t('hud.pill_tongs_swap', { bonus: swapExtra, turns: p.swapBonusTurns })) +
+              '</span>'
+          );
+        } else if (hasTurnPerk) {
+          pills.push(
+            '<span class="pill pill-buff">' +
+              escapeHtml(t('hud.pill_turn_blade', { turns: p.swapBonusTurns })) +
+              '</span>'
+          );
+        }
       }
       if (p.rootedTurns > 0) {
         pills.push(
@@ -2005,10 +2487,18 @@
           if (!gDef) continue;
           var gText = I18n.resolveGear(currentLang, gDef.id);
           var slotName = t('slot.' + (gDef.slotKey || gDef.slot.toLowerCase()));
+          var gearImgUrl = NS.Sprites && NS.Sprites.getSpriteUrl('item_' + gDef.id);
+          var gearIconHtml = gearImgUrl
+            ? '<img class="gear-icon" src="' + escapeHtml(gearImgUrl) + '" alt="" />'
+            : gDef.id === 'quenched_tongs'
+              ? '<svg class="gear-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20L15 8M18 20L9 8" stroke="#6c7882" stroke-width="2.4" stroke-linecap="round"/><path d="M9 8L7 4L11 5M15 8L17 4L13 5" fill="none" stroke="#9fd4ec" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="1.8" fill="#d4e9f5"/></svg>'
+              : gDef.id === 'charcoal_ward'
+                ? '<svg class="gear-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l4 8-2.5 8h-9L5 12z" fill="#3b3735" stroke="#a89f96" stroke-width="1.6" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.4" fill="#f09446"/><circle cx="12" cy="13.5" r="1.4" fill="#ffe29a"/></svg>'
+                : '<span class="gear-icon" aria-hidden="true">' + escapeHtml(gDef.glyph || '♦') + '</span>';
           gHtml +=
-            '<div class="item-row"><img class="gear-icon" src="' +
-            escapeHtml((NS.Sprites && NS.Sprites.getSpriteUrl('item_' + gDef.id)) || '') +
-            '" alt="" /><strong>[' +
+            '<div class="item-row">' +
+            gearIconHtml +
+            '<strong>[' +
             escapeHtml(slotName) +
             '] ' +
             escapeHtml(gText.name) +
@@ -2125,7 +2615,7 @@
         els.perkOverlay.classList.add('hidden');
       }
 
-      // Wayside Shrine modal (Floor 3)
+      // Wayside Shrine (Floor 3) and Ash Altar (Floor 10) share one modal
       if (els.waypointOverlay && els.waypointCards) {
         if (state.status === 'waypoint' && state.pendingWaypoint && NS.Waypoint) {
           var wpChoices = NS.Waypoint.getWaypointChoices(state);
@@ -2197,8 +2687,13 @@
               escapeHtml(previewLine) +
               '</div></button>';
           }
-          els.waypointCards.innerHTML = wpHtml;
-          els.waypointOverlay.classList.remove('hidden');
+          showShrine('waypoint', wpHtml, false);
+        } else if (state.status === 'shrine2') {
+          if (state.pendingShrine2 && state.pendingShrine2.stage === 'pact_pick') {
+            showShrine('shrine2.pact_pick', buildAltarPactPickCards(), true);
+          } else {
+            showShrine('shrine2', buildAltarCards(), false);
+          }
         } else {
           els.waypointOverlay.classList.add('hidden');
         }
@@ -2252,6 +2747,11 @@
       // End screen (never triggered by tutorial)
       if (!state.isTutorial && (state.status === 'dead' || state.status === 'victory') && !runRecorded) {
         runRecorded = true;
+        cursesJustUnlocked = false;
+        if (state.status === 'victory' && state.difficulty !== 'easy' && state.floor >= NS.Curses.CURSE_CONFIG.unlockFloor) {
+          cursesJustUnlocked = !NS.Curses.isUnlocked();
+          NS.Storage.grantUnlock(NS.Curses.UNLOCK_ID);
+        }
         if (state.status === 'victory' && state.victoryPayout && state.victoryPayout.areaUnlockId) {
           var vGrant = NS.Storage.grantUnlock(state.victoryPayout.areaUnlockId);
           state.victoryPayout.earnedUnlockId = vGrant.isNew ? state.victoryPayout.areaUnlockId : null;
@@ -2318,7 +2818,7 @@
     }
 
     function dispatchAction(action) {
-      if (!state || state.status !== 'playing' || helpOpen || bestiaryOpen || villageTransitionPending) return;
+      if (!state || state.status !== 'playing' || helpOpen || bestiaryOpen || villageTransitionPending || activeCutscene) return;
       if (state.isTutorial && NS.Tutorial) {
         if (tutSkipConfirmOpen) {
           tutSkipConfirmOpen = false;
@@ -2342,6 +2842,7 @@
       }
 
       var prevStatus = state.status;
+      var prevFloor = state.floor;
       var res = NS.Engine.stepTurn(state, action);
       if (res.events && res.events.length > 0) {
         renderer.spawnEvents(res.events, state);
@@ -2365,11 +2866,16 @@
         persistCurrentRun();
       }
       updateHud();
+      if (state.floor !== prevFloor) {
+        maybeOpenCutscene();
+      }
     }
 
     function handleWaypointChoice(index) {
-      if (!state || state.status !== 'waypoint' || helpOpen || bestiaryOpen) return;
-      var res = NS.Engine.chooseWaypoint(state, index);
+      if (!state || helpOpen || bestiaryOpen || activeCutscene) return;
+      var atAltar = state.status === 'shrine2';
+      if (!atAltar && state.status !== 'waypoint') return;
+      var res = atAltar ? NS.Engine.chooseShrine2(state, index) : NS.Engine.chooseWaypoint(state, index);
       if (res && res.ok) {
         syncBestiary(state, []);
         persistCurrentRun();
@@ -2377,8 +2883,16 @@
       }
     }
 
+    function handleShrine2Back() {
+      if (!state || state.status !== 'shrine2' || helpOpen || bestiaryOpen || activeCutscene) return;
+      if (NS.Engine.backFromShrine2Pact && NS.Engine.backFromShrine2Pact(state)) {
+        persistCurrentRun();
+        updateHud();
+      }
+    }
+
     function handleCycleBolt() {
-      if (!state || state.status !== 'playing' || helpOpen || villageTransitionPending) return;
+      if (!state || state.status !== 'playing' || helpOpen || villageTransitionPending || activeCutscene) return;
       var res = NS.Engine.cycleBoltType(state);
       if (res.changed) {
         persistCurrentRun();
@@ -2387,7 +2901,7 @@
     }
 
     function handlePerkChoice(index) {
-      if (!state || helpOpen || bestiaryOpen) return;
+      if (!state || helpOpen || bestiaryOpen || activeCutscene) return;
       if (getSkillOffer()) {
         if (!NS.Skills.chooseUpgrade(state, index).ok) return;
         NS.Sound.sfx('levelup');
@@ -2445,6 +2959,9 @@
       }
       persistCurrentRun();
       updateHud();
+      if (res.outcome === 'next_area') {
+        maybeOpenCutscene();
+      }
     }
 
     function handleRouteChoice(index) {
@@ -2460,6 +2977,9 @@
       }
       persistCurrentRun();
       updateHud();
+      if (res.outcome === 'next_area') {
+        maybeOpenCutscene();
+      }
     }
 
     function handleRouteCancel() {
@@ -2510,7 +3030,7 @@
       if (state.status === 'dead' || state.status === 'victory') return 'end';
       if (state.status === 'village') return getSkillOffer() ? 'levelup' : 'village';
       if (state.status === 'route') return 'route';
-      if (state.status === 'waypoint') return 'waypoint';
+      if (state.status === 'waypoint' || state.status === 'shrine2') return 'waypoint';
       if (state.status === 'levelup') return 'levelup';
       return 'playing';
     }
@@ -2595,6 +3115,10 @@
         btns[next].focus();
       });
     }
+    els.curseButtons.addEventListener('click', function (ev) {
+      var btn = ev.target.closest('[data-curse-id]');
+      if (btn) toggleCurse(btn.getAttribute('data-curse-id'));
+    });
     els.checkpointBtn.addEventListener('click', function () {
       checkpointsOn = !checkpointsOn;
       NS.Records.saveCheckpointsOn(checkpointsOn);
@@ -2632,6 +3156,10 @@
     }
     if (els.waypointCards) {
       els.waypointCards.addEventListener('click', function (ev) {
+        if (ev.target.closest('[data-shrine2-back]')) {
+          handleShrine2Back();
+          return;
+        }
         var btn = ev.target.closest('[data-waypoint-index]');
         if (!btn || btn.disabled) return;
         handleWaypointChoice(parseInt(btn.getAttribute('data-waypoint-index'), 10));
@@ -2719,6 +3247,30 @@
         leaveConfirmOpen = false;
         renderVillageScreen();
         if (els.villageLeaveBtn) els.villageLeaveBtn.focus();
+      });
+    }
+
+    if (els.cutsceneNextBtn) {
+      els.cutsceneNextBtn.addEventListener('click', function () {
+        advanceCutscene();
+      });
+    }
+    if (els.replayIntroBtn) {
+      els.replayIntroBtn.addEventListener('click', function () {
+        openCutscene(NS.Cutscenes.INTRO_STAGE, selectedKit);
+      });
+    }
+    if (els.cutsceneOverlay) {
+      // The intro fills the screen, so a click anywhere moves it on. The short wait keeps
+      // a double-click on Start from eating the first beat.
+      els.cutsceneOverlay.addEventListener('click', function (ev) {
+        if (!activeCutscene || !activeCutscene.cutscene.scenes || ev.target.closest('button')) return;
+        if (Date.now() - cutsceneOpenedAt > 350) advanceCutscene();
+      });
+    }
+    if (els.cutsceneSkipBtn) {
+      els.cutsceneSkipBtn.addEventListener('click', function () {
+        closeCutscene();
       });
     }
 
@@ -2856,6 +3408,55 @@
       if (scoresOpen) {
         // Typing a name must never reach the game
         if (ev.code === 'Escape' && !ev.isComposing) closeScores();
+        return;
+      }
+      if (activeCutscene) {
+        if (ev.isComposing) return;
+        if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+        if (ev.code === 'KeyN' || (!ev.code && (ev.key === 'n' || ev.key === 'N'))) {
+          ev.preventDefault();
+          if (!ev.repeat) toggleSound();
+          return;
+        }
+        if (ev.code === 'Space' || ev.code === 'Enter' || ev.code === 'NumpadEnter' || ev.key === 'Enter') {
+          ev.preventDefault();
+          if (ev.repeat) return;
+          if (document.activeElement === els.cutsceneSkipBtn) closeCutscene();
+          else advanceCutscene();
+          return;
+        }
+        if (ev.code === 'Escape' || ev.key === 'Escape') {
+          ev.preventDefault();
+          closeCutscene();
+          return;
+        }
+        if (ev.code === 'Tab' && els.cutsceneOverlay) {
+          var cBtns = [els.cutsceneSkipBtn, els.cutsceneNextBtn].filter(Boolean);
+          if (cBtns.length > 0) {
+            ev.preventDefault();
+            var cIdx = cBtns.indexOf(document.activeElement);
+            var nextCIdx = ev.shiftKey
+              ? (cIdx <= 0 ? cBtns.length - 1 : cIdx - 1)
+              : (cIdx + 1) % cBtns.length;
+            cBtns[nextCIdx].focus();
+          }
+          return;
+        }
+        ev.preventDefault();
+        return;
+      }
+      if (
+        !helpOpen &&
+        !bestiaryOpen &&
+        state &&
+        state.status === 'shrine2' &&
+        state.pendingShrine2 &&
+        state.pendingShrine2.stage === 'pact_pick' &&
+        (ev.code === 'Escape' || ev.key === 'Escape') &&
+        !ev.isComposing
+      ) {
+        ev.preventDefault();
+        handleShrine2Back();
         return;
       }
       // Arrow keys move a focused volume slider instead of the help tabs

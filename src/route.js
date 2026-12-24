@@ -168,6 +168,15 @@
         params: { floor: cfg.risky.extraPotionFloors[pi] }
       });
     }
+    // Looked up here: shrine2.js itself loads this file
+    var Shrine2 = NS.Shrine2 || (typeof require === 'function' ? require('./shrine2.js') : null);
+    var reward = Shrine2 && Shrine2.RISKY_FOREST_CONFIG;
+    if (reward && reward.areaId === areaId) {
+      riskyEffects.push({
+        key: 'route.eff_forest_reward',
+        params: { temper: reward.temper, oil: reward.oils, bolts: reward.fireBolts }
+      });
+    }
     if (cfg.risky.nextVillageBonusSilver > 0) {
       riskyEffects.push({
         key: 'route.eff_extra_silver',

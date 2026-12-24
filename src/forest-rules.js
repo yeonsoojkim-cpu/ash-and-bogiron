@@ -34,8 +34,34 @@
     return map.fire[idx(x, y, map.width)] > 0;
   }
 
+  function isCisternAt(map, x, y) {
+    if (!map || !Array.isArray(map.cisterns)) return null;
+    for (var i = 0; i < map.cisterns.length; i++) {
+      if (map.cisterns[i].x === x && map.cisterns[i].y === y) return map.cisterns[i];
+    }
+    return null;
+  }
+
+  // 3x3 damp stone rim around any Charcoal Cistern acts as a firebreak
+  function isCisternWetAt(map, x, y) {
+    if (!map || !Array.isArray(map.cisterns) || map.cisterns.length === 0) return false;
+    for (var i = 0; i < map.cisterns.length; i++) {
+      if (Math.abs(x - map.cisterns[i].x) <= 1 && Math.abs(y - map.cisterns[i].y) <= 1) return true;
+    }
+    return false;
+  }
+
+  function ensureCharredLayer(map) {
+    if (!map) return null;
+    if (!map.charred) {
+      map.charred = new Uint8Array(map.width * map.height);
+    }
+    return map.charred;
+  }
+
   function willGrassCatchAt(map, x, y) {
     if (!hasGrassAt(map, x, y) || !map.fire) return false;
+    if (isCisternWetAt(map, x, y)) return false;
     for (var d = 0; d < 4; d++) {
       var nx = x + DIRS4[d][0];
       var ny = y + DIRS4[d][1];
@@ -46,7 +72,7 @@
 
   function isFireImmune(monster) {
     if (!monster) return false;
-    if (monster.kind === 'hound') return true;
+    if (monster.kind === 'hound' || monster.fireImmune) return true;
     if (monster.kind === 'smith' && (monster.cooledTurns || 0) <= 0) return true;
     return false;
   }
@@ -103,6 +129,13 @@
     return null;
   }
 
+  // An elite stays an elite through its ash pile
+  function copyElite(from, to) {
+    ['elite', 'eliteArmor', 'eliteCoins', 'fireImmune'].forEach(function (k) {
+      if (from[k]) to[k] = from[k];
+    });
+  }
+
   function createAshPile(state, monster, events, hooks) {
     if (!state || !state.map || !monster) return null;
     if (!Array.isArray(state.map.ashPiles)) state.map.ashPiles = [];
@@ -117,6 +150,7 @@
       speed: monster.speed,
       xp: monster.xp
     };
+    copyElite(monster, pile);
     state.map.ashPiles.push(pile);
     var lp = hooks.monsterParams(monster);
     lp.turns = turns;
@@ -169,6 +203,7 @@
       });
       var logKey = reason === 'fire' ? 'log.cinder_scattered_fire' : 'log.cinder_scattered_step';
       hooks.addLog(state, logKey, { xp: grant ? (pile.xp || 0) : 0 }, 'good');
+      if (grant && hooks.payEliteCoins) hooks.payEliteCoins(state, pile);
     }
     state.map.ashPiles = remaining;
     if (scatteredAny && hooks.checkLevelUp && state.status === 'playing') {
@@ -235,6 +270,7 @@
         summonCooldown: 0,
         lastAction: null
       };
+      copyElite(pile, risen);
       map.monsters.push(risen);
       hooks.addLog(state, 'log.cinder_rise', hooks.monsterParams(risen), 'warn');
       hooks.pushEvent(events, 'float_text', {
@@ -256,7 +292,7 @@
     if (!inBounds(x, y, map.width, map.height)) return false;
     var ti = idx(x, y, map.width);
     var lit = false;
-    if (map.grass && map.grass[ti] === 1) {
+    if (map.grass && map.grass[ti] === 1 && !isCisternWetAt(map, x, y)) {
       var fire = ensureFireLayer(map);
       map.grass[ti] = 0;
       fire[ti] = cfg().fireBurnTurns || 2;
@@ -269,6 +305,81 @@
       scatterAshPileAt(state, x, y, 'fire', events, hooks);
     }
     return lit;
+  }
+
+  function normalizeKitId(kitId) {
+    return kitId === 'swordsman' || kitId === 'firekeeper' || kitId === 'crossbowman' ? kitId : 'prisoner';
+  }
+
+  function onPlayerStepCistern(state, events, hooks) {
+    if (!state || !state.map || !state.player) return false;
+    var map = state.map;
+    var p = state.player;
+    var cistern = isCisternAt(map, p.x, p.y);
+    if (!cistern) return false;
+
+    var wetDur = cfg().cisternWetTurns || 3;
+    var wasDry = (p.wetTurns || 0) < wetDur;
+    p.wetTurns = Math.max(p.wetTurns || 0, wetDur);
+
+    // Snuff any burning tiles touching the cistern's 3x3 wet rim
+    var snuffed = false;
+    if (map.fire) {
+      var charred = ensureCharredLayer(map);
+      for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+          var nx = cistern.x + dx;
+          var ny = cistern.y + dy;
+          if (!inBounds(nx, ny, map.width, map.height)) continue;
+          var ni = idx(nx, ny, map.width);
+          if (map.fire[ni] > 0) {
+            map.fire[ni] = 0;
+            charred[ni] = 1;
+            snuffed = true;
+          }
+        }
+      }
+    }
+
+    if (!cistern.visited) {
+      cistern.visited = true;
+      if (hooks && hooks.addLog) {
+        hooks.addLog(state, 'log.cistern_visit.' + normalizeKitId(state.kit), { turns: wetDur }, 'story');
+      }
+      if (hooks && hooks.pushEvent && events) {
+        hooks.pushEvent(events, 'float_text', { x: p.x, y: p.y, textKey: 'canvas.soaked', tone: 'info' });
+      }
+    } else if (wasDry || snuffed) {
+      if (hooks && hooks.addLog) {
+        hooks.addLog(state, 'log.cistern_cool', { turns: p.wetTurns }, 'info');
+      }
+      if (hooks && hooks.pushEvent && events) {
+        hooks.pushEvent(events, 'float_text', { x: p.x, y: p.y, textKey: 'canvas.soaked', tone: 'info' });
+      }
+    }
+    return true;
+  }
+
+  function onPlayerStepCharred(state, stats, events, hooks) {
+    if (!state || !state.map || !state.player || !stats || !(stats.ashSteppingStamina > 0)) return false;
+    var map = state.map;
+    var p = state.player;
+    if (!map.charred || !inBounds(p.x, p.y, map.width, map.height)) return false;
+    var ti = idx(p.x, p.y, map.width);
+    if (map.charred[ti] !== 1) return false;
+    map.charred[ti] = 2; // warmth drawn once per extinguished tile
+    var gain = stats.ashSteppingStamina;
+    var maxSta = typeof stats.maxStamina === 'number' ? stats.maxStamina : p.maxStamina;
+    var before = p.stamina;
+    p.stamina = Math.min(maxSta, p.stamina + gain);
+    var actual = p.stamina - before;
+    if (actual > 0 && hooks) {
+      if (hooks.addLog) hooks.addLog(state, 'log.charcoal_ward_stamina', { amount: actual }, 'good');
+      if (hooks.pushEvent && events) {
+        hooks.pushEvent(events, 'float_text', { x: p.x, y: p.y, text: '+' + actual + ' STA', tone: 'good' });
+      }
+    }
+    return true;
   }
 
   function igniteGrassAtTiles(state, tiles, events, hooks) {
@@ -373,14 +484,18 @@
     if (anyFireNow) {
       var player = state.player;
       if (state.status === 'playing' && hasFireAt(map, player.x, player.y)) {
-        var pDmg = hooks.damagePlayer(
-          state,
-          playerFireDmg,
-          { key: 'death.ground_fire', params: { floor: state.floor } },
-          events,
-          { kind: 'ground_fire', groundFire: true }
-        );
-        hooks.addLog(state, 'log.ground_fire_hit_player', { amount: pDmg }, 'danger');
+        if ((player.wetTurns || 0) > 0) {
+          hooks.addLog(state, 'log.wet_blocks_fire', { turns: player.wetTurns }, 'info');
+        } else {
+          var pDmg = hooks.damagePlayer(
+            state,
+            playerFireDmg,
+            { key: 'death.ground_fire', params: { floor: state.floor } },
+            events,
+            { kind: 'ground_fire', groundFire: true }
+          );
+          hooks.addLog(state, 'log.ground_fire_hit_player', { amount: pDmg }, 'danger');
+        }
       }
 
       var list = map.monsters.slice();
@@ -439,9 +554,13 @@
 
     // 2. Decrement every tile that burned this turn (before spreading, so newly spread tiles keep full 2 turns)
     if (anyFireNow) {
+      var charredLayer = ensureCharredLayer(map);
       for (var dIdx = 0; dIdx < fire.length; dIdx++) {
         if (fire[dIdx] > 0) {
           fire[dIdx] -= 1;
+          if (fire[dIdx] === 0 && charredLayer[dIdx] === 0) {
+            charredLayer[dIdx] = 1;
+          }
         }
       }
     }
@@ -457,6 +576,7 @@
             var nx = x + DIRS4[d][0];
             var ny = y + DIRS4[d][1];
             if (!inBounds(nx, ny, w, h)) continue;
+            if (isCisternWetAt(map, nx, ny)) continue;
             var ni = idx(nx, ny, w);
             if (grass[ni] === 1) {
               grass[ni] = 0;
@@ -469,6 +589,16 @@
       if (newlyLit.length > 0 && map.ashPiles && map.ashPiles.length > 0) {
         for (var nl = 0; nl < newlyLit.length; nl++) {
           scatterAshPileAt(state, newlyLit[nl].x, newlyLit[nl].y, 'fire', events, hooks);
+        }
+      }
+    }
+
+    // 4. Cool any burning monster that ended up on a cistern's wet rim
+    if (Array.isArray(map.cisterns) && map.cisterns.length > 0 && Array.isArray(map.monsters)) {
+      for (var cm = 0; cm < map.monsters.length; cm++) {
+        var mon = map.monsters[cm];
+        if (mon.hp > 0 && (mon.burnTurns || 0) > 0 && isCisternWetAt(map, mon.x, mon.y)) {
+          mon.burnTurns = 0;
         }
       }
     }
@@ -814,6 +944,9 @@
   NS.ForestRules = {
     hasGrassAt: hasGrassAt,
     hasFireAt: hasFireAt,
+    isCisternAt: isCisternAt,
+    isCisternWetAt: isCisternWetAt,
+    ensureCharredLayer: ensureCharredLayer,
     willGrassCatchAt: willGrassCatchAt,
     isFireImmune: isFireImmune,
     isFireDamageSource: isFireDamageSource,
@@ -825,6 +958,8 @@
     tickAshPiles: tickAshPiles,
     igniteGrassTile: igniteGrassTile,
     igniteGrassAtTiles: igniteGrassAtTiles,
+    onPlayerStepCistern: onPlayerStepCistern,
+    onPlayerStepCharred: onPlayerStepCharred,
     processFireAtEvents: processFireAtEvents,
     checkBurningMonsterInGrass: checkBurningMonsterInGrass,
     wouldFireCatchNearPlayer: wouldFireCatchNearPlayer,

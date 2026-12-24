@@ -4,6 +4,7 @@
   var NS = (root.AshBogiron = root.AshBogiron || {});
   var Content = NS.Content || (typeof require === 'function' ? require('./content.js') : null);
   var MapGen = NS.MapGen || (typeof require === 'function' ? require('./mapgen.js') : null);
+  var Curses = NS.Curses || (typeof require === 'function' ? require('./curses.js') : null);
   var ForestRules = NS.ForestRules || (typeof require === 'function' ? require('./forest-rules.js') : null);
 
   function cfg() {
@@ -142,7 +143,7 @@
 
   function onSmithPhase2(state, boss, events, hooks) {
     if (!boss || boss.kind !== 'smith' || boss.hp <= 0 || boss.phase === 2) return false;
-    if (boss.hp > Math.floor(boss.maxHp / 2)) return false;
+    if (boss.hp > Math.floor(boss.maxHp * Curses.getBossPhaseThreshold(state))) return false;
 
     boss.phase = 2;
     hooks.addLog(state, 'log.smith_phase2', hooks.monsterParams(boss), 'danger');

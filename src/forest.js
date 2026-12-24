@@ -630,6 +630,14 @@
         spawnedGearIds[cloakDef.id] = true;
       }
     } else {
+      // On the non-cloak Ash Forest floor, prioritize the other forest-exclusive relics first
+      var extraForestRelics = [];
+      for (var fg = 0; fg < Content.GEAR.length; fg++) {
+        var fgDef = Content.GEAR[fg];
+        if (fgDef.forestOnly && fgDef.id !== 'ash_cloak' && !ownedGear[fgDef.id] && !spawnedGearIds[fgDef.id]) {
+          extraForestRelics.push(fgDef);
+        }
+      }
       var earlierRelics = [];
       for (var g = 0; g < Content.GEAR.length; g++) {
         var gDef = Content.GEAR[g];
@@ -637,8 +645,9 @@
           earlierRelics.push(gDef);
         }
       }
-      if (earlierRelics.length > 0) {
-        var chosenRelic = rng.pick(earlierRelics);
+      var relicPool = extraForestRelics.length > 0 ? extraForestRelics : earlierRelics;
+      if (relicPool.length > 0) {
+        var chosenRelic = rng.pick(relicPool);
         if (
           placeItem({
             type: 'gear',
@@ -798,6 +807,44 @@
       }
     }
 
+    // Place 1 Charcoal Cistern landmark on Floors 10-11 using its own RNG stream so grass/items/monsters are untouched.
+    // Pick a reachable bare-ash tile near a dry-grass field so its 3x3 wet rim forms a real tactical firebreak.
+    var cisterns = [];
+    var cisternRng = RNG.createRng(
+      RNG.hashSeed((options.runSeed !== undefined ? String(options.runSeed) : String(rng.seed || '0')) + ':cistern:' + floor)
+    );
+    var cisternNearGrass = [];
+    var cisternAnyBare = [];
+    for (var cy2 = 2; cy2 < h - 2; cy2++) {
+      for (var cx2 = 2; cx2 < w - 2; cx2++) {
+        var ci2 = idx(cx2, cy2, w);
+        if (tiles[ci2] !== FLOOR || grass[ci2] === 1) continue;
+        if (openDist[ci2] <= 2) continue;
+        var ckey = cx2 + ',' + cy2;
+        if (itemOccupied[ckey] || monsterOccupied[ckey]) continue;
+        if (Math.abs(cx2 - stairsPos.x) + Math.abs(cy2 - stairsPos.y) <= 2) continue;
+        // Check if within 1..2 tiles of a dry-grass field
+        var touchesGrassNear = false;
+        for (var gdy = -2; gdy <= 2 && !touchesGrassNear; gdy++) {
+          for (var gdx = -2; gdx <= 2; gdx++) {
+            var gx2 = cx2 + gdx;
+            var gy2 = cy2 + gdy;
+            if (inBounds(gx2, gy2, w, h) && grass[idx(gx2, gy2, w)] === 1) {
+              touchesGrassNear = true;
+              break;
+            }
+          }
+        }
+        if (touchesGrassNear) cisternNearGrass.push({ x: cx2, y: cy2 });
+        cisternAnyBare.push({ x: cx2, y: cy2 });
+      }
+    }
+    var cisternPool = cisternNearGrass.length > 0 ? cisternNearGrass : cisternAnyBare;
+    if (cisternPool.length > 0) {
+      var cPick = cisternRng.pick(cisternPool);
+      cisterns.push({ x: cPick.x, y: cPick.y, visited: false });
+    }
+
     return {
       floor: floor,
       areaId: 'ash_forest',
@@ -806,6 +853,8 @@
       tiles: tiles,
       grass: grass,
       fire: fire,
+      charred: new Uint8Array(w * h),
+      cisterns: cisterns,
       ashPiles: [],
       troughs: [],
       explored: explored,
@@ -1042,6 +1091,8 @@
       tiles: tiles,
       grass: grass,
       fire: fire,
+      charred: new Uint8Array(w * h),
+      cisterns: [],
       ashPiles: [],
       troughs: troughs,
       explored: explored,

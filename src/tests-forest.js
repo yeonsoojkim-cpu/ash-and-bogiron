@@ -867,6 +867,9 @@
         assertEqual(leaveRes.outcome, 'next_area', 'Leaving second village moves to Ash Forest');
         assertEqual(st.floor, 10, 'Arrived on Floor 10');
         assertEqual(st.areaIndex, 2, 'Area index is 2');
+        assertEqual(st.status, 'shrine2', 'The Ash Altar opens on arrival');
+        assertEqual(Engine.chooseShrine2(st, 2).ok, true, 'Altar choice');
+        assertEqual(st.status, 'playing', 'Play goes on after the altar');
 
         // Jump to Floor 12, slay Smith -> final victory & 3-boss merit
         st.floor = 12;
@@ -1012,7 +1015,8 @@
           var perksF6 = g.pendingPerks ? g.pendingPerks.map(function (pk) { return pk.id; }) : [];
 
           parts.push(RNG.hashSeed(JSON.stringify({
-            c: g.contract,
+            // v24 changed only the first contract's pay (42 -> 30); undo that so the old baseline still proves the rest
+            c: JSON.parse(JSON.stringify(g.contract).replace('30 chipped', '42 chipped').replace('"rewardCoins":30', '"rewardCoins":42')),
             fl: floorData,
             p1: perksF1,
             p6: perksF6
@@ -1206,6 +1210,165 @@
         // Verify mock canvas actually drew plenty of operations without throwing
         assert(canvas._ctx.getOps() > 200, 'Renderer smoke drew forest frames cleanly');
       }
+    },
+    {
+      name: 'Charcoal Cistern landmark: spawns on F10-11, blocks fire spread across 3x3 wet rim, soaks player, logs class folklore, and survives save/render',
+      run: function () {
+        // 1. Spawns 1 reachable cistern on Floors 10 & 11 across 30 seeds, 0 on Floor 12
+        for (var s = 1; s <= 30; s++) {
+          var g = Engine.createGame('CISTERN-GEN-' + s);
+          for (var f = 10; f <= 11; f++) {
+            var m = Engine.buildFloorForState(g, f);
+            assertEqual(m.cisterns.length, 1, 'F' + f + ' has 1 cistern');
+            var cs = m.cisterns[0];
+            var d = bfsDistances(m, m.startPos);
+            assert(d[cs.y * m.width + cs.x] > 0, 'F' + f + ' cistern reachable');
+            assertEqual(m.grass[cs.y * m.width + cs.x], 0, 'F' + f + ' cistern on bare ash');
+          }
+          var f12 = Engine.buildFloorForState(g, 12);
+          assertEqual(f12.cisterns.length, 0, 'F12 uses troughs, not cisterns');
+        }
+
+        // 2. Firebreak: grass inside 3x3 wet rim refuses ignition and blocks fire spread
+        var st = makeForestArena('CISTERN-RULE-1');
+        var w = st.map.width;
+        st.map.cisterns = [{ x: 6, y: 5, visited: false }];
+        st.map.grass[5 * w + 4] = 1; // outside wet rim (x=4)
+        st.map.grass[5 * w + 5] = 1; // inside wet rim (x=5, next to cistern at 6,5)
+        st.map.fire[5 * w + 4] = 2;  // burning outside rim
+        st.map.grass[5 * w + 4] = 0;
+        assertEqual(ForestRules.willGrassCatchAt(st.map, 5, 5), false, 'wet rim grass will not catch');
+        assertEqual(ForestRules.igniteGrassTile(st, 5, 5, [], null), false, 'direct ignition blocked on wet rim');
+        Engine.stepTurn(st, { type: 'wait' });
+        assertEqual(st.map.fire[5 * w + 5], 0, 'fire spread stopped by cistern wet rim');
+
+        // 3. Stepping onto cistern snuffs rim fire, grants 3 wetTurns blocking ground fire, logs class folklore once
+        st.kit = 'firekeeper';
+        st.map.fire[5 * w + 7] = 2; // forced fire on east wet rim
+        st.player.x = 5;
+        st.player.y = 5;
+        Engine.recomputeFov(st);
+        Engine.stepTurn(st, { type: 'move', dx: 1, dy: 0 }); // step onto cistern (6,5)
+        assertEqual(st.map.cisterns[0].visited, true, 'cistern visited');
+        assertEqual(st.map.fire[5 * w + 7], 0, 'rim fire snuffed');
+        assertEqual(st.player.wetTurns, 3, 'soaked for 3 turns');
+        assert(st.log.some(function (l) { return l.key === 'log.cistern_visit.firekeeper'; }), 'class-aware folklore logged');
+
+        // Step off cistern onto burning ground -> wetTurns blocks ground fire damage
+        st.map.fire[5 * w + 8] = 2;
+        st.player.x = 7;
+        st.player.y = 5;
+        var hpBefore = st.player.hp;
+        Engine.stepTurn(st, { type: 'move', dx: 1, dy: 0 }); // step into fire at (8,5)
+        assertEqual(st.player.hp, hpBefore, 'soaked cloak blocks ground fire damage');
+        assertEqual(st.player.wetTurns, 2, 'wetTurns decremented after blocking fire');
+
+        // Save/load round trip + renderer smoke
+        var reloaded = Save.deserializeState(JSON.stringify(Save.serializeState(st)));
+        assertEqual(reloaded.map.cisterns.length, 1, 'cistern saved');
+        assertEqual(reloaded.map.cisterns[0].visited, true, 'cistern visited saved');
+        assertEqual(reloaded.player.wetTurns, 2, 'wetTurns saved');
+        var canvas = makeMockCanvas();
+        Renderer.createRenderer(canvas).render(reloaded, 1000, 'en');
+        assert(canvas._ctx.getOps() > 50, 'cistern renders cleanly');
+      }
+    },
+    {
+      name: 'Act 3 relics (Quenched Tongs & Charcoal Ward): spawn on F10-11, mechanics, save round-trip, and render',
+      run: function () {
+        // 1. Both relics spawn on Floors 10-11 alongside Ashwool Cloak across seeds, never on F1-9
+        var seenTongs = 0;
+        var seenWard = 0;
+        for (var s = 1; s <= 40; s++) {
+          var g = Engine.createGame('RELIC-F-' + s);
+          for (var f = 10; f <= 11; f++) {
+            var m = Engine.buildFloorForState(g, f);
+            for (var i = 0; i < m.items.length; i++) {
+              if (m.items[i].gearId === 'quenched_tongs') seenTongs++;
+              if (m.items[i].gearId === 'charcoal_ward') seenWard++;
+            }
+          }
+        }
+        assert(seenTongs > 0 && seenWard > 0, 'both new forest relics spawn (tongs=' + seenTongs + ', ward=' + seenWard + ')');
+
+        // 2. Quenched Tongs: blade swap restores +1 stamina and grants +4 melee (stacks with Turning Blade)
+        var st = makeForestArena('TONGS-1');
+        st.player.gear.push('quenched_tongs');
+        st.player.stamina = 4;
+        var mon = Forest.makeForestMonster('hound', 'h_test', 4, 2, 10, false);
+        mon.awake = true;
+        mon.energy = -900;
+        st.map.monsters.push(mon);
+        st.player.x = 3;
+        st.player.y = 2;
+        st.player.blade = 'silver';
+        Engine.recomputeFov(st);
+        // Swap to steel -> +1 stamina from Tongs (+1 normal turn regen = +2 total -> 6) and swapBonusTurns = 2
+        Engine.stepTurn(st, { type: 'swap_blade', blade: 'steel' });
+        assertEqual(st.player.stamina, 6, 'tongs restores +1 stamina on swap (+1 turn regen)');
+        assertEqual(st.player.swapBonusTurns, 2, 'tongs sets swapBonusTurns');
+        var dmgWithTongs = Engine.computePlayerMeleeDamage(st, mon).damage;
+        st.player.swapBonusTurns = 0;
+        var dmgWithout = Engine.computePlayerMeleeDamage(st, mon).damage;
+        assertEqual(dmgWithTongs - dmgWithout, 4, 'tongs adds +4 melee damage');
+
+        // 3. Charcoal Ward: +1 armor and +1 stamina once per freshly extinguished ash tile
+        var st2 = makeForestArena('WARD-1');
+        var w2 = st2.map.width;
+        var armBase = Engine.getStats(st2.player).armor;
+        st2.player.gear.push('charcoal_ward');
+        assertEqual(Engine.getStats(st2.player).armor, armBase + 1, 'charcoal ward +1 armor');
+        st2.map.fire[2 * w2 + 4] = 1; // burns out on wait -> charred[4,2] = 1
+        st2.player.x = 2;
+        st2.player.y = 2;
+        st2.player.stamina = 3;
+        Engine.stepTurn(st2, { type: 'wait' });
+        assertEqual(st2.map.charred[2 * w2 + 4], 1, 'extinguished fire leaves warm charred ash');
+        st2.player.x = 3;
+        st2.player.stamina = 3;
+        Engine.stepTurn(st2, { type: 'move', dx: 1, dy: 0 }); // step onto (4,2)
+        assertEqual(st2.map.charred[2 * w2 + 4], 2, 'charred tile spent once');
+        assertEqual(st2.player.stamina, 5, '+1 from charcoal ward +1 turn regen');
+        // Stepping onto same spent tile again gives no extra ward stamina
+        st2.player.x = 3;
+        st2.player.stamina = 3;
+        Engine.stepTurn(st2, { type: 'move', dx: 1, dy: 0 });
+        assertEqual(st2.player.stamina, 4, 'spent charred tile gives no repeat ward stamina');
+
+        // Save/load preserves both relics and charred layer + renderer smoke
+        st2.map.items.push(
+          { id: 'it_q', type: 'gear', gearId: 'quenched_tongs', name: 'Quenched Tongs', glyph: 'Q', x: 5, y: 2 },
+          { id: 'it_v', type: 'gear', gearId: 'charcoal_ward', name: 'Charcoal Ward', glyph: 'V', x: 6, y: 2 }
+        );
+        st2.player.gear.push('quenched_tongs');
+        var loaded = Save.deserializeState(JSON.stringify(Save.serializeState(st2)));
+        assertEqual(loaded.map.charred[2 * w2 + 4], 2, 'charred state saved');
+        assert(loaded.player.gear.indexOf('quenched_tongs') !== -1 && loaded.player.gear.indexOf('charcoal_ward') !== -1, 'new relics saved');
+        var canvas = makeMockCanvas();
+        Renderer.createRenderer(canvas).render(loaded, 1000, 'en');
+        assert(canvas._ctx.getOps() > 50, 'new forest relics render cleanly');
+      }
+    },
+    {
+      name: 'Ash Forest & Shackle Smith death causes resolve cleanly in EN and KO',
+      run: function () {
+        var cases = [
+          ['death.ground_fire', { floor: 10 }],
+          ['death.bounty_bolt', { monsterKind: 'bounty', floor: 11 }],
+          ['death.smith_slam', { monsterKind: 'smith', floor: 12 }],
+          ['death.smith_shackle', { monsterKind: 'smith', floor: 12 }],
+          ['death.smith_melee', { monsterKind: 'smith', floor: 12 }]
+        ];
+        for (var i = 0; i < cases.length; i++) {
+          var key = cases[i][0];
+          var params = cases[i][1];
+          var en = I18n.resolveCauseOfDeath('en', { key: key, params: params }, '');
+          var ko = I18n.resolveCauseOfDeath('ko', { key: key, params: params }, '');
+          assert(en && en !== key && en.indexOf('{') === -1, 'EN resolved for ' + key + ': ' + en);
+          assert(ko && ko !== key && ko.indexOf('{') === -1, 'KO resolved for ' + key + ': ' + ko);
+          assert(!/[A-Za-z]{2,}/.test(ko), 'KO has no leaked English for ' + key + ': ' + ko);
+        }
+      }
     }
   ];
 
@@ -1217,11 +1380,11 @@
       var t = TESTS[i];
       var t0 = Date.now();
       try {
-        if (t.plainFloors) NS.Packs.CONFIG.enabled = false;
+        if (t.plainFloors) NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = false;
         try {
           t.run();
         } finally {
-          NS.Packs.CONFIG.enabled = true;
+          NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = true;
         }
         passed++;
         results.push({ name: t.name, ok: true, ms: Date.now() - t0 });

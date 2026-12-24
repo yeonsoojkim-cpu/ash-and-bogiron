@@ -52,7 +52,62 @@
     return s;
   }
 
+  // Kill the boss of the current floor for real, so the village payout runs
+  function killBoss(s, floor) {
+    s.floor = floor;
+    s.areaIndex = floor > 5 ? 1 : 0;
+    s.map = Engine.buildFloorForState(s, floor);
+    s.status = 'playing';
+    var b = s.map.monsters.filter(function (m) { return m.isBoss; })[0];
+    b.hp = 1;
+    s.map.monsters = [b];
+    s.player.x = b.x - 1;
+    s.player.y = b.y;
+    s.player.blade = 'silver';
+    Engine.recomputeFov(s);
+    Engine.stepTurn(s, { type: 'move', dx: 1, dy: 0 });
+    eq(s.status, 'village', 'village after floor ' + floor);
+    return s;
+  }
+
+  // What the contract gifts can change
+  function body(s) {
+    var st = Engine.getStats(s.player);
+    return [st.armor, s.player.maxHp, st.visionRadius].join();
+  }
+
   var TESTS = [
+    {
+      name: 'Contract gifts: each is given once, at the first village, and survives saving and a retry',
+      run: function () {
+        var add = [[1, 0, 0], [0, 2, 0], [0, 6, 0], [0, 0, 0], [0, 0, 1]];
+        var coins = [30, 55, 38, 60, 48];
+        var seen = {};
+        for (var n = 0; Object.keys(seen).length < 5 && n < 200; n++) {
+          var s = Engine.createGame('gift-' + n);
+          var i = s.contract.rewardIndex;
+          if (seen[i]) continue;
+          seen[i] = true;
+          s.runId = 'gift-' + i;
+          s.checkpoints = true;
+          var before = body(s).split(',').map(Number);
+          var hp = s.player.hp;
+          killBoss(s, 5);
+          var want = before.map(function (v, k) { return v + add[i][k]; }).join();
+          eq(body(s), want, 'gift ' + i);
+          eq(s.player.hp, hp + add[i][1], 'health with gift ' + i);
+          eq(s.village.contractCoins, coins[i], 'coins ' + i);
+          eq(body(Save.deserializeState(JSON.stringify(Save.serializeState(s)))), want, 'saved ' + i);
+          var store = makeStore();
+          eq(Records.captureCheckpoint(s, store), true, 'checkpoint ' + i);
+          eq(Records.prepareRetry(dieOnFloor(s, 7, 900), store), true, 'retry ' + i);
+          var r = Save.loadGame(store);
+          eq(body(r), want, 'after retry ' + i);
+          eq(body(killBoss(r, 9)), want, 'not given again at the second village ' + i);
+        }
+        eq(Object.keys(seen).length, 5, 'all five contracts tried');
+      }
+    },
     {
       name: 'Records: deeper always beats faster, and fewer turns break ties',
       run: function () {
@@ -189,6 +244,30 @@
         var old = Save.serializeState(s);
         delete old.meta;
         eq(!!Save.deserializeState(JSON.stringify(old)), true, 'old save');
+      }
+    },
+    {
+      name: 'Records: Normal runs always rank above Easy runs, even when Easy uses curses',
+      run: function () {
+        var store = makeStore();
+        var easyRun = {
+          runId: 'easy-cursed', status: 'victory', floor: 12, turns: 500, difficulty: 'easy',
+          kit: 'prisoner', retries: 0, curses: ['blood_moon', 'thin_air', 'cursed_packs', 'iron_price']
+        };
+        var normalRun = {
+          runId: 'norm-plain', status: 'victory', floor: 12, turns: 800, difficulty: 'normal',
+          kit: 'prisoner', retries: 0, curses: []
+        };
+        var shallowNormal = {
+          runId: 'norm-shallow', status: 'dead', floor: 3, turns: 250, difficulty: 'normal',
+          kit: 'prisoner', retries: 0, curses: []
+        };
+        Records.recordScore(easyRun, 1, store);
+        Records.recordScore(normalRun, 2, store);
+        Records.recordScore(shallowNormal, 3, store);
+        var rows = Records.loadScores(store).single;
+        eq(rows.map(function (r) { return r.id; }).join(), 'norm-plain,norm-shallow,easy-cursed', 'normal ranks above easy');
+        eq(rows[2].score, Records.computeScore(12, 500, [], 'easy'), 'easy gets no curse score multiplier');
       }
     }
   ];

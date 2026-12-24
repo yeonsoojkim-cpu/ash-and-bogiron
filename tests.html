@@ -69,7 +69,9 @@
   <script src="src/i18n.js"></script>
   <script src="src/input.js"></script>
   <script src="src/content.js"></script>
+  <script src="src/curses.js"></script>
   <script src="src/progress.js"></script>
+  <script src="src/passives.js"></script>
   <script src="src/waypoint.js"></script>
   <script src="src/bestiary.js"></script>
   <script src="src/fov.js"></script>
@@ -83,6 +85,10 @@
   <script src="src/route.js"></script>
   <script src="src/packs.js"></script>
   <script src="src/skills.js"></script>
+  <script src="src/elites.js"></script>
+  <script src="src/shrine2.js"></script>
+  <script src="src/cutscenes.js"></script>
+  <script src="src/cutscene-art.js"></script>
   <script src="src/feel.js"></script>
   <script src="src/engine.js"></script>
   <script src="src/village.js"></script>
@@ -108,23 +114,21 @@
   <script src="src/tests-sound.js"></script>
   <script src="src/tests-skills.js"></script>
   <script src="src/tests-records.js"></script>
+  <script src="src/tests-curses.js"></script>
+  <script src="src/tests-passives.js"></script>
+  <script src="src/tests-shrine2.js"></script>
+  <script src="src/tests-elites.js"></script>
+  <script src="src/tests-cutscenes.js"></script>
   <script>
     (function () {
-      var coreSummary = window.AshBogiron.TestsCore.runAllTests();
-      var decorSummary = window.AshBogiron.TestsDecor.runAllTests();
-      var tutorialSummary = window.AshBogiron.TestsTutorial.runAllTests();
-      var progressSummary = window.AshBogiron.TestsProgress.runAllTests();
-      var forestSummary = window.AshBogiron.TestsForest.runAllTests();
-      var routeSummary = window.AshBogiron.TestsRoute.runAllTests();
-      var soundSummary = window.AshBogiron.TestsSound.runAllTests();
-      var skillsSummary = window.AshBogiron.TestsSkills.runAllTests();
-      var recordsSummary = window.AshBogiron.TestsRecords.runAllTests();
-      var summary = {
-        total: coreSummary.total + decorSummary.total + tutorialSummary.total + progressSummary.total + forestSummary.total + routeSummary.total + soundSummary.total + skillsSummary.total + recordsSummary.total,
-        passed: coreSummary.passed + decorSummary.passed + tutorialSummary.passed + progressSummary.passed + forestSummary.passed + routeSummary.passed + soundSummary.passed + skillsSummary.passed + recordsSummary.passed,
-        failed: coreSummary.failed + decorSummary.failed + tutorialSummary.failed + progressSummary.failed + forestSummary.failed + routeSummary.failed + soundSummary.failed + skillsSummary.failed + recordsSummary.failed,
-        results: coreSummary.results.concat(decorSummary.results, tutorialSummary.results, progressSummary.results, forestSummary.results, routeSummary.results, soundSummary.results, skillsSummary.results, recordsSummary.results)
-      };
+      var summary = { total: 0, passed: 0, failed: 0, results: [] };
+      ['Core', 'Decor', 'Tutorial', 'Progress', 'Forest', 'Route', 'Sound', 'Skills', 'Records', 'Curses', 'Passives', 'Shrine2', 'Elites', 'Cutscenes'].forEach(function (name) {
+        var s = window.AshBogiron['Tests' + name].runAllTests();
+        summary.total += s.total;
+        summary.passed += s.passed;
+        summary.failed += s.failed;
+        summary.results = summary.results.concat(s.results);
+      });
       var summaryEl = document.getElementById('summary');
       var resultsEl = document.getElementById('results');
 

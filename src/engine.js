@@ -17,6 +17,10 @@
   var Route = NS.Route || (typeof require === 'function' ? require('./route.js') : null);
   var Packs = NS.Packs || (typeof require === 'function' ? require('./packs.js') : null);
   var Skills = NS.Skills || (typeof require === 'function' ? require('./skills.js') : null);
+  var Curses = NS.Curses || (typeof require === 'function' ? require('./curses.js') : null);
+  var Passives = NS.Passives || (typeof require === 'function' ? require('./passives.js') : null);
+  var Elites = NS.Elites || (typeof require === 'function' ? require('./elites.js') : null);
+  var Shrine2 = NS.Shrine2 || (typeof require === 'function' ? require('./shrine2.js') : null);
   var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
 
   var MAX_FLOOR = 5;
@@ -139,6 +143,9 @@
     var waterStepNormal = false;
     var marshBlastHalf = false;
     var groundFireHalf = false;
+    var swapMeleeBonus = 0;
+    var swapStamina = 0;
+    var ashSteppingStamina = 0;
 
     for (var g = 0; g < player.gear.length; g++) {
       var def = Content.getGearById(player.gear[g]);
@@ -157,6 +164,9 @@
       if (e.waterStepNormal) waterStepNormal = true;
       if (e.marshBlastHalf) marshBlastHalf = true;
       if (e.groundFireHalf) groundFireHalf = true;
+      if (e.swapMeleeBonus) swapMeleeBonus += e.swapMeleeBonus;
+      if (e.swapStamina) swapStamina += e.swapStamina;
+      if (e.ashSteppingStamina) ashSteppingStamina += e.ashSteppingStamina;
     }
 
     if (hasPerk(player, 'iron_stomach')) {
@@ -201,11 +211,12 @@
     }
 
     var upg = player.upgrades || {};
-    var steelBonus = (upg.steel || 0) * 2;
-    var silverBonus = (upg.silver || 0) * 2;
+    var steelBonus = (upg.steel || 0) * 2 + (player.steelBonus || 0);
+    var silverBonus = (upg.silver || 0) * 2 + (player.silverBonus || 0);
     armor += (upg.armor || 0) * 1;
     crossbowDamage += (upg.crossbow || 0) * 3;
     fireDamageBonus += (upg.lantern_glass || 0) * 3;
+    visionRadius += upg.candle || 0;
 
     var baseMelee = player.baseDamage + meleeBonus;
     var steelDamage = baseMelee + steelBonus;
@@ -241,6 +252,9 @@
       waterStepNormal: waterStepNormal,
       marshBlastHalf: marshBlastHalf,
       groundFireHalf: groundFireHalf,
+      swapMeleeBonus: swapMeleeBonus,
+      swapStamina: swapStamina,
+      ashSteppingStamina: ashSteppingStamina,
       maxBolts: MAX_BOLTS,
       maxSpecialBolts: MAX_SPECIAL_BOLTS
     };
@@ -358,10 +372,13 @@
     if (emberMarkActive) {
       raw += EMBER_MARK_BONUS;
     }
-    var turningBladeActive = hasPerk(player, 'turning_blade') && (player.swapBonusTurns || 0) > 0;
+    var swapActive = (player.swapBonusTurns || 0) > 0;
+    var turningBladeActive = swapActive && (hasPerk(player, 'turning_blade') || (stats.swapMeleeBonus || 0) > 0);
     if (turningBladeActive) {
-      raw += TURNING_BLADE_BONUS;
+      if (hasPerk(player, 'turning_blade')) raw += TURNING_BLADE_BONUS;
+      if (stats.swapMeleeBonus > 0) raw += stats.swapMeleeBonus;
     }
+    raw += Passives.getMeleeBonus(state, monster, stats);
     var oilActive = player.oilCharges[player.blade] > 0;
     var damage;
     if (effective) {
@@ -375,6 +392,7 @@
     if (Smith && monster.kind === 'smith') {
       damage = Smith.modifySmithDamage(damage, monster, { isMelee: true, effective: effective });
     }
+    damage = Math.max(1, damage - Elites.getArmorBonus(monster));
     return {
       damage: damage,
       effective: effective,
@@ -444,6 +462,10 @@
     if (Packs && area) {
       Packs.applyToFloor(state, map, area.id, floor);
     }
+    Elites.applyElitesToFloor(state, floor, { map: map, cursedPacks: Curses.hasCurse(state, 'cursed_packs') });
+    map.monsters.forEach(function (m) {
+      if (m.isBoss) Curses.applyBossCurse(m, state);
+    });
     return map;
   }
 
@@ -472,6 +494,7 @@
       difficulty: difficulty,
       kit: kitId,
       skillUpgrades: [],
+      curses: Curses.getActiveCurses({ curses: options.curses }),
       floorSeeds: floorSeeds,
       contract: contract,
       areaIndex: 0,
@@ -480,9 +503,12 @@
       floor: 1,
       turns: 0,
       kills: 0,
-      status: 'playing', // 'playing' | 'levelup' | 'waypoint' | 'village' | 'route' | 'dead' | 'victory'
+      status: 'playing', // 'playing' | 'levelup' | 'waypoint' | 'shrine2' | 'village' | 'route' | 'dead' | 'victory'
       waypointDone: false,
       pendingWaypoint: null,
+      shrine2Used: false,
+      pendingShrine2: null,
+      riskyForestRewarded: false,
       routes: {},
       routeBonusPaid: {},
       pendingRoute: null,
@@ -564,6 +590,11 @@
       'story'
     );
     addLog(state, 'floor.note.0', {}, 'story');
+    if (state.curses.length === 1) {
+      addLog(state, 'log.curse_omen_one', { curseId: state.curses[0] }, 'warn');
+    } else if (state.curses.length > 1) {
+      addLog(state, 'log.curse_omen_many', { count: state.curses.length, curses: state.curses.slice() }, 'warn');
+    }
     return state;
   }
 
@@ -571,12 +602,16 @@
     options = options || {};
     var player = state.player;
     var stats = getStats(player);
-    var amount = options.ignoreArmor ? rawAmount : Math.max(1, rawAmount - stats.armor);
+    var guard = stats.armor + (options.kind === 'melee' ? Passives.getIncomingMeleeReduction(state) : 0);
+    var amount = options.ignoreArmor ? rawAmount : Math.max(1, rawAmount - guard);
     if (options.marshBlast && stats.marshBlastHalf) {
       amount = Math.ceil(amount / 2);
     }
     if (options.groundFire && stats.groundFireHalf) {
       amount = Math.ceil(amount / 2);
+    }
+    if (options.groundFire) {
+      amount = Passives.adjustGroundFireDamage(state, amount);
     }
     if (state.difficulty === 'easy' && options.kind !== 'toxic') {
       amount = Math.max(1, Math.ceil(amount * 0.7));
@@ -773,6 +808,14 @@
     return fallback;
   }
 
+  // Elites (or the ash pile one left behind) pay a few extra coins, once, to the hunter who fells them
+  function payEliteCoins(state, monster) {
+    var coins = Elites.getBonusCoins(monster);
+    if (!coins) return;
+    state.player.coins = (state.player.coins || 0) + coins;
+    addLog(state, 'log.elite_coins', { eliteId: monster.elite, coins: coins }, 'good');
+  }
+
   function handleMonsterDeath(state, monster, events, opts) {
     opts = opts || {};
     var grantXp = opts.grantXp !== false;
@@ -835,12 +878,10 @@
     var xpGain = grantXp ? (monster.xp || 0) : 0;
     if (xpGain > 0) {
       state.player.xp += xpGain;
-      if (Skills) {
-        state.player.stamina = Math.min(
-          state.player.maxStamina,
-          state.player.stamina + Skills.STAMINA_PER_KILL
-        );
-      }
+      state.player.stamina = Math.min(
+        state.player.maxStamina,
+        state.player.stamina + Passives.getKillStaminaRefund(state, monster)
+      );
       // Pack monsters give a little health back, so clearing them is worth the fight
       if (monster.pack && Packs && state.player.hp > 0 && state.player.hp < state.player.maxHp) {
         var packHeal = Math.min(Packs.healForKill(state, getCurrentArea(state).id), state.player.maxHp - state.player.hp);
@@ -863,6 +904,7 @@
       fromX: fromX,
       fromY: fromY
     });
+    if (grantXp) payEliteCoins(state, monster);
 
     if (monster.isBoss) {
       state.bossesSlain = (state.bossesSlain || 0) + 1;
@@ -940,6 +982,8 @@
         routeApi && curArea ? routeApi.claimVillageBonusCoins(state, curArea.id) : 0;
       var totalEarned = contractCoins + killCoins + routeBonusCoins;
       state.player.coins = (state.player.coins || 0) + totalEarned;
+      // The contract itself is paid once, at the first village
+      if (!(curArea && typeof curArea.bossCoins === 'number')) giveContractGift(state);
 
       var areaUnlockId = curArea && curArea.unlockId ? curArea.unlockId : null;
       var earnedUnlockId =
@@ -980,6 +1024,22 @@
     } else {
       addLog(state, 'log.monster_fall_no_xp', mp, 'info');
     }
+  }
+
+  function giveContractGift(state) {
+    var gift = Content.REWARD_GIFTS[state.contract.rewardIndex];
+    var p = state.player;
+    if (!gift) return;
+    if (gift.armor) p.baseArmor += gift.armor;
+    if (gift.maxHp) {
+      p.maxHp += gift.maxHp;
+      p.hp += gift.maxHp;
+    }
+    if (gift.vision) {
+      p.upgrades = p.upgrades || {};
+      p.upgrades.candle = gift.vision;
+    }
+    addLog(state, 'log.contract_gift.' + state.contract.rewardIndex, {}, 'good');
   }
 
   function checkLevelUp(state, events) {
@@ -1053,7 +1113,7 @@
       Smith.onSmithPhase2(state, monster, events, getMarshHooks());
       return;
     }
-    if (monster.hp <= Math.floor(monster.maxHp / 2)) {
+    if (monster.hp <= Math.floor(monster.maxHp * Curses.getBossPhaseThreshold(state))) {
       monster.phase = 2;
       monster.nextRootWide = true;
       addLog(state, 'log.boss_phase2', monsterParams(monster), 'danger');
@@ -1104,6 +1164,7 @@
     if (calc.turningBladeActive) {
       delete player.swapBonusTurns;
     }
+    Passives.consumeMeleeBrace(state);
     monster.hp = Math.max(0, monster.hp - calc.damage);
     monster.awake = true;
 
@@ -1495,6 +1556,7 @@
       opts.burnTurns || 0,
       hasPitchHeart ? (MarshRules ? MarshRules.PITCH_HEART_BURN_TURNS : 2) : 0
     );
+    if (burnTurns > 0) burnTurns += Passives.getExtraBurnTurns(state);
     var hasEmberMark = hasPerk(player, 'ember_mark');
     var hitCount = 0;
     var hitIds = {};
@@ -1656,34 +1718,17 @@
   }
 
   // Crossbowman's fan: spare bolts first, the loaded one only when those run short
-  // sk: damageMult, pierce (each bolt also hits the next enemy behind), maxSpent (bolts used up at most)
+  // sk: damageMult, pierce (each bolt also hits the next enemy behind).
+  // The bolts are free: nothing leaves the quiver, and nothing is left on the floor to pick up.
   function shootVolley(state, events, lines, sk) {
     var player = state.player;
     var stats = getStats(player);
     var dx = player.facing.dx;
     var dy = player.facing.dy;
-    var bolts = [];
     var open = lines.filter(function (l) {
       return l.length > 0;
     });
-    var need = Math.min(open.length, sk.maxSpent || open.length);
-    var order = [player.selectedBolt || 'normal', 'normal', 'barbed', 'fire'];
-    for (var o = 0; o < order.length; o++) {
-      while (bolts.length < need && getBoltCount(player, order[o]) > 0) {
-        setBoltCount(player, order[o], getBoltCount(player, order[o]) - 1);
-        bolts.push(order[o]);
-      }
-    }
-    if (bolts.length < need && player.crossbowLoaded) {
-      bolts.push(player.loadedBolt || 'normal');
-      player.crossbowLoaded = false;
-      player.loadedBolt = null;
-    }
-    if (getBoltCount(player, player.selectedBolt || 'normal') <= 0) player.selectedBolt = 'normal';
-    // Extra bolts of a thrifty volley are copies: they cost nothing and are never picked up again
-    var paid = bolts.length;
-    while (sk.maxSpent && paid > 0 && bolts.length < open.length) bolts.push(bolts[0]);
-    // Lines with an enemy come first, so a short supply is not wasted
+    // Lines with an enemy come first
     var busy = open.filter(function (l) {
       return l.some(function (c) {
         return !!monsterAt(state, c.x, c.y);
@@ -1692,14 +1737,14 @@
     var idle = open.filter(function (l) {
       return busy.indexOf(l) === -1;
     });
-    var use = busy.concat(idle).slice(0, bolts.length);
-    pushEvent(events, 'player_shoot', { x: player.x, y: player.y, dx: dx, dy: dy, boltType: bolts[0] });
+    var use = busy.concat(idle);
+    pushEvent(events, 'player_shoot', { x: player.x, y: player.y, dx: dx, dy: dy, boltType: 'normal' });
     for (var i = 0; i < use.length; i++) {
       if (state.status !== 'playing' && state.status !== 'levelup') break;
       var behind = sk.pierce ? tilesBehindFirst(state, use[i]) : [];
-      shootBolt(state, events, stats, bolts[i], dx, dy, use[i].length, use[i], sk.damageMult, i >= paid);
+      shootBolt(state, events, stats, 'normal', dx, dy, use[i].length, use[i], sk.damageMult, true);
       if (behind.length > 0 && (state.status === 'playing' || state.status === 'levelup')) {
-        shootBolt(state, events, stats, bolts[i], dx, dy, behind.length, behind, sk.damageMult, true);
+        shootBolt(state, events, stats, 'normal', dx, dy, behind.length, behind, sk.damageMult, true);
       }
     }
   }
@@ -1831,7 +1876,9 @@
       return true;
     }
 
-    var boltRaw = Math.max(1, Math.round(stats.crossbowDamage * damageMult));
+    var boltRaw = Math.max(1, Math.round(stats.crossbowDamage * damageMult)) + Passives.getBoltBonus(state, hitMonster);
+    // Only real shots give stamina back: the free fan would otherwise pay for itself
+    if (!noDrop) Passives.onCrossbowHit(state, hitMonster, stats);
     if ((hitMonster.emberMarkTurns || 0) > 0) {
       boltRaw += EMBER_MARK_BONUS;
       hitMonster.emberMarkTurns = 0;
@@ -1840,6 +1887,7 @@
     if (Smith && hitMonster.kind === 'smith') {
       dmg = Smith.modifySmithDamage(dmg, hitMonster, { isFire: false });
     }
+    dmg = Math.max(1, dmg - Elites.getArmorBonus(hitMonster));
     hitMonster.hp = Math.max(0, hitMonster.hp - dmg);
     hitMonster.awake = true;
 
@@ -1912,7 +1960,7 @@
       }
       if (firedBolt === 'fire') {
         if (!(ForestRules && ForestRules.isFireImmune(hitMonster))) {
-          hitMonster.burnTurns = BURN_TURNS;
+          hitMonster.burnTurns = BURN_TURNS + Passives.getExtraBurnTurns(state);
           addLog(state, 'log.monster_burning', monsterParams(hitMonster), 'fire');
           pushEvent(events, 'float_text', {
             x: hitMonster.x,
@@ -2030,9 +2078,15 @@
 
     // Stamina regeneration (none on the turn fire or a class skill was used)
     if (actionType !== 'fire' && actionType !== 'skill') {
-      var gain = actionType === 'wait' ? stats.waitStaminaBonus : 1;
+      var isWait = actionType === 'wait';
+      var extraWait = Math.max(0, (stats.waitStaminaBonus || 2) - 2);
+      var gain = Curses.getStaminaRegen(state, isWait, extraWait);
       player.stamina = Math.min(player.maxStamina, player.stamina + gain);
     }
+
+    // A brace guards through the enemies' reply and powers the very next strike
+    if (actionType === 'wait') Passives.onWait(state);
+    else Passives.tickBrace(state);
 
     // Root countdown (player waited/attacked while rooted)
     if (player.rootedTurns > 0) {
@@ -2133,7 +2187,29 @@
     var strikeParams = monsterParams(monster);
     strikeParams.amount = dmg;
     addLog(state, 'log.monster_strike', strikeParams, 'danger');
+    applyEliteStrike(state, monster, dmg, { key: deathKey, params: deathParams }, events, mcx, mcy);
     return { hit: true, damage: dmg };
+  }
+
+  function applyEliteStrike(state, monster, dealt, causeInfo, events, fromX, fromY) {
+    if (state.status !== 'playing') return;
+    var extra = Elites.onEliteMeleeHitPlayer(state, monster, dealt);
+    var p = monsterParams(monster);
+    if (extra.healed > 0) {
+      p.amount = extra.healed;
+      addLog(state, 'log.elite_leech', p, 'warn');
+      pushEvent(events, 'heal', { x: monster.x, y: monster.y, amount: extra.healed });
+    }
+    if (extra.extraFireDmg) {
+      p.amount = damagePlayer(state, extra.extraFireDmg, causeInfo, events, {
+        kind: 'fire',
+        ignoreArmor: true,
+        attackerId: monster.id,
+        fromX: fromX,
+        fromY: fromY
+      });
+      addLog(state, 'log.elite_burn', p, 'danger');
+    }
   }
 
   function canStepTileForMonster(monster, tile) {
@@ -3047,6 +3123,7 @@
         isMonsterVisible: isMonsterVisible,
         handleMonsterDeath: handleMonsterDeath,
         checkLevelUp: checkLevelUp,
+        payEliteCoins: payEliteCoins,
         onMonsterDamagedNonFatal: onMonsterDamagedNonFatal,
         monsterMeleePlayer: monsterMeleePlayer,
         canMonsterEnter: canMonsterEnter,
@@ -3292,6 +3369,8 @@
           pickupItemIfPresent(state, events);
           if (ForestRules) {
             ForestRules.scatterAshPileAt(state, nx, ny, 'step', events, getMarshHooks());
+            ForestRules.onPlayerStepCistern(state, events, getMarshHooks());
+            ForestRules.onPlayerStepCharred(state, getStats(player), events, getMarshHooks());
           }
           if (map.tiles[MapGen.idx(nx, ny, map.width)] === MapGen.TILE.STAIRS) {
             var curStairsArea = getCurrentArea(state);
@@ -3318,8 +3397,17 @@
         return { acted: false, events: events };
       }
       player.blade = targetBlade;
-      if (hasPerk(player, 'turning_blade')) {
+      var swapStats = getStats(player);
+      if (hasPerk(player, 'turning_blade') || swapStats.swapMeleeBonus > 0) {
         player.swapBonusTurns = TURNING_BLADE_TURNS;
+      }
+      if (swapStats.swapStamina > 0) {
+        var staBefore = player.stamina;
+        player.stamina = Math.min(player.maxStamina, player.stamina + swapStats.swapStamina);
+        var staGain = player.stamina - staBefore;
+        if (staGain > 0) {
+          pushEvent(events, 'float_text', { x: player.x, y: player.y, text: '+' + staGain + ' STA', tone: 'good' });
+        }
       }
       acted = true;
       addLog(state, 'log.blade_swap', { bladeKey: targetBlade }, 'info');
@@ -3350,12 +3438,13 @@
       }
       var oilStats = getStats(player);
       player.oils -= 1;
-      player.oilCharges[player.blade] = oilStats.oilHits;
+      var oilHits = oilStats.oilHits + Passives.getOilBonusCharges(state);
+      player.oilCharges[player.blade] = oilHits;
       acted = true;
       addLog(
         state,
         'log.apply_oil',
-        { bladeKey: player.blade, bonus: oilStats.oilDamage, hits: oilStats.oilHits },
+        { bladeKey: player.blade, bonus: oilStats.oilDamage, hits: oilHits },
         'good'
       );
       pushEvent(events, 'float_text', {
@@ -3418,6 +3507,7 @@
           waypointApi.openWaypoint(state);
           pushEvent(events, 'waypoint_open', { floor: state.floor });
         }
+        enterFloor(state);
       }
     }
 
@@ -3448,6 +3538,15 @@
           }
           state.map.monsters = aliveAfterFire;
         }
+        // Wet/soaked turns count down after end-of-turn fire unless still standing in the cistern
+        if (
+          state.status === 'playing' &&
+          (player.wetTurns || 0) > 0 &&
+          !(ForestRules && ForestRules.isCisternAt && ForestRules.isCisternAt(state.map, player.x, player.y))
+        ) {
+          player.wetTurns = Math.max(0, player.wetTurns - 1);
+          if (player.wetTurns === 0) delete player.wetTurns;
+        }
         if (ForestRules && state.status === 'playing') {
           ForestRules.tickAshPiles(state, events, getMarshHooks());
         }
@@ -3472,6 +3571,51 @@
     }
 
     return { acted: true, events: events };
+  }
+
+  function normalizeKitId(kitId) {
+    return kitId === 'swordsman' || kitId === 'firekeeper' || kitId === 'crossbowman' ? kitId : 'prisoner';
+  }
+
+  // Arriving on a floor on foot or from a village: road rewards first, then the Ash Altar.
+  // Building or loading a floor never opens it.
+  function enterFloor(state) {
+    var reward = Shrine2.grantRiskyForestReward(state);
+    if (reward.granted) {
+      addLog(state, 'log.risky_forest_reward', { temper: reward.temper, oil: reward.oil, bolts: reward.fireBolts }, 'good');
+    }
+    if (!state.isTutorial && state.floor === 12 && !state.smithIntroLogged) {
+      state.smithIntroLogged = true;
+      addLog(state, 'log.smith_intro.' + normalizeKitId(state.kit), {}, 'story');
+    }
+    if (Shrine2.shouldOfferShrine2(state)) Shrine2.openShrine2(state);
+  }
+
+  function chooseShrine2(state, index, subIndex) {
+    var res = Shrine2.chooseShrine2(state, index, subIndex);
+    if (!res.ok) return res;
+    if (res.pendingPick) return res;
+    var d = res.details;
+    if (res.choiceId === 'blood_temper') {
+      addLog(state, 'log.shrine2_blood_temper', { cost: d.maxHpBefore - d.maxHpAfter, bonus: d.steelBonusAfter - d.steelBonusBefore }, 'level');
+    } else if (res.choiceId === 'ashen_pact') {
+      var tox = d.toxAfter - d.toxBefore;
+      if (d.upgradeId) addLog(state, 'log.shrine2_pact_skill', { tox: tox, skillUpId: d.upgradeId }, 'level');
+      else addLog(state, 'log.shrine2_pact_stamina', { tox: tox, stamina: d.maxStaminaAfter - d.maxStaminaBefore }, 'level');
+    } else {
+      addLog(state, 'log.shrine2_stash', {
+        potions: d.potAfter - d.potBefore,
+        oils: d.oilAfter - d.oilBefore,
+        fire: d.boltsFireAfter - d.boltsFireBefore,
+        barbed: d.boltsBarbedAfter - d.boltsBarbedBefore
+      }, 'good');
+    }
+    recomputeFov(state);
+    return res;
+  }
+
+  function backFromShrine2Pact(state) {
+    return Shrine2.backFromPactPick(state);
   }
 
   function chooseWaypoint(state, index) {
@@ -3500,6 +3644,9 @@
     stepTurn: stepTurn,
     choosePerk: choosePerk,
     chooseWaypoint: chooseWaypoint,
+    enterFloor: enterFloor,
+    chooseShrine2: chooseShrine2,
+    backFromShrine2Pact: backFromShrine2Pact,
     cycleBoltType: cycleBoltType,
     getBoltCount: getBoltCount,
     setBoltCount: setBoltCount,

@@ -6,6 +6,7 @@
   var req = typeof require === 'function' ? require : null;
   var Save = NS.Save || (req ? req('./save.js') : null);
   var Engine = NS.Engine || (req ? req('./engine.js') : null);
+  var Curses = NS.Curses || (req ? req('./curses.js') : null);
 
   var CHECKPOINT_KEY = 'ash_bogiron_checkpoint_v1';
   var CHECKPOINT_PREF_KEY = 'ash_bogiron_checkpoint_on_v1';
@@ -120,11 +121,13 @@
     return state.scoreMark;
   }
 
-  function computeScore(cleared, turns) {
+  // Contract curses raise the whole score on Normal runs
+  function computeScore(cleared, turns, curses, difficulty) {
     var floors = num(cleared);
     if (floors === 0) return 0;
     var par = floors * SCORE_CONFIG.parTurnsPerFloor;
-    return floors * SCORE_CONFIG.perFloor + Math.round((SCORE_CONFIG.turnBonusMax * par) / (par + num(turns)));
+    var base = floors * SCORE_CONFIG.perFloor + Math.round((SCORE_CONFIG.turnBonusMax * par) / (par + num(turns)));
+    return Math.round(base * Curses.getScoreMultiplier({ curses: curses, difficulty: difficulty }));
   }
 
   function cleanName(name) {
@@ -135,8 +138,10 @@
     return cleanName(read(NAME_KEY, override));
   }
 
+  // Normal runs always rank above Easy runs, matching the best-run policy
   function compareEntries(a, b) {
-    return b.score - a.score || a.turns - b.turns || a.at - b.at;
+    var diffOrder = (a && a.difficulty === 'easy' ? 1 : 0) - (b && b.difficulty === 'easy' ? 1 : 0);
+    return diffOrder || b.score - a.score || a.turns - b.turns || a.at - b.at;
   }
 
   function loadScores(override) {
@@ -154,18 +159,22 @@
           return e && typeof e === 'object' && num(e.cleared) > 0;
         })
         .map(function (e) {
-          return {
+          var curses = Curses.sanitizeCurses(e.curses);
+          var diff = e.difficulty === 'easy' ? 'easy' : 'normal';
+          var entry = {
             id: String(e.id || ''),
             name: cleanName(e.name),
-            score: computeScore(e.cleared, e.turns),
+            score: computeScore(e.cleared, e.turns, curses, diff),
             cleared: num(e.cleared),
             turns: num(e.turns),
-            difficulty: e.difficulty === 'easy' ? 'easy' : 'normal',
+            difficulty: diff,
             kit: typeof e.kit === 'string' ? e.kit : 'prisoner',
             victory: !!e.victory,
             retries: num(e.retries),
             at: num(e.at)
           };
+          if (curses.length > 0) entry.curses = curses;
+          return entry;
         })
         .sort(compareEntries)
         .slice(0, SCORE_CONFIG.tableSize);
@@ -178,18 +187,21 @@
     var mark = noteProgress(state);
     if (!mark) return null;
     var board = num(state.retries) > 0 ? 'checkpoint' : 'single';
+    var curses = Curses.getActiveCurses(state);
+    var diff = state.difficulty === 'easy' ? 'easy' : 'normal';
     var entry = {
       id: state.runId || state.seed,
       name: loadName(override),
-      score: computeScore(mark.cleared, mark.turns),
+      score: computeScore(mark.cleared, mark.turns, curses, diff),
       cleared: mark.cleared,
       turns: mark.turns,
-      difficulty: state.difficulty === 'easy' ? 'easy' : 'normal',
+      difficulty: diff,
       kit: state.kit || 'prisoner',
       victory: state.status === 'victory',
       retries: num(state.retries),
       at: num(now)
     };
+    if (curses.length > 0) entry.curses = curses;
     var result = { board: board, id: entry.id, score: entry.score, rank: 0 };
     if (entry.score === 0) return result;
     var scores = loadScores(override);

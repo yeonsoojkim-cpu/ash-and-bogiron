@@ -236,470 +236,6 @@
         "footY": 225,
         "cssH": 76.7
       },
-      "firekeeper": {
-        "file": "firekeeper.webp",
-        "w": 126,
-        "h": 231,
-        "footX": 65,
-        "footY": 225,
-        "cssH": 77.0
-      },
-      "firekeeper_boarhide_vest": {
-        "file": "firekeeper_boarhide_vest.webp",
-        "w": 126,
-        "h": 231,
-        "footX": 65,
-        "footY": 225,
-        "cssH": 77.0
-      },
-      "firekeeper_whetstone_gloves": {
-        "file": "firekeeper_whetstone_gloves.webp",
-        "w": 126,
-        "h": 231,
-        "footX": 65,
-        "footY": 225,
-        "cssH": 77.0
-      },
-      "firekeeper_bog_boots": {
-        "file": "firekeeper_bog_boots.webp",
-        "w": 126,
-        "h": 231,
-        "footX": 65,
-        "footY": 225,
-        "cssH": 77.0
-      },
-      "firekeeper_waders": {
-        "file": "firekeeper_waders.webp",
-        "w": 126,
-        "h": 231,
-        "footX": 65,
-        "footY": 225,
-        "cssH": 77.0
-      },
-      "firekeeper_salt_charm": {
-        "file": "firekeeper_salt_charm.webp",
-        "w": 126,
-        "h": 231,
-        "footX": 65,
-        "footY": 225,
-        "cssH": 77.0
-      },
-      "firekeeper_bog_lantern": {
-        "file": "firekeeper_bog_lantern.webp",
-        "w": 126,
-        "h": 231,
-        "footX": 65,
-        "footY": 225,
-        "cssH": 77.0
-      },
-      "firekeeper_silver_medallion": {
-        "file": "firekeeper_silver_medallion.webp",
-        "w": 126,
-        "h": 231,
-        "footX": 65,
-        "footY": 225,
-        "cssH": 77.0
-      },
-      "firekeeper_beaked_mask": {
-        "file": "firekeeper_beaked_mask.webp",
-        "w": 126,
-        "h": 231,
-        "footX": 65,
-        "footY": 225,
-        "cssH": 77.0
-      },
-      "firekeeper_ash_cloak": {
-        "file": "firekeeper_ash_cloak.webp",
-        "w": 126,
-        "h": 231,
-        "footX": 65,
-        "footY": 225,
-        "cssH": 77.0
-      },
-      "firekeeper_up": {
-        "file": "firekeeper_up.webp",
-        "w": 117,
-        "h": 228,
-        "footX": 59,
-        "footY": 225,
-        "cssH": 76.0
-      },
-      "firekeeper_up_boarhide_vest": {
-        "file": "firekeeper_up_boarhide_vest.webp",
-        "w": 117,
-        "h": 228,
-        "footX": 59,
-        "footY": 225,
-        "cssH": 76.0
-      },
-      "firekeeper_up_whetstone_gloves": {
-        "file": "firekeeper_up_whetstone_gloves.webp",
-        "w": 117,
-        "h": 228,
-        "footX": 59,
-        "footY": 225,
-        "cssH": 76.0
-      },
-      "firekeeper_up_bog_boots": {
-        "file": "firekeeper_up_bog_boots.webp",
-        "w": 117,
-        "h": 228,
-        "footX": 59,
-        "footY": 225,
-        "cssH": 76.0
-      },
-      "firekeeper_up_waders": {
-        "file": "firekeeper_up_waders.webp",
-        "w": 117,
-        "h": 228,
-        "footX": 59,
-        "footY": 225,
-        "cssH": 76.0
-      },
-      "firekeeper_up_salt_charm": {
-        "file": "firekeeper_up_salt_charm.webp",
-        "w": 117,
-        "h": 228,
-        "footX": 59,
-        "footY": 225,
-        "cssH": 76.0
-      },
-      "firekeeper_up_bog_lantern": {
-        "file": "firekeeper_up_bog_lantern.webp",
-        "w": 117,
-        "h": 228,
-        "footX": 59,
-        "footY": 225,
-        "cssH": 76.0
-      },
-      "firekeeper_up_beaked_mask": {
-        "file": "firekeeper_up_beaked_mask.webp",
-        "w": 117,
-        "h": 228,
-        "footX": 59,
-        "footY": 225,
-        "cssH": 76.0
-      },
-      "firekeeper_up_ash_cloak": {
-        "file": "firekeeper_up_ash_cloak.webp",
-        "w": 117,
-        "h": 228,
-        "footX": 59,
-        "footY": 225,
-        "cssH": 76.0
-      },
-      "firekeeper_down": {
-        "file": "firekeeper_down.webp",
-        "w": 115,
-        "h": 231,
-        "footX": 60,
-        "footY": 227,
-        "cssH": 76.9
-      },
-      "firekeeper_down_boarhide_vest": {
-        "file": "firekeeper_down_boarhide_vest.webp",
-        "w": 115,
-        "h": 231,
-        "footX": 60,
-        "footY": 227,
-        "cssH": 76.9
-      },
-      "firekeeper_down_whetstone_gloves": {
-        "file": "firekeeper_down_whetstone_gloves.webp",
-        "w": 115,
-        "h": 231,
-        "footX": 60,
-        "footY": 227,
-        "cssH": 76.9
-      },
-      "firekeeper_down_bog_boots": {
-        "file": "firekeeper_down_bog_boots.webp",
-        "w": 115,
-        "h": 231,
-        "footX": 60,
-        "footY": 227,
-        "cssH": 76.9
-      },
-      "firekeeper_down_waders": {
-        "file": "firekeeper_down_waders.webp",
-        "w": 115,
-        "h": 231,
-        "footX": 60,
-        "footY": 227,
-        "cssH": 76.9
-      },
-      "firekeeper_down_salt_charm": {
-        "file": "firekeeper_down_salt_charm.webp",
-        "w": 115,
-        "h": 231,
-        "footX": 60,
-        "footY": 227,
-        "cssH": 76.9
-      },
-      "firekeeper_down_bog_lantern": {
-        "file": "firekeeper_down_bog_lantern.webp",
-        "w": 115,
-        "h": 231,
-        "footX": 60,
-        "footY": 227,
-        "cssH": 76.9
-      },
-      "firekeeper_down_silver_medallion": {
-        "file": "firekeeper_down_silver_medallion.webp",
-        "w": 115,
-        "h": 231,
-        "footX": 60,
-        "footY": 227,
-        "cssH": 76.9
-      },
-      "firekeeper_down_beaked_mask": {
-        "file": "firekeeper_down_beaked_mask.webp",
-        "w": 115,
-        "h": 231,
-        "footX": 60,
-        "footY": 227,
-        "cssH": 76.9
-      },
-      "firekeeper_down_ash_cloak": {
-        "file": "firekeeper_down_ash_cloak.webp",
-        "w": 115,
-        "h": 231,
-        "footX": 60,
-        "footY": 227,
-        "cssH": 76.9
-      },
-      "rogue": {
-        "file": "rogue.webp",
-        "w": 124,
-        "h": 231,
-        "footX": 66,
-        "footY": 225,
-        "cssH": 77.1
-      },
-      "rogue_boarhide_vest": {
-        "file": "rogue_boarhide_vest.webp",
-        "w": 124,
-        "h": 231,
-        "footX": 66,
-        "footY": 225,
-        "cssH": 77.1
-      },
-      "rogue_whetstone_gloves": {
-        "file": "rogue_whetstone_gloves.webp",
-        "w": 124,
-        "h": 231,
-        "footX": 66,
-        "footY": 225,
-        "cssH": 77.1
-      },
-      "rogue_bog_boots": {
-        "file": "rogue_bog_boots.webp",
-        "w": 124,
-        "h": 231,
-        "footX": 66,
-        "footY": 225,
-        "cssH": 77.1
-      },
-      "rogue_waders": {
-        "file": "rogue_waders.webp",
-        "w": 124,
-        "h": 231,
-        "footX": 66,
-        "footY": 225,
-        "cssH": 77.1
-      },
-      "rogue_salt_charm": {
-        "file": "rogue_salt_charm.webp",
-        "w": 124,
-        "h": 231,
-        "footX": 66,
-        "footY": 225,
-        "cssH": 77.1
-      },
-      "rogue_bog_lantern": {
-        "file": "rogue_bog_lantern.webp",
-        "w": 124,
-        "h": 231,
-        "footX": 66,
-        "footY": 225,
-        "cssH": 77.1
-      },
-      "rogue_silver_medallion": {
-        "file": "rogue_silver_medallion.webp",
-        "w": 124,
-        "h": 231,
-        "footX": 66,
-        "footY": 225,
-        "cssH": 77.1
-      },
-      "rogue_beaked_mask": {
-        "file": "rogue_beaked_mask.webp",
-        "w": 124,
-        "h": 231,
-        "footX": 66,
-        "footY": 225,
-        "cssH": 77.1
-      },
-      "rogue_ash_cloak": {
-        "file": "rogue_ash_cloak.webp",
-        "w": 124,
-        "h": 231,
-        "footX": 66,
-        "footY": 225,
-        "cssH": 77.1
-      },
-      "rogue_up": {
-        "file": "rogue_up.webp",
-        "w": 107,
-        "h": 228,
-        "footX": 55,
-        "footY": 225,
-        "cssH": 76.1
-      },
-      "rogue_up_boarhide_vest": {
-        "file": "rogue_up_boarhide_vest.webp",
-        "w": 107,
-        "h": 228,
-        "footX": 55,
-        "footY": 225,
-        "cssH": 76.1
-      },
-      "rogue_up_whetstone_gloves": {
-        "file": "rogue_up_whetstone_gloves.webp",
-        "w": 107,
-        "h": 228,
-        "footX": 55,
-        "footY": 225,
-        "cssH": 76.1
-      },
-      "rogue_up_bog_boots": {
-        "file": "rogue_up_bog_boots.webp",
-        "w": 107,
-        "h": 228,
-        "footX": 55,
-        "footY": 225,
-        "cssH": 76.1
-      },
-      "rogue_up_waders": {
-        "file": "rogue_up_waders.webp",
-        "w": 107,
-        "h": 228,
-        "footX": 55,
-        "footY": 225,
-        "cssH": 76.1
-      },
-      "rogue_up_salt_charm": {
-        "file": "rogue_up_salt_charm.webp",
-        "w": 107,
-        "h": 228,
-        "footX": 55,
-        "footY": 225,
-        "cssH": 76.1
-      },
-      "rogue_up_bog_lantern": {
-        "file": "rogue_up_bog_lantern.webp",
-        "w": 107,
-        "h": 228,
-        "footX": 55,
-        "footY": 225,
-        "cssH": 76.1
-      },
-      "rogue_up_beaked_mask": {
-        "file": "rogue_up_beaked_mask.webp",
-        "w": 107,
-        "h": 228,
-        "footX": 55,
-        "footY": 225,
-        "cssH": 76.1
-      },
-      "rogue_up_ash_cloak": {
-        "file": "rogue_up_ash_cloak.webp",
-        "w": 107,
-        "h": 228,
-        "footX": 55,
-        "footY": 225,
-        "cssH": 76.1
-      },
-      "rogue_down": {
-        "file": "rogue_down.webp",
-        "w": 108,
-        "h": 230,
-        "footX": 56,
-        "footY": 225,
-        "cssH": 76.6
-      },
-      "rogue_down_boarhide_vest": {
-        "file": "rogue_down_boarhide_vest.webp",
-        "w": 108,
-        "h": 230,
-        "footX": 56,
-        "footY": 225,
-        "cssH": 76.6
-      },
-      "rogue_down_whetstone_gloves": {
-        "file": "rogue_down_whetstone_gloves.webp",
-        "w": 108,
-        "h": 230,
-        "footX": 56,
-        "footY": 225,
-        "cssH": 76.6
-      },
-      "rogue_down_bog_boots": {
-        "file": "rogue_down_bog_boots.webp",
-        "w": 108,
-        "h": 230,
-        "footX": 56,
-        "footY": 225,
-        "cssH": 76.6
-      },
-      "rogue_down_waders": {
-        "file": "rogue_down_waders.webp",
-        "w": 108,
-        "h": 230,
-        "footX": 56,
-        "footY": 225,
-        "cssH": 76.6
-      },
-      "rogue_down_salt_charm": {
-        "file": "rogue_down_salt_charm.webp",
-        "w": 108,
-        "h": 230,
-        "footX": 56,
-        "footY": 225,
-        "cssH": 76.6
-      },
-      "rogue_down_bog_lantern": {
-        "file": "rogue_down_bog_lantern.webp",
-        "w": 108,
-        "h": 230,
-        "footX": 56,
-        "footY": 225,
-        "cssH": 76.6
-      },
-      "rogue_down_silver_medallion": {
-        "file": "rogue_down_silver_medallion.webp",
-        "w": 108,
-        "h": 230,
-        "footX": 56,
-        "footY": 225,
-        "cssH": 76.6
-      },
-      "rogue_down_beaked_mask": {
-        "file": "rogue_down_beaked_mask.webp",
-        "w": 108,
-        "h": 230,
-        "footX": 56,
-        "footY": 225,
-        "cssH": 76.6
-      },
-      "rogue_down_ash_cloak": {
-        "file": "rogue_down_ash_cloak.webp",
-        "w": 108,
-        "h": 230,
-        "footX": 56,
-        "footY": 225,
-        "cssH": 76.6
-      },
       "fist_hunter": {
         "file": "fist_hunter.webp",
         "w": 34,
@@ -739,14 +275,478 @@
         "footX": 17,
         "footY": 17,
         "cssH": 11.0
+      },
+      "rogue": {
+        "file": "rogue.webp",
+        "w": 175,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_boarhide_vest": {
+        "file": "rogue_boarhide_vest.webp",
+        "w": 175,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_whetstone_gloves": {
+        "file": "rogue_whetstone_gloves.webp",
+        "w": 175,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_bog_boots": {
+        "file": "rogue_bog_boots.webp",
+        "w": 175,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_waders": {
+        "file": "rogue_waders.webp",
+        "w": 175,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_salt_charm": {
+        "file": "rogue_salt_charm.webp",
+        "w": 175,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_bog_lantern": {
+        "file": "rogue_bog_lantern.webp",
+        "w": 175,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_silver_medallion": {
+        "file": "rogue_silver_medallion.webp",
+        "w": 175,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_beaked_mask": {
+        "file": "rogue_beaked_mask.webp",
+        "w": 175,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_ash_cloak": {
+        "file": "rogue_ash_cloak.webp",
+        "w": 175,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_up": {
+        "file": "rogue_up.webp",
+        "w": 165,
+        "h": 228,
+        "footX": 116,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_up_boarhide_vest": {
+        "file": "rogue_up_boarhide_vest.webp",
+        "w": 165,
+        "h": 228,
+        "footX": 116,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_up_whetstone_gloves": {
+        "file": "rogue_up_whetstone_gloves.webp",
+        "w": 165,
+        "h": 228,
+        "footX": 116,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_up_bog_boots": {
+        "file": "rogue_up_bog_boots.webp",
+        "w": 165,
+        "h": 228,
+        "footX": 116,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_up_waders": {
+        "file": "rogue_up_waders.webp",
+        "w": 165,
+        "h": 228,
+        "footX": 116,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_up_salt_charm": {
+        "file": "rogue_up_salt_charm.webp",
+        "w": 165,
+        "h": 228,
+        "footX": 116,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_up_bog_lantern": {
+        "file": "rogue_up_bog_lantern.webp",
+        "w": 165,
+        "h": 228,
+        "footX": 116,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_up_beaked_mask": {
+        "file": "rogue_up_beaked_mask.webp",
+        "w": 165,
+        "h": 228,
+        "footX": 116,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_up_ash_cloak": {
+        "file": "rogue_up_ash_cloak.webp",
+        "w": 165,
+        "h": 228,
+        "footX": 116,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "rogue_down": {
+        "file": "rogue_down.webp",
+        "w": 176,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "rogue_down_boarhide_vest": {
+        "file": "rogue_down_boarhide_vest.webp",
+        "w": 176,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "rogue_down_whetstone_gloves": {
+        "file": "rogue_down_whetstone_gloves.webp",
+        "w": 176,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "rogue_down_bog_boots": {
+        "file": "rogue_down_bog_boots.webp",
+        "w": 176,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "rogue_down_waders": {
+        "file": "rogue_down_waders.webp",
+        "w": 176,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "rogue_down_salt_charm": {
+        "file": "rogue_down_salt_charm.webp",
+        "w": 176,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "rogue_down_bog_lantern": {
+        "file": "rogue_down_bog_lantern.webp",
+        "w": 176,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "rogue_down_silver_medallion": {
+        "file": "rogue_down_silver_medallion.webp",
+        "w": 176,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "rogue_down_beaked_mask": {
+        "file": "rogue_down_beaked_mask.webp",
+        "w": 176,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "rogue_down_ash_cloak": {
+        "file": "rogue_down_ash_cloak.webp",
+        "w": 176,
+        "h": 228,
+        "footX": 120,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "firekeeper": {
+        "file": "firekeeper.webp",
+        "w": 122,
+        "h": 228,
+        "footX": 69,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "firekeeper_boarhide_vest": {
+        "file": "firekeeper_boarhide_vest.webp",
+        "w": 122,
+        "h": 228,
+        "footX": 69,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "firekeeper_whetstone_gloves": {
+        "file": "firekeeper_whetstone_gloves.webp",
+        "w": 122,
+        "h": 228,
+        "footX": 69,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "firekeeper_bog_boots": {
+        "file": "firekeeper_bog_boots.webp",
+        "w": 122,
+        "h": 228,
+        "footX": 69,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "firekeeper_waders": {
+        "file": "firekeeper_waders.webp",
+        "w": 122,
+        "h": 228,
+        "footX": 69,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "firekeeper_salt_charm": {
+        "file": "firekeeper_salt_charm.webp",
+        "w": 122,
+        "h": 228,
+        "footX": 69,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "firekeeper_bog_lantern": {
+        "file": "firekeeper_bog_lantern.webp",
+        "w": 122,
+        "h": 228,
+        "footX": 69,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "firekeeper_silver_medallion": {
+        "file": "firekeeper_silver_medallion.webp",
+        "w": 122,
+        "h": 228,
+        "footX": 69,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "firekeeper_beaked_mask": {
+        "file": "firekeeper_beaked_mask.webp",
+        "w": 122,
+        "h": 228,
+        "footX": 69,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "firekeeper_ash_cloak": {
+        "file": "firekeeper_ash_cloak.webp",
+        "w": 122,
+        "h": 228,
+        "footX": 69,
+        "footY": 225,
+        "cssH": 76.1
+      },
+      "firekeeper_down": {
+        "file": "firekeeper_down.webp",
+        "w": 121,
+        "h": 228,
+        "footX": 65,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "firekeeper_down_boarhide_vest": {
+        "file": "firekeeper_down_boarhide_vest.webp",
+        "w": 121,
+        "h": 228,
+        "footX": 65,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "firekeeper_down_whetstone_gloves": {
+        "file": "firekeeper_down_whetstone_gloves.webp",
+        "w": 121,
+        "h": 228,
+        "footX": 65,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "firekeeper_down_bog_boots": {
+        "file": "firekeeper_down_bog_boots.webp",
+        "w": 121,
+        "h": 228,
+        "footX": 65,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "firekeeper_down_waders": {
+        "file": "firekeeper_down_waders.webp",
+        "w": 121,
+        "h": 228,
+        "footX": 65,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "firekeeper_down_salt_charm": {
+        "file": "firekeeper_down_salt_charm.webp",
+        "w": 121,
+        "h": 228,
+        "footX": 65,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "firekeeper_down_bog_lantern": {
+        "file": "firekeeper_down_bog_lantern.webp",
+        "w": 121,
+        "h": 228,
+        "footX": 65,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "firekeeper_down_silver_medallion": {
+        "file": "firekeeper_down_silver_medallion.webp",
+        "w": 121,
+        "h": 228,
+        "footX": 65,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "firekeeper_down_beaked_mask": {
+        "file": "firekeeper_down_beaked_mask.webp",
+        "w": 121,
+        "h": 228,
+        "footX": 65,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "firekeeper_down_ash_cloak": {
+        "file": "firekeeper_down_ash_cloak.webp",
+        "w": 121,
+        "h": 228,
+        "footX": 65,
+        "footY": 225,
+        "cssH": 76.0
+      },
+      "firekeeper_up": {
+        "file": "firekeeper_up.webp",
+        "w": 110,
+        "h": 230,
+        "footX": 56,
+        "footY": 225,
+        "cssH": 76.5
+      },
+      "firekeeper_up_boarhide_vest": {
+        "file": "firekeeper_up_boarhide_vest.webp",
+        "w": 110,
+        "h": 230,
+        "footX": 56,
+        "footY": 225,
+        "cssH": 76.5
+      },
+      "firekeeper_up_whetstone_gloves": {
+        "file": "firekeeper_up_whetstone_gloves.webp",
+        "w": 110,
+        "h": 230,
+        "footX": 56,
+        "footY": 225,
+        "cssH": 76.5
+      },
+      "firekeeper_up_bog_boots": {
+        "file": "firekeeper_up_bog_boots.webp",
+        "w": 110,
+        "h": 230,
+        "footX": 56,
+        "footY": 225,
+        "cssH": 76.5
+      },
+      "firekeeper_up_waders": {
+        "file": "firekeeper_up_waders.webp",
+        "w": 110,
+        "h": 230,
+        "footX": 56,
+        "footY": 225,
+        "cssH": 76.5
+      },
+      "firekeeper_up_salt_charm": {
+        "file": "firekeeper_up_salt_charm.webp",
+        "w": 110,
+        "h": 230,
+        "footX": 56,
+        "footY": 225,
+        "cssH": 76.5
+      },
+      "firekeeper_up_bog_lantern": {
+        "file": "firekeeper_up_bog_lantern.webp",
+        "w": 110,
+        "h": 230,
+        "footX": 56,
+        "footY": 225,
+        "cssH": 76.5
+      },
+      "firekeeper_up_beaked_mask": {
+        "file": "firekeeper_up_beaked_mask.webp",
+        "w": 110,
+        "h": 230,
+        "footX": 56,
+        "footY": 225,
+        "cssH": 76.5
+      },
+      "firekeeper_up_ash_cloak": {
+        "file": "firekeeper_up_ash_cloak.webp",
+        "w": 110,
+        "h": 230,
+        "footX": 56,
+        "footY": 225,
+        "cssH": 76.5
       }
     },
     "looks": {
       "swordsman": {
         "side": {
           "front": {
-            "x": 144,
-            "y": 148
+            "x": 143,
+            "y": 144
           },
           "back": {
             "x": 18,
@@ -755,8 +755,8 @@
         },
         "up": {
           "front": {
-            "x": 136,
-            "y": 152
+            "x": 135,
+            "y": 148
           },
           "back": {
             "x": 14,
@@ -765,8 +765,8 @@
         },
         "down": {
           "front": {
-            "x": 135,
-            "y": 149
+            "x": 134,
+            "y": 145
           },
           "back": {
             "x": 14,
@@ -777,64 +777,64 @@
       "firekeeper": {
         "side": {
           "front": {
-            "x": 118,
-            "y": 147
+            "x": 109,
+            "y": 126
           },
           "back": {
-            "x": 11,
-            "y": 148
-          }
-        },
-        "up": {
-          "front": {
-            "x": 107,
-            "y": 145
-          },
-          "back": {
-            "x": 11,
-            "y": 145
+            "x": 15,
+            "y": 142
           }
         },
         "down": {
           "front": {
-            "x": 106,
-            "y": 147
+            "x": 110,
+            "y": 126
           },
           "back": {
-            "x": 12,
-            "y": 148
+            "x": 15,
+            "y": 134
+          }
+        },
+        "up": {
+          "front": {
+            "x": 104,
+            "y": 127
+          },
+          "back": {
+            "x": 9,
+            "y": 133
           }
         }
       },
       "rogue": {
         "side": {
           "front": {
-            "x": 114,
-            "y": 145
+            "x": 149,
+            "y": 126
           },
           "back": {
-            "x": 12,
-            "y": 147
-          }
-        },
-        "up": {
-          "front": {
-            "x": 100,
-            "y": 145
-          },
-          "back": {
-            "x": 9,
-            "y": 145
+            "x": 65,
+            "y": 146
           }
         },
         "down": {
           "front": {
-            "x": 100,
-            "y": 146
+            "x": 149,
+            "y": 126
           },
           "back": {
-            "x": 9,
-            "y": 147
+            "x": 66,
+            "y": 144
+          }
+        },
+        "up": {
+          "front": {
+            "x": 146,
+            "y": 126
+          },
+          "back": {
+            "x": 67,
+            "y": 141
           }
         }
       }
@@ -865,5 +865,4 @@
   if (!NS.SpriteData) return;
   for (var name in add.sprites) NS.SpriteData.sprites[name] = add.sprites[name];
   NS.SpriteData.looks = add.looks;
-  NS.SpriteData.fists = add.fists;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

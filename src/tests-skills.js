@@ -126,7 +126,7 @@
           m.energy = -500;
         });
         var res = Engine.stepTurn(s, Z);
-        eq(ms[0].burnTurns, 1, 'burns');
+        eq(ms[0].burnTurns, 2, 'burns: 1 turn, +1 from Emberborn');
         eq(ms[1].hp, 60 - Math.round(Engine.getStats(s.player).fireDamage * 0.6), 'fire damage');
         eq(ms[2].hp, 60, 'two tiles away is safe');
         eq(s.player.stamina, 6, '13 - 7');
@@ -134,7 +134,7 @@
       }
     },
     {
-      name: 'Skills: Crossbowman fan fires up to three bolts without loading',
+      name: 'Skills: Crossbowman fan fires three bolts without spending or dropping any',
       run: function () {
         var s = arena('crossbowman');
         var ms = [put(s, 'wolf', 10, 7, 60), put(s, 'wolf', 10, 5, 60), put(s, 'wolf', 10, 9, 60)];
@@ -145,17 +145,22 @@
         ms.forEach(function (m) {
           eq(m.hp < 60, true, m.id + ' hit');
         });
-        eq(s.player.bolts, 7, 'three from the quiver');
+        eq([s.player.bolts, s.player.boltsFire, s.player.boltsBarbed].join(), '10,3,3', 'quiver untouched');
         eq(s.player.crossbowLoaded, true, 'crossbow stays loaded');
-        s.player.stamina = 10;
+        eq(s.map.items.length, 0, 'no free bolts to pick up');
+        // Works with an empty quiver and an empty crossbow, again and again, for stamina only
         s.player.crossbowLoaded = false;
+        s.player.loadedBolt = null;
         s.player.bolts = s.player.boltsFire = s.player.boltsBarbed = 0;
-        eq(Engine.stepTurn(s, Z).acted, false, 'no bolts');
-        var one = arena('crossbowman');
-        one.player.bolts = one.player.boltsFire = one.player.boltsBarbed = 0;
-        var side = put(one, 'wolf', 10, 5, 60, { energy: -500 });
-        Engine.stepTurn(one, Z);
-        eq(side.hp < 60, true, 'the last bolt goes to the enemy');
+        for (var i = 0; i < 5; i++) {
+          var hp = ms[0].hp = 60;
+          ms[0].energy = -500;
+          s.player.stamina = 10;
+          eq(Engine.stepTurn(s, Z).acted, true, 'no bolts needed');
+          eq(ms[0].hp < hp, true, 'still hits');
+          eq(s.player.stamina, 5, 'five stamina');
+        }
+        eq(s.player.bolts + s.map.items.length, 0, 'made no bolts');
       }
     },
     {
@@ -358,7 +363,7 @@
 
         eq(lost(go('firekeeper', ['ring_wide'], at([[9, 7], [9, 9], [8, 7]])).ms[1]) > 0, true, 'two tiles');
         r = go('firekeeper', ['ring_burn'], at([[8, 7]]));
-        eq(r.ms[0].burnTurns, 2, 'burn');
+        eq(r.ms[0].burnTurns, 3, 'burn: 2 turns, +1 from Emberborn');
         eq(go('firekeeper', [], at([[8, 7]])).spent - go('firekeeper', ['ring_cheap'], at([[8, 7]])).spent, 1, 'cheaper');
         eq(go('firekeeper', ['ring_push'], at([[8, 7]])).ms[0].x, 9, 'thrown back');
 
@@ -368,19 +373,7 @@
         weak = lost(go('crossbowman', [], at([[9, 7]])).ms[0]);
         eq(lost(go('crossbowman', ['volley_heavy'], at([[9, 7]])).ms[0]) > weak * 1.15, true, 'heavier');
         eq(go('crossbowman', ['volley_pin'], at([[9, 7]])).ms[0].pinnedTurns > 0, true, 'pinned');
-        function bolts(ups) {
-          var had;
-          var out = go('crossbowman', ups, function (s) {
-            s.player.bolts = 9;
-            had = 9;
-            return at([[9, 7]])(s);
-          });
-          var shots = out.events.filter(function (e) { return e.type === 'projectile'; }).length;
-          var floor = out.s.map.items.length;
-          return [had - out.s.player.bolts, shots, floor <= 1].join();
-        }
-        eq(bolts(['volley_thrift']), '1,3,true', 'one bolt, three shots, at most one to pick up');
-        eq(bolts([]).slice(0, 3), '3,3', 'three bolts without it');
+        eq(go('crossbowman', [], at([[9, 7]])).spent - go('crossbowman', ['volley_thrift'], at([[9, 7]])).spent, 1, 'light trigger');
       }
     },
     {

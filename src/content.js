@@ -58,14 +58,17 @@
   ];
 
   var REWARDS = [
-    '42 chipped groats & a jar of pickled garlic',
+    '30 chipped groats & a jar of pickled garlic',
     '55 silver-washed coins & one uncursed turnip',
     '38 groats, half a smoked goose & dry wool socks',
     '60 groats (minus the wooden bridge toll)',
     '48 groats & a tallow candle that stays lit in rain'
   ];
 
-  var REWARD_COINS = [42, 55, 38, 60, 48];
+  var REWARD_COINS = [30, 55, 38, 60, 48];
+  // What comes with the coins at the first village. Fewer coins, better gift: each contract is
+  // worth about 60 coins at shop prices, so rerolling is a choice and not a hunt for the biggest number.
+  var REWARD_GIFTS = [{ armor: 1 }, { maxHp: 2 }, { maxHp: 6 }, null, { vision: 1 }];
 
   var AREAS = [
     {
@@ -238,7 +241,8 @@
     smithStunActions: 2,
     troughCount: 4,
     troughMinDist: 5,
-    troughRefillTurns: 14
+    troughRefillTurns: 14,
+    cisternWetTurns: 3
   };
 
   var MONSTERS = {
@@ -651,6 +655,26 @@
       forestOnly: true,
       summary: 'Burning ground hurts half (rounded up); +1 Armor.',
       effects: { armor: 1, groundFireHalf: true }
+    },
+    {
+      id: 'quenched_tongs',
+      name: 'Quenched Tongs',
+      slot: 'Tool',
+      slotKey: 'tool',
+      glyph: 'Q',
+      forestOnly: true,
+      summary: 'Swapping blades restores +1 stamina and adds +4 melee damage (2t).',
+      effects: { swapMeleeBonus: 4, swapStamina: 1 }
+    },
+    {
+      id: 'charcoal_ward',
+      name: 'Charcoal Ward',
+      slot: 'Ward',
+      slotKey: 'ward',
+      glyph: 'V',
+      forestOnly: true,
+      summary: '+1 Armor; stepping onto freshly extinguished ash restores +1 stamina (once per tile).',
+      effects: { armor: 1, ashSteppingStamina: 1 }
     }
   ];
 
@@ -740,6 +764,7 @@
     GAME_TITLE: GAME_TITLE,
     GAME_SUBTITLE: GAME_SUBTITLE,
     REWARD_COINS: REWARD_COINS,
+    REWARD_GIFTS: REWARD_GIFTS,
     AREAS: AREAS,
     SHOP: SHOP,
     FLOOR_NOTES: FLOOR_NOTES,

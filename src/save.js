@@ -6,6 +6,10 @@
   var Content = NS.Content || (typeof require === 'function' ? require('./content.js') : null);
   var Progress = NS.Progress || (typeof require === 'function' ? require('./progress.js') : null);
   var Engine = NS.Engine || (typeof require === 'function' ? require('./engine.js') : null);
+  var Curses = NS.Curses || (typeof require === 'function' ? require('./curses.js') : null);
+  var Elites = NS.Elites || (typeof require === 'function' ? require('./elites.js') : null);
+  var Shrine2 = NS.Shrine2 || (typeof require === 'function' ? require('./shrine2.js') : null);
+  var Cutscenes = NS.Cutscenes || (typeof require === 'function' ? require('./cutscenes.js') : null);
 
   var SAVE_STORAGE_KEY = 'ash_bogiron_save_v1';
   var SAVE_FORMAT = 'ash_bogiron_save';
@@ -14,6 +18,7 @@
     playing: true,
     levelup: true,
     waypoint: true,
+    shrine2: true,
     village: true,
     route: true
   };
@@ -58,6 +63,15 @@
     return out;
   }
 
+  // Elite marks of a monster or of the ash pile it left; unknown affixes are dropped
+  function copyEliteFields(from, to) {
+    if (!Elites.getAffix(from)) return;
+    to.elite = from.elite;
+    if (isFiniteInt(from.eliteArmor) && from.eliteArmor > 0) to.eliteArmor = from.eliteArmor;
+    if (isFiniteInt(from.eliteCoins) && from.eliteCoins > 0) to.eliteCoins = from.eliteCoins;
+    if (from.fireImmune) to.fireImmune = true;
+  }
+
   function cloneMonsterForSave(m) {
     var out = {
       id: m.id,
@@ -89,6 +103,8 @@
     if (typeof m.aimCooldown === 'number') out.aimCooldown = m.aimCooldown;
     if (m.veteran) out.veteran = true;
     if (m.pack) out.pack = true;
+    copyEliteFields(m, out);
+    if (m.bloodMoonApplied) out.bloodMoonApplied = true;
     if (m.kind === 'leech') {
       out.latched = !!m.latched;
       out.latchCooldown = m.latchCooldown || 0;
@@ -479,6 +495,22 @@
       }
     };
 
+    var curses = Curses.getActiveCurses(state);
+    if (curses.length > 0) payload.curses = curses;
+    if (state.shrine2Used) payload.shrine2Used = true;
+    if (state.riskyForestRewarded) payload.riskyForestRewarded = true;
+    if (Cutscenes && state.seenCutscenes) {
+      var seenClean = Cutscenes.sanitizeSeen(state.seenCutscenes);
+      if (Object.keys(seenClean).length > 0) payload.seenCutscenes = seenClean;
+    }
+    // The cards are rebuilt from the player on load, so only the open altar itself is kept
+    if (state.status === 'shrine2' && state.pendingShrine2) {
+      payload.pendingShrine2 = { floor: state.floor };
+      if (state.pendingShrine2.stage === 'pact_pick') payload.pendingShrine2.stage = 'pact_pick';
+    }
+    ['braceTurns', 'steelBonus', 'silverBonus', 'wetTurns'].forEach(function (k) {
+      if (isFiniteInt(p[k]) && p[k] > 0) payload.player[k] = p[k];
+    });
     if (hasRouteBonusPaid) {
       payload.routeBonusPaid = routeBonusPaidCopy;
     }
@@ -497,9 +529,24 @@
     if (map.fire) {
       payload.map.fire = packUint8Digits(map.fire);
     }
+    if (map.charred) {
+      var hasCharred = false;
+      for (var chIdx = 0; chIdx < map.charred.length; chIdx++) {
+        if (map.charred[chIdx] > 0) {
+          hasCharred = true;
+          break;
+        }
+      }
+      if (hasCharred) payload.map.charred = packUint8Digits(map.charred);
+    }
+    if (Array.isArray(map.cisterns) && map.cisterns.length > 0) {
+      payload.map.cisterns = map.cisterns.map(function (cs) {
+        return { x: cs.x, y: cs.y, visited: !!cs.visited };
+      });
+    }
     if (Array.isArray(map.ashPiles) && map.ashPiles.length > 0) {
       payload.map.ashPiles = map.ashPiles.map(function (ap) {
-        return {
+        var pile = {
           id: ap.id,
           x: ap.x,
           y: ap.y,
@@ -509,6 +556,8 @@
           speed: ap.speed,
           xp: ap.xp
         };
+        copyEliteFields(ap, pile);
+        return pile;
       });
     }
     if (Array.isArray(map.troughs) && map.troughs.length > 0) {
@@ -519,6 +568,7 @@
     if (isFiniteInt(upg.lantern_glass) && upg.lantern_glass > 0) {
       payload.player.upgrades.lantern_glass = upg.lantern_glass;
     }
+    if (isFiniteInt(upg.candle) && upg.candle > 0) payload.player.upgrades.candle = upg.candle;
     if (isFiniteInt(p.stubbornUsedFloor)) {
       payload.player.stubbornUsedFloor = p.stubbornUsedFloor;
     }
@@ -646,6 +696,11 @@
       fire = unpackUint8Digits(m.fire, tileCount, 9);
       if (!fire) return null;
     }
+    var charred = null;
+    if (m.charred !== undefined && m.charred !== null) {
+      charred = unpackUint8Digits(m.charred, tileCount, 2);
+      if (!charred) return null;
+    }
     if (!Array.isArray(m.items) || !Array.isArray(m.monsters) || !Array.isArray(m.rooms)) return null;
     if (!m.startPos || !isFiniteInt(m.startPos.x) || !isFiniteInt(m.startPos.y)) return null;
 
@@ -723,6 +778,8 @@
         relicId: wpRelic
       };
     }
+
+    if (data.status === 'shrine2' && (!data.pendingShrine2 || data.floor !== Shrine2.SHRINED_FLOOR)) return null;
 
     // Validate village data when status === 'village' or 'route'
     var village = null;
@@ -818,6 +875,8 @@
         lastAction: rawM.lastAction || null
       };
       if (rawM.pack) mon.pack = true;
+      copyEliteFields(rawM, mon);
+      if (rawM.bloodMoonApplied) mon.bloodMoonApplied = true;
       if (rawM.kind === 'boss' || rawM.isBoss) {
         mon.size = isFiniteInt(rawM.size) ? rawM.size : 2;
         mon.phase = isFiniteInt(rawM.phase) ? rawM.phase : 1;
@@ -1131,6 +1190,7 @@
           })
         : [],
       rng: RNG.fromState(data.seed, data.rngState),
+      curses: Curses.getActiveCurses(data),
       floorSeeds: data.floorSeeds.slice(),
       contract: {
         villageIndex: c.villageIndex,
@@ -1160,6 +1220,10 @@
       status: data.status,
       waypointDone: restoredWaypointDone,
       pendingWaypoint: pendingWaypoint,
+      shrine2Used: !!data.shrine2Used,
+      pendingShrine2: null,
+      riskyForestRewarded: !!data.riskyForestRewarded,
+      seenCutscenes: Cutscenes ? Cutscenes.sanitizeSeen(data.seenCutscenes) : {},
       meritAwarded: false,
       causeOfDeath: null,
       causeOfDeathInfo: null,
@@ -1256,6 +1320,20 @@
     if (fire) {
       restored.map.fire = fire;
     }
+    if (charred) {
+      restored.map.charred = charred;
+    } else if (grass || fire) {
+      restored.map.charred = new Uint8Array(tileCount);
+    }
+    if (Array.isArray(m.cisterns)) {
+      var cisternsOut = [];
+      for (var csi = 0; csi < m.cisterns.length; csi++) {
+        var rawCs = m.cisterns[csi];
+        if (!rawCs || typeof rawCs !== 'object' || !isFiniteInt(rawCs.x) || !isFiniteInt(rawCs.y)) return null;
+        cisternsOut.push({ x: rawCs.x, y: rawCs.y, visited: !!rawCs.visited });
+      }
+      restored.map.cisterns = cisternsOut;
+    }
     if (Array.isArray(m.ashPiles)) {
       var ashPilesOut = [];
       for (var api = 0; api < m.ashPiles.length; api++) {
@@ -1271,6 +1349,7 @@
           speed: isFiniteInt(rawAp.speed) ? rawAp.speed : 100,
           xp: isFiniteInt(rawAp.xp) ? rawAp.xp : 55
         });
+        copyEliteFields(rawAp, ashPilesOut[ashPilesOut.length - 1]);
       }
       restored.map.ashPiles = ashPilesOut;
     }
@@ -1293,6 +1372,7 @@
     if (isFiniteInt(upg.lantern_glass) && upg.lantern_glass > 0) {
       restored.player.upgrades.lantern_glass = upg.lantern_glass;
     }
+    if (isFiniteInt(upg.candle) && upg.candle > 0) restored.player.upgrades.candle = upg.candle;
     if (isFiniteInt(p.stubbornUsedFloor)) {
       restored.player.stubbornUsedFloor = p.stubbornUsedFloor;
     }
@@ -1309,6 +1389,16 @@
         data.areas[1].id === 'drowned_marsh';
       if (!isLegacyV12Route) {
         restored.areas = data.areas;
+      }
+    }
+
+    ['braceTurns', 'steelBonus', 'silverBonus', 'wetTurns'].forEach(function (k) {
+      if (isFiniteInt(p[k]) && p[k] > 0) restored.player[k] = p[k];
+    });
+    if (data.status === 'shrine2') {
+      restored.pendingShrine2 = Shrine2.buildShrine2Offer(restored);
+      if (data.pendingShrine2 && data.pendingShrine2.stage === 'pact_pick') {
+        restored.pendingShrine2.stage = 'pact_pick';
       }
     }
 

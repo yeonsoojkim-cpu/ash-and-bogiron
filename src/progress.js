@@ -3,6 +3,7 @@
 
   var NS = (root.AshBogiron = root.AshBogiron || {});
   var Storage = NS.Storage || (typeof require === 'function' ? require('./storage.js') : null);
+  var Curses = NS.Curses || (typeof require === 'function' ? require('./curses.js') : null);
 
   // Tunable progression numbers (all in one place)
   var MERIT_CONFIG = {
@@ -267,6 +268,10 @@
       kills: state.kills,
       bossesSlain: state.bossesSlain || 0
     });
+
+    var cursed = Math.round(breakdown.total * Curses.getMeritMultiplier(state));
+    breakdown.cursePoints = cursed - breakdown.total;
+    breakdown.total = cursed;
 
     // Tries after a checkpoint only earn what goes beyond the run's best so far
     var alreadyPaid = Math.max(0, parseInt(state.meritPaid, 10) || 0);
