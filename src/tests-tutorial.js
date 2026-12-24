@@ -1003,6 +1003,7 @@
     },
     {
       name: 'Floors 2-8 map hashes unchanged compared with pre-edit baseline',
+      plainFloors: true, // checks the floors underneath, without the added packs
       run: function () {
         var payloads = [];
         for (var s = 1; s <= 10; s++) {
@@ -1145,7 +1146,12 @@
       var t = TESTS[i];
       var start = Date.now();
       try {
-        t.run();
+        if (t.plainFloors) NS.Packs.CONFIG.enabled = false;
+        try {
+          t.run();
+        } finally {
+          NS.Packs.CONFIG.enabled = true;
+        }
         passed++;
         results.push({ name: t.name, ok: true, ms: Date.now() - start });
       } catch (err) {

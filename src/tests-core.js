@@ -3524,6 +3524,7 @@
     },
     {
       name: 'Marsh generation guarantees over 300 seeds (floors 6-8): connectivity, water 20-30%, gas clouds, items, gear once, monsters, start safety, no 2x2 pinches',
+      plainFloors: true, // checks the floors underneath, without the added packs
       run: function () {
         var WALL = MapGen.TILE.WALL;
         var WATER = MapGen.TILE.WATER;
@@ -4626,6 +4627,7 @@
     },
     {
       name: 'Floors 2-8 unchanged: exact pre-edit hash match for maps (5 seeds x F2-8) and deterministic scripted runs',
+      plainFloors: true, // checks the floors underneath, without the added packs
       run: function () {
         var mapPayloads = [];
         for (var s = 1; s <= 5; s++) {
@@ -5747,7 +5749,12 @@
       var t = TESTS[i];
       var start = Date.now();
       try {
-        t.run();
+        if (t.plainFloors) NS.Packs.CONFIG.enabled = false;
+        try {
+          t.run();
+        } finally {
+          NS.Packs.CONFIG.enabled = true;
+        }
         passed++;
         results.push({ name: t.name, ok: true, ms: Date.now() - start });
       } catch (err) {

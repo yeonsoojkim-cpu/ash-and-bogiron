@@ -120,6 +120,38 @@
   }
 
   /**
+   * Live guide for the third boss. Returns null, or { step: 1-4, cooledTurns, needSteel }:
+   * 1 stand next to a full trough, 2 wait for his mark, 3 get off the marked ground, 4 hit him while cooled.
+   */
+  function getSmithGuide(state) {
+    if (!state || state.status !== 'playing' || !state.map || !state.player || !state.map.troughs) return null;
+    var p = state.player;
+    var boss = null;
+    for (var i = 0; i < state.map.monsters.length; i++) {
+      var m = state.map.monsters[i];
+      if (m.kind === 'smith' && m.hp > 0) boss = m;
+    }
+    if (!boss || !(boss.awake || Engine.isMonsterVisible(state, boss))) return null;
+    var step = 1;
+    if ((boss.cooledTurns || 0) > 0) {
+      step = 4;
+    } else if (
+      (state.pendingBursts || []).some(function (b) {
+        return b.kind === 'smith_slam';
+      })
+    ) {
+      step = 3;
+    } else if (
+      state.map.troughs.some(function (tr) {
+        return !(tr.refillTurns > 0) && Math.max(Math.abs(tr.x - p.x), Math.abs(tr.y - p.y)) === 1;
+      })
+    ) {
+      step = 2;
+    }
+    return { step: step, cooledTurns: boss.cooledTurns || 0, needSteel: p.blade !== 'steel' };
+  }
+
+  /**
    * Counts distinct visible living non-mist monsters that would be hit by
    * Hearthspark fire right now.
    */
@@ -355,6 +387,7 @@
   }
 
   NS.Hints = {
+    getSmithGuide: getSmithGuide,
     getEnemySwordHint: getEnemySwordHint,
     applyRunHints: applyRunHints,
     countVisibleEnemiesInFireCone: countVisibleEnemiesInFireCone,

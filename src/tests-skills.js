@@ -9,6 +9,9 @@
   var Input = NS.Input || (req ? req('./input.js') : null);
   var Save = NS.Save || (req ? req('./save.js') : null);
   var Tutorial = NS.Tutorial || (req ? req('./tutorial.js') : null);
+  var Packs = NS.Packs || (req ? req('./packs.js') : null);
+  var Hints = NS.Hints || (req ? req('./hints.js') : null);
+  var Smith = NS.Smith || (req ? req('./smith.js') : null);
   var I18n = NS.I18n || (req ? req('./i18n.js') : null);
 
   function eq(a, b, msg) {
@@ -118,7 +121,7 @@
         });
         var res = Engine.stepTurn(s, Z);
         eq(ms[0].burnTurns, 1, 'burns');
-        eq(ms[1].hp, 60 - Math.round(Engine.getStats(s.player).fireDamage * 0.75), 'fire damage');
+        eq(ms[1].hp, 60 - Math.round(Engine.getStats(s.player).fireDamage * 0.6), 'fire damage');
         eq(ms[2].hp, 60, 'two tiles away is safe');
         eq(s.player.stamina, 6, '13 - 7');
         eq(res.events.some(function (e) { return e.type === Engine.EVENT_FIRE_AT; }), false, 'lights nothing');
@@ -191,6 +194,141 @@
             eq(I18n.t('en', key) !== key && I18n.t('ko', key) !== key, true, key);
           });
         });
+      }
+    },
+    {
+      name: 'Packs: added to finished floors over 60 seeds without touching anything else',
+      run: function () {
+        function build(seed, floor, on, road, diff) {
+          Packs.CONFIG.enabled = on;
+          var g = Engine.createGame(seed, { difficulty: diff });
+          g.routes = { drowned_marsh: road, ash_forest: road };
+          var m = Engine.buildFloorForState(g, floor);
+          Packs.CONFIG.enabled = true;
+          return { g: g, m: m };
+        }
+        var full = 0;
+        var asked = 0;
+        for (var s = 0; s < 60; s++) {
+          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].forEach(function (f) {
+            var road = s % 2 ? 'risky' : 'safe';
+            var diff = s % 5 === 0 ? 'easy' : 'normal';
+            var off = build('pk' + s, f, false, road, diff);
+            var on = build('pk' + s, f, true, road, diff);
+            var n = off.m.monsters.length;
+            eq(JSON.stringify(on.m.monsters.slice(0, n)), JSON.stringify(off.m.monsters), 'main monsters');
+            eq(JSON.stringify(on.m.items), JSON.stringify(off.m.items), 'items');
+            eq(JSON.stringify(Array.from(on.m.tiles)), JSON.stringify(Array.from(off.m.tiles)), 'tiles');
+            eq(on.g.rng.getState(), off.g.rng.getState(), 'main random stream');
+            var extra = on.m.monsters.slice(n);
+            asked += Packs.countForFloor(on.g, Engine.getCurrentArea({ floor: f, areaIndex: f < 6 ? 0 : f < 10 ? 1 : 2 }).id, f) * 3;
+            full += extra.length;
+            if ([1, 2, 5, 9, 12].indexOf(f) !== -1) eq(extra.length, 0, 'no packs on F' + f);
+            var seen = {};
+            on.m.monsters.forEach(function (m) {
+              MapGen.monsterBodyTiles(m).forEach(function (b) {
+                eq(!seen[b.x + ',' + b.y], true, 'overlap F' + f);
+                seen[b.x + ',' + b.y] = true;
+              });
+            });
+            extra.forEach(function (m) {
+              eq(m.pack && m.hp === m.maxHp && m.hp > 0, true, 'pack monster');
+              eq(on.m.tiles[MapGen.idx(m.x, m.y, on.m.width)], MapGen.TILE.FLOOR, 'dry floor');
+            });
+          });
+        }
+        eq(full >= asked * 0.97, true, 'nearly every pack fits: ' + full + '/' + asked);
+        var r = build('pkr', 7, true, 'risky');
+        eq(r.m.monsters.filter(function (m) { return m.pack; }).length, 9, 'riskier road: three packs');
+        eq(build('pkr', 7, true, 'safe', 'easy').m.monsters.filter(function (m) { return m.pack; }).length, 3, 'easy: one pack');
+        r.g.map = r.m;
+        r.g.floor = 7;
+        r.g.areaIndex = 1;
+        r.g.player.x = r.m.startPos.x;
+        r.g.player.y = r.m.startPos.y;
+        Engine.recomputeFov(r.g);
+        var back = Save.deserializeState(JSON.stringify(Save.serializeState(r.g)));
+        back = back.state || back;
+        eq(back.map.monsters.filter(function (m) { return m.pack; }).length, 9, 'saved');
+      }
+    },
+    {
+      name: 'Packs: a kill gives back 2 health, never above the maximum; other kills do not',
+      run: function () {
+        function kill(hp, pack) {
+          var s = arena('swordsman');
+          var m = put(s, 'wolf', 8, 7, 1);
+          m.pack = pack;
+          s.player.hp = hp;
+          Engine.recomputeFov(s);
+          var ev = Engine.stepTurn(s, Z).events;
+          return [s.player.hp - hp, ev.filter(function (e) { return e.type === 'heal'; }).length];
+        }
+        var max = arena('swordsman').player.maxHp;
+        eq(kill(10, true).join(), '2,1', 'pack kill');
+        eq(kill(max - 1, true).join(), '1,1', 'capped');
+        eq(kill(max, true).join(), '0,0', 'full');
+        eq(kill(10, false).join(), '0,0', 'normal kill');
+        eq(Packs.healForKill({ routes: { ash_forest: 'risky' } }, 'ash_forest'), 4, 'risky road');
+        eq(Packs.healForKill({ routes: { ash_forest: 'risky' } }, 'drowned_marsh'), 2, 'other area');
+      }
+    },
+    {
+      name: 'Boss guide: following its four steps really cools the smith',
+      run: function () {
+        var s = Engine.createGame('guide', { unlocked: ['kit_firekeeper'], kit: 'firekeeper' });
+        s.floor = 12;
+        s.areaIndex = 2;
+        s.map = Engine.buildFloorForState(s, 12);
+        var boss = s.map.monsters[0];
+        var tr = s.map.troughs[0];
+        s.player.hp = s.player.maxHp = 500;
+        s.player.x = s.map.startPos.x;
+        s.player.y = s.map.startPos.y;
+        boss.awake = true;
+        Engine.recomputeFov(s);
+        eq(Hints.getSmithGuide(s).step, 1, 'far from water');
+        // Step 1: a free tile beside the trough with room to walk away sideways
+        var W = s.map.width;
+        var spot = null;
+        var free = function (x, y) {
+          return s.map.tiles[MapGen.idx(x, y, W)] === MapGen.TILE.FLOOR && !Engine.monsterAt(s, x, y);
+        };
+        [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) {
+          var x = tr.x + d[0];
+          var y = tr.y + d[1];
+          if (!spot && free(x, y) && free(x + d[0], y + d[1]) && free(x + 2 * d[0], y + 2 * d[1])) {
+            spot = { x: x, y: y, d: d };
+          }
+        });
+        s.player.x = spot.x;
+        s.player.y = spot.y;
+        boss.x = spot.x + (spot.d[0] ? 0 : 2);
+        boss.y = spot.y + (spot.d[0] ? 2 : 0);
+        Engine.recomputeFov(s);
+        eq(Hints.getSmithGuide(s).step, 2, 'beside water');
+        for (var i = 0; i < 12 && Hints.getSmithGuide(s).step === 2; i++) Engine.stepTurn(s, { type: 'wait' });
+        eq(Hints.getSmithGuide(s).step, 3, 'he marked the ground');
+        for (var k = 0; k < 3 && Hints.getSmithGuide(s).step === 3; k++) {
+          Engine.stepTurn(s, { type: 'move', dx: spot.d[0], dy: spot.d[1] });
+        }
+        var g = Hints.getSmithGuide(s);
+        eq(g.step, 4, 'cooled');
+        eq(Smith.isSmithCooled(boss), true, 'really cooled');
+        eq(g.cooledTurns > 0, true, 'turns left');
+        boss.hp = 0;
+        eq(Hints.getSmithGuide(s), null, 'gone with the boss');
+      }
+    },
+    {
+      name: 'Skills: Fire Ring is refused, free of charge, when nothing around can burn',
+      run: function () {
+        var s = arena('firekeeper');
+        put(s, 'hound', 8, 7, 60);
+        eq(Engine.stepTurn(s, Z).acted, false, 'only a hound');
+        eq(s.player.stamina, 13, 'free');
+        put(s, 'wolf', 6, 7, 60);
+        eq(Engine.stepTurn(s, Z).acted, true, 'a wolf too');
       }
     },
     {

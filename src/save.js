@@ -88,6 +88,7 @@
     if (typeof m.nextRootWide === 'boolean') out.nextRootWide = m.nextRootWide;
     if (typeof m.aimCooldown === 'number') out.aimCooldown = m.aimCooldown;
     if (m.veteran) out.veteran = true;
+    if (m.pack) out.pack = true;
     if (m.kind === 'leech') {
       out.latched = !!m.latched;
       out.latchCooldown = m.latchCooldown || 0;
@@ -798,6 +799,7 @@
         summonCooldown: isFiniteInt(rawM.summonCooldown) ? rawM.summonCooldown : 0,
         lastAction: rawM.lastAction || null
       };
+      if (rawM.pack) mon.pack = true;
       if (rawM.kind === 'boss' || rawM.isBoss) {
         mon.size = isFiniteInt(rawM.size) ? rawM.size : 2;
         mon.phase = isFiniteInt(rawM.phase) ? rawM.phase : 1;

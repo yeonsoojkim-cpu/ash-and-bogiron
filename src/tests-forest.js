@@ -178,6 +178,7 @@
     },
     {
       name: 'Forest generation guarantees over 300 seeds for Floors 10-12 (connectivity, counts, kinds, grass, items, start safety, troughs)',
+      plainFloors: true, // checks the floors underneath, without the added packs
       run: function () {
         var FC = Content.FOREST_CONFIG;
         for (var s = 1; s <= 300; s++) {
@@ -970,6 +971,7 @@
     },
     {
       name: 'Floors 1-9 unchanged over 200 seeds (matches v12 baseline hash 339594457)',
+      plainFloors: true, // checks the floors underneath, without the added packs
       run: function () {
         var parts = [];
         for (var s = 1; s <= 200; s++) {
@@ -1215,7 +1217,12 @@
       var t = TESTS[i];
       var t0 = Date.now();
       try {
-        t.run();
+        if (t.plainFloors) NS.Packs.CONFIG.enabled = false;
+        try {
+          t.run();
+        } finally {
+          NS.Packs.CONFIG.enabled = true;
+        }
         passed++;
         results.push({ name: t.name, ok: true, ms: Date.now() - t0 });
       } catch (err) {

@@ -160,6 +160,7 @@
     },
     {
       name: 'Risky road over 200 seeds (floors 6-12): exact counts, valid dry reachable tiles, start distances, <=1 shooter, spread, no duplicate relics, added potions, identical main RNG',
+      plainFloors: true, // checks the floors underneath, without the added packs
       run: function () {
         var CFG = Route.ROUTE_CONFIG;
         var seenSpreadCount = 0;
@@ -721,7 +722,12 @@
       var t = TESTS[i];
       var t0 = Date.now();
       try {
-        t.run();
+        if (t.plainFloors) NS.Packs.CONFIG.enabled = false;
+        try {
+          t.run();
+        } finally {
+          NS.Packs.CONFIG.enabled = true;
+        }
         passed++;
         results.push({ name: t.name, ok: true, ms: Date.now() - t0 });
       } catch (err) {

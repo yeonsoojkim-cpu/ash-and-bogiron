@@ -783,6 +783,7 @@
     },
     {
       name: 'Unchanged floors, monsters, items and perk choices for a default player over 200 seeds compared with pre-edit baseline',
+      plainFloors: true, // checks the floors underneath, without the added packs
       run: function () {
         var parts = [];
         for (var s = 1; s <= 200; s++) {
@@ -1051,7 +1052,12 @@
       var t = TESTS[i];
       var start = Date.now();
       try {
-        t.run();
+        if (t.plainFloors) NS.Packs.CONFIG.enabled = false;
+        try {
+          t.run();
+        } finally {
+          NS.Packs.CONFIG.enabled = true;
+        }
         passed++;
         results.push({ name: t.name, ok: true, ms: Date.now() - start });
       } catch (err) {

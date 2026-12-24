@@ -161,6 +161,7 @@
         }
       });
     }
+    riskyEffects.push({ key: 'route.eff_extra_pack', params: {} });
     for (var pi = 0; pi < cfg.risky.extraPotionFloors.length; pi++) {
       riskyEffects.push({
         key: 'route.eff_extra_potion',

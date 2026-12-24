@@ -4,6 +4,7 @@
   // One stamina skill per starting class, all on the Z key. Pure rules, no DOM.
   var NS = (root.AshBogiron = root.AshBogiron || {});
   var MapGen = NS.MapGen || (typeof require === 'function' ? require('./mapgen.js') : null);
+  var ForestRules = NS.ForestRules || (typeof require === 'function' ? require('./forest-rules.js') : null);
   var MarshRules = NS.MarshRules || (typeof require === 'function' ? require('./marsh-rules.js') : null);
 
   var STAMINA_PER_KILL = 2;
@@ -13,7 +14,7 @@
     // Swordsman: three tiles in front, survivors are pushed back a step
     swordsman: { id: 'slash', cost: 4, damageMult: 0.9 },
     // Fire-keeper: every tile around, survivors burn (one more stamina than the fire cone)
-    firekeeper: { id: 'ring', extraCost: 1, burnTurns: 1, damageMult: 0.75 },
+    firekeeper: { id: 'ring', extraCost: 1, burnTurns: 1, damageMult: 0.6 },
     // Crossbowman: up to three bolts in a spreading fan, straight from the quiver (no loading needed)
     crossbowman: { id: 'volley', cost: 5, bolts: 3, damageMult: 0.8, rangeCut: 1 }
   };
@@ -126,6 +127,8 @@
     else if (sk.id === 'ring' && MarshRules && !MarshRules.canCastFireHere(state)) reason = 'water';
     var aim = reason ? null : getAim(state, engine);
     if (!reason && !aim) reason = 'no_target';
+    // Never burn stamina on enemies that fire cannot hurt (ember hounds, the glowing smith)
+    if (!reason && sk.id === 'ring' && ForestRules && aim.targets.every(ForestRules.isFireImmune)) reason = 'immune';
     return { id: sk.id, cost: cost, reason: reason, targets: aim ? aim.targets.length : 0, aim: aim };
   }
 

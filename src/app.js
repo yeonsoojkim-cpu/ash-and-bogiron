@@ -1188,6 +1188,23 @@
       setLanguage(desired, true);
     }
 
+    function updateBossGuide() {
+      var box = document.getElementById('boss-guide');
+      if (!box) return;
+      var g = state && hintsEnabled ? NS.Hints.getSmithGuide(state) : null;
+      box.classList.toggle('hidden', !g);
+      if (!g) return;
+      var html = '<div class="boss-guide-title">' + escapeHtml(t('boss.smith.title')) + '</div>';
+      for (var i = 1; i <= 4; i++) {
+        html +=
+          '<div class="boss-guide-step' + (i === g.step ? ' now' : '') + '"><span>' + i + '</span><span>' +
+          escapeHtml(t('boss.smith.' + i)) + '</span></div>';
+      }
+      var note = g.step !== 4 ? 'hot' : g.needSteel ? 'swap' : 'cooled';
+      html += '<div class="boss-guide-note">' + escapeHtml(t('boss.smith.' + note, { turns: g.cooledTurns })) + '</div>';
+      if (box.innerHTML !== html) box.innerHTML = html;
+    }
+
     function updateTutorialPanel() {
       if (!els.tutorialPanel) return;
       if (!state || !state.isTutorial || state.status !== 'playing' || !NS.Tutorial) {
@@ -2098,6 +2115,7 @@
       }
 
       updateTutorialPanel();
+      updateBossGuide();
     }
 
     function persistCurrentRun() {

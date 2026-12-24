@@ -757,6 +757,7 @@
             id: ev.monsterId || 'corpse_' + now + '_' + i,
             kind: ev.kind,
             isBoss: !!ev.isBoss,
+            pack: !!ev.pack,
             size: dieSz,
             phase: ev.phase || 1,
             intangibleTurns: ev.intangibleTurns || 0,
@@ -4623,6 +4624,12 @@
         death: corpse
       });
 
+      // Pack monsters are weaker, and drawn smaller so you can tell
+      if (m.pack || (corpse && corpse.pack)) {
+        tr.scaleX *= 0.8;
+        tr.scaleY *= 0.8;
+      }
+
       var isMist = m.kind === 'wraith' && m.intangibleTurns > 0;
       var isSmithCooled = m.kind === 'smith' && NS.Smith && NS.Smith.isSmithCooled(m);
       var isAiming = !corpse && (m.kind === 'slinger' || m.kind === 'toad' || m.kind === 'ferryman' || m.kind === 'bounty' || m.kind === 'smith') && !!m.aim;
@@ -6490,6 +6497,8 @@
       options = options || {};
       var showMinimap = options.showMinimap !== false && !state.isTutorial;
       var hintsEnabled = options.hintsEnabled !== false;
+      var bossGuide = hintsEnabled && NS.Hints && NS.Hints.getSmithGuide ? NS.Hints.getSmithGuide(state) : null;
+      var guideTroughs = !!bossGuide && bossGuide.step === 1;
 
       watchPace(now);
       syncBackingStore();
@@ -6882,6 +6891,15 @@
             ent.trough.refillTurns,
             now
           );
+          if (guideTroughs && !(ent.trough.refillTurns > 0) && !ent.trough.exploredOnly) {
+            // Boss guide step 1: show which troughs are full
+            var gPulse = prefersReducedMotion() ? 0.8 : 0.6 + 0.4 * Math.sin(now * 0.006);
+            ctx.save();
+            ctx.strokeStyle = 'rgba(126, 212, 255, ' + gPulse.toFixed(2) + ')';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(ent.trough.x * TILE_SIZE - camX + 2, ent.trough.y * TILE_SIZE - camY + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+            ctx.restore();
+          }
         } else if (ent.type === 'player') {
           playerOverlay = drawPlayerEntity(
             state,

@@ -15,6 +15,7 @@
   var Progress = NS.Progress || (typeof require === 'function' ? require('./progress.js') : null);
   var Waypoint = NS.Waypoint || (typeof require === 'function' ? require('./waypoint.js') : null);
   var Route = NS.Route || (typeof require === 'function' ? require('./route.js') : null);
+  var Packs = NS.Packs || (typeof require === 'function' ? require('./packs.js') : null);
   var Skills = NS.Skills || (typeof require === 'function' ? require('./skills.js') : null);
   var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
 
@@ -440,6 +441,9 @@
     if (routeApi && area) {
       routeApi.applyRouteToFloor(state, map, area.id, floor);
     }
+    if (Packs && area) {
+      Packs.applyToFloor(state, map, area.id, floor);
+    }
     return map;
   }
 
@@ -836,6 +840,12 @@
           state.player.stamina + Skills.STAMINA_PER_KILL
         );
       }
+      // Pack monsters give a little health back, so clearing them is worth the fight
+      if (monster.pack && Packs && state.player.hp > 0 && state.player.hp < state.player.maxHp) {
+        var packHeal = Math.min(Packs.healForKill(state, getCurrentArea(state).id), state.player.maxHp - state.player.hp);
+        state.player.hp += packHeal;
+        pushEvent(events, 'heal', { x: state.player.x, y: state.player.y, amount: packHeal });
+      }
     }
     pushEvent(events, 'monster_die', {
       monsterId: monster.id,
@@ -845,6 +855,7 @@
       kind: monster.kind,
       bossIndex: monster.bossIndex,
       isBoss: !!monster.isBoss,
+      pack: !!monster.pack,
       countKill: !!(countKill || monster.isBoss),
       phase: monster.phase || 1,
       intangibleTurns: monster.intangibleTurns || 0,
