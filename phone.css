@@ -1179,6 +1179,21 @@ html.phone.ph-roomy .village-place-card:nth-child(2) {
   grid-row: 2;
 }
 
+/* The narrowest phones, or the largest display size setting */
+@media (max-width: 359px) {
+  html.phone #village-items-smith {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html.phone #title-overlay .seed-row {
+    flex-wrap: wrap;
+  }
+
+  html.phone #title-overlay .seed-row #seed-input {
+    flex: 1 1 150px;
+  }
+}
+
 html.phone .shop-item-btn {
   min-height: 56px;
   padding: 9px 10px;
