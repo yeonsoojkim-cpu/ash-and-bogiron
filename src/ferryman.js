@@ -609,14 +609,13 @@
     var map = state.map;
     var player = state.player;
     var spec = Content.MONSTERS.ferryman;
-    var WALL = MapGen.TILE.WALL;
-    var POST = MapGen.TILE.POST;
     var tiles = aim.tiles || [];
-    var flightTiles = [];
-    var hitType = null; // 'post' | 'player' | 'monster'
-    var hitMonster = null;
-    var hitIndex = -1;
-    var postTile = null;
+    var shot = hooks.traceAimedShot(state, boss, aim);
+    var flightTiles = shot.flightTiles;
+    var hitType = shot.hitType; // 'post' | 'player' | 'monster'
+    var hitMonster = shot.hitMonster;
+    var hitIndex = shot.hitIndex;
+    var rawDamage = hooks.getAimedShotDamage(boss);
 
     hooks.pushEvent(events, 'monster_attack', {
       monsterId: boss.id,
@@ -629,38 +628,6 @@
       dx: aim.dx,
       dy: aim.dy
     });
-
-    for (var i = 0; i < tiles.length; i++) {
-      var tx = tiles[i].x;
-      var ty = tiles[i].y;
-      if (!inBounds(tx, ty, map.width, map.height)) break;
-      var tile = map.tiles[idx(tx, ty, map.width)];
-      if (tile === WALL) break;
-
-      flightTiles.push({ x: tx, y: ty });
-
-      if (tile === POST) {
-        hitType = 'post';
-        postTile = { x: tx, y: ty };
-        hitIndex = i;
-        break;
-      }
-
-      if (player.x === tx && player.y === ty) {
-        hitType = 'player';
-        hitIndex = i;
-        break;
-      }
-
-      var occ = hooks.monsterAt(state, tx, ty);
-      if (occ && occ.id !== boss.id) {
-        if (occ.intangibleTurns > 0) continue;
-        hitType = 'monster';
-        hitMonster = occ;
-        hitIndex = i;
-        break;
-      }
-    }
 
     var endPt =
       flightTiles.length > 0
@@ -680,11 +647,11 @@
       hitPost: hitType === 'post'
     });
 
-    if (hitType === 'post' && postTile) {
+    if (hitType === 'post') {
       boss.stuckTurns = spec.stuckTurns;
       boss.stuckPost = {
-        x: postTile.x,
-        y: postTile.y,
+        x: endPt.x,
+        y: endPt.y,
         fromX: aim.fromX,
         fromY: aim.fromY
       };
@@ -728,7 +695,7 @@
       deathParams.floor = state.floor;
       var pDmg = hooks.damagePlayer(
         state,
-        spec.hookDamage,
+        rawDamage,
         { key: 'death.ferryman_hook', params: deathParams },
         events,
         {
@@ -774,7 +741,7 @@
         });
       }
 
-      var mDmg = spec.hookDamage;
+      var mDmg = rawDamage;
       hitMonster.hp = Math.max(0, hitMonster.hp - mDmg);
       hitMonster.awake = true;
       var logM = hooks.monsterParams(boss);
@@ -798,8 +765,7 @@
 
       if (hitMonster.hp <= 0) {
         hooks.handleMonsterDeath(state, hitMonster, events, {
-          grantXp: false,
-          countKill: false,
+          settledBy: boss,
           fromX: aim.fromX,
           fromY: aim.fromY
         });

@@ -5307,6 +5307,69 @@
       }
     }
 
+    // Marks whoever each aimed shot would hit, with the damage it would really do
+    function drawAimVictims(state, camX, camY, lang) {
+      var victims = [];
+      (state.pendingAims || []).forEach(function (aim) {
+        var preview = NS.Engine.getAimPreview(state, aim);
+        if (!preview || !preview.damage) return;
+        var body = preview.monster || state.player;
+        var victim = victims.filter(function (v) { return v.body === body; })[0];
+        if (!victim) {
+          victim = { body: body, size: preview.monster ? NS.MapGen.getMonsterSize(body) : 1, hits: [], total: 0 };
+          victims.push(victim);
+        }
+        victim.hits.push('-' + preview.damage);
+        victim.total += preview.damage;
+      });
+
+      victims.forEach(function (v) {
+        var isPlayer = v.body === state.player;
+        var px = v.body.x * TILE_SIZE - camX;
+        var py = v.body.y * TILE_SIZE - camY;
+        var span = v.size * TILE_SIZE;
+        var color = isPlayer ? '#ff7a66' : '#ffd970';
+        drawCornerMarks(px, py, span, color);
+        var label = v.hits.join(' ') + (v.total >= v.body.hp ? ' ' + t(lang, 'canvas.aim_lethal') : '');
+        ctx.save();
+        ctx.font = 'bold 13px ' + CANVAS_FONT;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        var boxW = Math.ceil(ctx.measureText(label).width) + 12;
+        var cx = Math.max(boxW / 2 + 12, Math.min(LOGICAL_W - boxW / 2 - 12, px + span / 2));
+        var cy = Math.max(12, Math.min(LOGICAL_H - 12, py + span + 4));
+        ctx.fillStyle = 'rgba(20, 12, 8, 0.92)';
+        ctx.fillRect(cx - boxW / 2, cy - 9, boxW, 18);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(cx - boxW / 2, cy - 9, boxW, 18);
+        ctx.fillStyle = color;
+        ctx.fillText(label, cx, cy + 0.5);
+        ctx.restore();
+      });
+    }
+
+    function drawCornerMarks(px, py, span, color) {
+      var arm = 11;
+      var a = 2;
+      var b = span - 2;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.beginPath();
+      [[a, a, 1, 1], [b, a, -1, 1], [a, b, 1, -1], [b, b, -1, -1]].forEach(function (c) {
+        ctx.moveTo(c[0] + c[2] * arm, c[1]);
+        ctx.lineTo(c[0], c[1]);
+        ctx.lineTo(c[0], c[1] + c[3] * arm);
+      });
+      ctx.strokeStyle = 'rgba(14, 10, 6, 0.85)';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     function drawSlingerAimLines(state, camX, camY, now) {
       var aims = state.pendingAims;
       if (!aims || aims.length === 0) return;
@@ -5318,7 +5381,9 @@
       ctx.save();
       for (var ai = 0; ai < aims.length; ai++) {
         var aim = aims[ai];
-        var tiles = aim.tiles || [];
+        var preview = NS.Engine.getAimPreview(state, aim);
+        // Ends at the first creature the shot would hit
+        var tiles = preview ? preview.tiles : [];
         if (tiles.length === 0) continue;
 
         // Gather visible tiles along the aimed line (even if slinger itself is out of sight)
@@ -6873,6 +6938,8 @@
       ctx.restore();
     }
 
+    var lastView = null;
+
     function drawBossBar(state, playerScreenY, lang) {
       var boss = null;
       for (var i = 0; i < state.map.monsters.length; i++) {
@@ -6952,6 +7019,12 @@
       ctx.restore();
     }
 
+    // Map tile under a point of the 864x528 view, as last drawn
+    function tileAtPoint(x, y) {
+      if (!lastView) return null;
+      return { x: Math.floor((x + lastView.camX) / TILE_SIZE), y: Math.floor((y + lastView.camY) / TILE_SIZE) };
+    }
+
     function render(state, now, lang, options) {
       if (!state || !state.map) return;
       now = clock.read(now || (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()));
@@ -6980,6 +7053,7 @@
         : 0.96 + 0.04 * Math.sin(now * 0.008) + 0.02 * Math.sin(now * 0.021);
 
       var view = sampleCamera(state, now);
+      lastView = view;
       updateMonsterVisuals(state, now);
 
       var shakeX = 0;
@@ -7784,6 +7858,18 @@
         drawForestDuskEmbers(now);
       }
 
+      // 13b. The monster being looked at, then whoever the aimed shots would hit
+      var looked = options.lookId && NS.Look ? NS.Look.findVisible(state, options.lookId) : null;
+      if (looked) {
+        drawCornerMarks(
+          looked.x * TILE_SIZE - camX,
+          looked.y * TILE_SIZE - camY,
+          NS.MapGen.getMonsterSize(looked) * TILE_SIZE,
+          '#e8dcc4'
+        );
+      }
+      drawAimVictims(state, camX, camY, lang);
+
       // 14. Floating damage numbers & status popups
       var activeFloats = [];
       for (var ft = 0; ft < effects.floats.length; ft++) {
@@ -7829,6 +7915,7 @@
 
     return {
       render: render,
+      tileAtPoint: tileAtPoint,
       spawnEvents: spawnEvents,
       clearEffects: clearEffects,
       snapCamera: snapCamera

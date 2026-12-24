@@ -598,7 +598,8 @@
     return state;
   }
 
-  function damagePlayer(state, rawAmount, causeInfo, events, options) {
+  // What a hit really takes off the player: armour, brace, gear and difficulty. Changes nothing.
+  function computePlayerDamage(state, rawAmount, options) {
     options = options || {};
     var player = state.player;
     var stats = getStats(player);
@@ -616,6 +617,13 @@
     if (state.difficulty === 'easy' && options.kind !== 'toxic') {
       amount = Math.max(1, Math.ceil(amount * 0.7));
     }
+    return amount;
+  }
+
+  function damagePlayer(state, rawAmount, causeInfo, events, options) {
+    options = options || {};
+    var player = state.player;
+    var amount = computePlayerDamage(state, rawAmount, options);
     player.hp = Math.max(0, player.hp - amount);
     pushEvent(events, 'player_hit', {
       x: player.x,
@@ -746,6 +754,78 @@
     return out;
   }
 
+  // Flies an aimed shot along its fixed line and reports the first creature (or mooring post) it
+  // meets. Both the real shot and the preview use this, so they always agree. Changes nothing.
+  function traceAimedShot(state, shooter, aim) {
+    var map = state.map;
+    var player = state.player;
+    var TILE = MapGen.TILE;
+    var isHook = shooter.kind === 'ferryman';
+    var tiles = aim.tiles || [];
+    var shot = { flightTiles: [], hitType: null, hitMonster: null, hitIndex: -1, passedMist: [] };
+    for (var i = 0; i < tiles.length; i++) {
+      var tx = tiles[i].x;
+      var ty = tiles[i].y;
+      if (!MapGen.inBounds(tx, ty, map.width, map.height)) break;
+      var tile = map.tiles[MapGen.idx(tx, ty, map.width)];
+      if (tile === TILE.WALL) break;
+      // Posts and troughs stop everything but the Ferryman's hook, which bites into posts
+      if (!isHook && (tile === TILE.POST || tile === TILE.TROUGH)) break;
+
+      shot.flightTiles.push({ x: tx, y: ty });
+      if (tile === TILE.POST) {
+        shot.hitType = 'post';
+      } else if (player.x === tx && player.y === ty) {
+        shot.hitType = 'player';
+      } else {
+        var occ = monsterAt(state, tx, ty);
+        if (!occ || occ.id === shooter.id) continue;
+        if (occ.intangibleTurns > 0) {
+          if (shot.passedMist.indexOf(occ) === -1) shot.passedMist.push(occ);
+          continue;
+        }
+        shot.hitType = 'monster';
+        shot.hitMonster = occ;
+      }
+      shot.hitIndex = i;
+      break;
+    }
+    return shot;
+  }
+
+  // Damage of an aimed shot before the player's armour; monsters take it in full
+  function getAimedShotDamage(shooter) {
+    var spec = Content.MONSTERS[shooter.kind] || {};
+    if (shooter.kind === 'toad') return spec.tongueDamage;
+    if (shooter.kind === 'ferryman') return spec.hookDamage;
+    if (shooter.kind === 'bounty') return spec.boltDamage;
+    if (shooter.kind === 'smith') return Content.FOREST_CONFIG.smithShackleDamage;
+    return shooter.atk;
+  }
+
+  // What a pending aim would do if it were loosed right now; null once its shooter is gone.
+  // `monster` is only given when the player can see the victim.
+  function getAimPreview(state, aim) {
+    var shooter = null;
+    for (var i = 0; i < state.map.monsters.length; i++) {
+      var m = state.map.monsters[i];
+      if (m.id === aim.monsterId && m.hp > 0) shooter = m;
+    }
+    if (!shooter) return null;
+    var shot = traceAimedShot(state, shooter, aim);
+    var raw = getAimedShotDamage(shooter);
+    var preview = { tiles: shot.flightTiles, hitType: shot.hitType, monster: null, damage: 0, lethal: false };
+    if (shot.hitType === 'player') {
+      preview.damage = computePlayerDamage(state, raw, { kind: 'ranged' });
+      preview.lethal = preview.damage >= state.player.hp;
+    } else if (shot.hitType === 'monster' && isMonsterVisible(state, shot.hitMonster)) {
+      preview.monster = shot.hitMonster;
+      preview.damage = raw;
+      preview.lethal = raw >= shot.hitMonster.hp;
+    }
+    return preview;
+  }
+
   function findNearestFreeItemTile(state, startX, startY) {
     var map = state.map;
     var w = map.width;
@@ -820,6 +900,11 @@
     opts = opts || {};
     var grantXp = opts.grantXp !== false;
     var countKill = opts.countKill !== false;
+    // Killed by another monster's aimed shot: the player takes the credit, except for summons
+    if (opts.settledBy) {
+      grantXp = !monster.summoned;
+      countKill = grantXp;
+    }
     var fromX = typeof opts.fromX === 'number' ? opts.fromX : state.player.x;
     var fromY = typeof opts.fromY === 'number' ? opts.fromY : state.player.y;
 
@@ -1020,6 +1105,7 @@
     if (xpGain > 0) {
       mp.xp = xpGain;
       addLog(state, 'log.monster_fall', mp, 'good');
+      if (opts.settledBy) addLog(state, 'log.settled_grudge', monsterParams(opts.settledBy), 'good');
       checkLevelUp(state, events);
     } else {
       addLog(state, 'log.monster_fall_no_xp', mp, 'info');
@@ -1126,6 +1212,17 @@
     }
   }
 
+  // One landed blow uses up the mark, the swap window, the brace and one hit of oil
+  function spendMeleeBonuses(state, monster, calc) {
+    var player = state.player;
+    if (calc.emberMarkActive) monster.emberMarkTurns = 0;
+    if (calc.turningBladeActive) delete player.swapBonusTurns;
+    Passives.consumeMeleeBrace(state);
+    if (calc.oilActive) {
+      player.oilCharges[player.blade] = Math.max(0, player.oilCharges[player.blade] - 1);
+    }
+  }
+
   // opts (skills only): { skill, damageMult } — same blade, oil and perk rules as a normal hit
   function attackMonster(state, monster, events, opts) {
     var player = state.player;
@@ -1158,13 +1255,7 @@
     if (opts && opts.damageMult) {
       calc.damage = Math.max(1, Math.round(calc.damage * opts.damageMult));
     }
-    if (calc.emberMarkActive) {
-      monster.emberMarkTurns = 0;
-    }
-    if (calc.turningBladeActive) {
-      delete player.swapBonusTurns;
-    }
-    Passives.consumeMeleeBrace(state);
+    spendMeleeBonuses(state, monster, calc);
     monster.hp = Math.max(0, monster.hp - calc.damage);
     monster.awake = true;
 
@@ -1179,11 +1270,8 @@
         (state.runStats.wrongHitsByKind[monster.kind] || 0) + 1;
     }
 
-    if (calc.oilActive) {
-      player.oilCharges[player.blade] = Math.max(0, player.oilCharges[player.blade] - 1);
-      if (player.oilCharges[player.blade] === 0) {
-        addLog(state, 'log.oil_worn_off', { bladeKey: player.blade }, 'info');
-      }
+    if (calc.oilActive && player.oilCharges[player.blade] === 0) {
+      addLog(state, 'log.oil_worn_off', { bladeKey: player.blade }, 'info');
     }
 
     var recBlade = monster.category === 'cursed' ? 'silver' : 'steel';
@@ -2689,6 +2777,7 @@
           state.floor
         );
         wolf.awake = true;
+        wolf.summoned = true;
         state.map.monsters.push(wolf);
         boss.summonCooldown = Content.MONSTERS.boss.summonCooldown;
         addLog(state, 'log.boss_summon_wolf', monsterParams(boss), 'warn');
@@ -2817,13 +2906,12 @@
   }
 
   function fireSlingerStone(state, monster, aim, events) {
-    var map = state.map;
-    var player = state.player;
     var tiles = aim.tiles || [];
-    var flightTiles = [];
-    var hitType = null; // 'player' | 'monster'
-    var hitMonster = null;
-    var passedMist = {};
+    var shot = traceAimedShot(state, monster, aim);
+    var flightTiles = shot.flightTiles;
+    var hitType = shot.hitType;
+    var hitMonster = shot.hitMonster;
+    var rawDamage = getAimedShotDamage(monster);
 
     pushEvent(events, 'monster_attack', {
       monsterId: monster.id,
@@ -2837,44 +2925,20 @@
       dy: aim.dy
     });
 
-    for (var i = 0; i < tiles.length; i++) {
-      var tx = tiles[i].x;
-      var ty = tiles[i].y;
-      if (!MapGen.inBounds(tx, ty, map.width, map.height)) break;
-      var sTile = map.tiles[MapGen.idx(tx, ty, map.width)];
-      if (sTile === MapGen.TILE.WALL || sTile === MapGen.TILE.POST || sTile === MapGen.TILE.TROUGH) break;
-
-      flightTiles.push({ x: tx, y: ty });
-
-      if (player.x === tx && player.y === ty) {
-        hitType = 'player';
-        break;
-      }
-
-      var occ = monsterAt(state, tx, ty);
-      if (occ && occ.id !== monster.id) {
-        if (occ.intangibleTurns > 0) {
-          if (!passedMist[occ.id]) {
-            passedMist[occ.id] = true;
-            var mistParams = monsterParams(monster);
-            mistParams.targetKind = occ.kind;
-            mistParams.targetBossIndex = occ.bossIndex;
-            mistParams.targetFallback = occ.name;
-            addLog(state, 'log.slinger_mist', mistParams, 'info');
-            pushEvent(events, 'float_text', {
-              x: occ.x,
-              y: occ.y,
-              size: MapGen.getMonsterSize(occ),
-              textKey: 'canvas.mist_bang',
-              tone: 'mist'
-            });
-          }
-          continue;
-        }
-        hitType = 'monster';
-        hitMonster = occ;
-        break;
-      }
+    for (var i = 0; i < shot.passedMist.length; i++) {
+      var ghost = shot.passedMist[i];
+      var mistParams = monsterParams(monster);
+      mistParams.targetKind = ghost.kind;
+      mistParams.targetBossIndex = ghost.bossIndex;
+      mistParams.targetFallback = ghost.name;
+      addLog(state, 'log.slinger_mist', mistParams, 'info');
+      pushEvent(events, 'float_text', {
+        x: ghost.x,
+        y: ghost.y,
+        size: MapGen.getMonsterSize(ghost),
+        textKey: 'canvas.mist_bang',
+        tone: 'mist'
+      });
     }
 
     var endPt =
@@ -2898,7 +2962,7 @@
       // Armour applies; dodge chance does not
       var dmg = damagePlayer(
         state,
-        monster.atk,
+        rawDamage,
         { key: 'death.slinger_shot', params: deathParams },
         events,
         {
@@ -2913,7 +2977,7 @@
       hitLog.amount = dmg;
       addLog(state, 'log.slinger_hit_player', hitLog, 'danger');
     } else if (hitType === 'monster' && hitMonster) {
-      var mDmg = monster.atk;
+      var mDmg = rawDamage;
       hitMonster.hp = Math.max(0, hitMonster.hp - mDmg);
       hitMonster.awake = true;
       var ffParams = monsterParams(monster);
@@ -2939,10 +3003,8 @@
       });
 
       if (hitMonster.hp <= 0) {
-        // Monster-on-monster kills give no XP, but count as deaths for cleanup and drawing
         handleMonsterDeath(state, hitMonster, events, {
-          grantXp: false,
-          countKill: false,
+          settledBy: monster,
           fromX: monster.x,
           fromY: monster.y
         });
@@ -3133,7 +3195,9 @@
         isAlignedClearLine: isAlignedClearLine,
         traceLineTiles: traceLineTiles,
         setAim: setSlingerAim,
-        clearAim: clearSlingerAim
+        clearAim: clearSlingerAim,
+        traceAimedShot: traceAimedShot,
+        getAimedShotDamage: getAimedShotDamage
       };
     }
     return cachedMarshHooks;
@@ -3659,6 +3723,11 @@
     getStats: getStats,
     isBladeEffective: isBladeEffective,
     computePlayerMeleeDamage: computePlayerMeleeDamage,
+    spendMeleeBonuses: spendMeleeBonuses,
+    computePlayerDamage: computePlayerDamage,
+    damagePlayer: damagePlayer,
+    applyEliteStrike: applyEliteStrike,
+    getAimPreview: getAimPreview,
     computeFireTiles: computeFireTiles,
     getFireConeTiles: getFireConeTiles,
     getFirePreviewForPerk: getFirePreviewForPerk,

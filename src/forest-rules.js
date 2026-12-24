@@ -648,15 +648,13 @@
   }
 
   function fireBountyBolt(state, monster, aim, events, hooks) {
-    var map = state.map;
-    var player = state.player;
-    var spec = Content.MONSTERS.bounty;
-    var boltDmg = spec.boltDamage || 13;
     var tiles = aim.tiles || [];
-    var flightTiles = [];
-    var hitType = null;
-    var hitMonster = null;
-    var stopTile = null;
+    var shot = hooks.traceAimedShot(state, monster, aim);
+    var flightTiles = shot.flightTiles;
+    var hitType = shot.hitType;
+    var hitMonster = shot.hitMonster;
+    var stopTile = flightTiles.length > 0 ? flightTiles[flightTiles.length - 1] : null;
+    var boltDmg = hooks.getAimedShotDamage(monster);
 
     hooks.pushEvent(events, 'monster_attack', {
       monsterId: monster.id,
@@ -669,31 +667,6 @@
       dx: aim.dx,
       dy: aim.dy
     });
-
-    for (var i = 0; i < tiles.length; i++) {
-      var tx = tiles[i].x;
-      var ty = tiles[i].y;
-      if (!inBounds(tx, ty, map.width, map.height)) break;
-      var t = map.tiles[idx(tx, ty, map.width)];
-      if (t === MapGen.TILE.WALL || t === MapGen.TILE.POST || t === MapGen.TILE.TROUGH) break;
-
-      var pt = { x: tx, y: ty };
-      flightTiles.push(pt);
-      stopTile = pt;
-
-      if (player.x === tx && player.y === ty) {
-        hitType = 'player';
-        break;
-      }
-
-      var occ = hooks.monsterAt(state, tx, ty);
-      if (occ && occ.id !== monster.id) {
-        if (occ.intangibleTurns > 0) continue;
-        hitType = 'monster';
-        hitMonster = occ;
-        break;
-      }
-    }
 
     var endPt = stopTile || { x: monster.x, y: monster.y };
     hooks.pushEvent(events, 'projectile', {
@@ -754,8 +727,7 @@
       });
       if (hitMonster.hp <= 0) {
         hooks.handleMonsterDeath(state, hitMonster, events, {
-          grantXp: false,
-          countKill: false,
+          settledBy: monster,
           fromX: monster.x,
           fromY: monster.y,
           source: 'bounty_bolt'

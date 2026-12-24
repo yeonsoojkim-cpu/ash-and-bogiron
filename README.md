@@ -28,6 +28,8 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - **Contract Curses**: Clearing Floor 12 on **Normal** unlocks four optional, stackable curses on the title screen — **Blood Moon** (bosses `+20%` HP, `+1` attack, phase 2 at `60%`), **Thin Air** (stamina regenerates every 2nd turn; base wait restores `1` plus perk bonuses like Hearthblood), **Cursed Packs** (every monster pack is led by an elite), and **Iron Price** (`+35%` Smith and Herbalist prices; Inn stays free). Each active curse adds `+15%` score on Normal runs and `+20%` merit.
 - **Skill Upgrades**: After each of the first two area bosses, pick one of two upgrades for your class skill (16 in all, kept for the run and saved). They are listed as blue `[Z]` chips beside your perks.
 - **Hit Feedback**: Kills, multi-hits, heavy blows and boss deaths shake the screen and freeze it for a blink; kills within 3 turns of each other build a streak counter. Only for show, and shake and freeze are off when the system asks for reduced motion.
+- **Aimed Shots**: The aim line ends at the first creature the stone, tongue, bolt, hook or shackle would hit if loosed now, marks that victim, and shows the damage after armour (`GRAVE` when it would kill). A monster killed by another monster's stone, tongue, bolt or hook pays you in full, as if you had struck it; summoned monsters killed that way pay nothing.
+- **Look Line**: Hover over a visible monster, or press `L` to step through them from the nearest, to see its health, how many landed blows of your drawn blade kill it, and how many of its blows kill you. A range means its attacks differ or an opening will pass; `+` means it can heal. Looking never spends a turn.
 - **Special Bolts (`C` to cycle, free)**: Buy **Fire Bolts** (ignites target for 3 damage at the start of each of its next 3 turns; never recovered; carry limit 9) and **Barbed Bolts** (pins target in place for 2 of its turns—boss 1 turn—while still allowing attacks/aims; same recovery chance as normal bolts; carry limit 9) at the village Herbalist. Press `C` (or click the bolt selector) to cycle among bolt types you carry without using a turn.
 - **Village, Coins & Permanent Unlocks**: Slaying the area boss awards the contract's coin payout plus 1 coin per kill in the area and brings you to the village. At the first village the contract also pays its extra, worth more the fewer coins it pays: garlic (30 coins, `+1` armour), goose and socks (38, `+6` max HP), candle (48, sight `+1`), turnip (55, `+2` max HP), or coins only (60). Rest for free at the **Inn** (full HP/stamina, 0 toxicity), upgrade blades, armour, or crossbow at the **Smith**, or stock potions and special bolts at the **Herbalist**. First-time area boss kills also unlock permanent Smith items (Area 1: **Antler Charm**; Area 2: **Lantern Glass**, +3 fire skill damage, available in future runs).
 - **Two Roads**: Leaving a village, choose a **safer** road (the area as it is) or a **riskier** one: 2 more monsters and 1 extra pack on each normal floor, repaid with a potion on floor 7 and 40 more silver at the next village (marsh), or a potion on floors 10–11 plus an arrival cache on floor 10 of `+1` temper to both blades, `+1` oil, and `+2` fire bolts (forest — *The burned wood*). Bosses are the same on both.
@@ -93,6 +95,7 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 | `E` or `Enter` | Descend stairs (`▼`) when standing on them |
 | `1` / `2` / `3` (on level-up) | Choose one of three perks |
 | `M` | Toggle minimap overlay (costs no turn) |
+| `L` or hover | Look at a visible monster; `L` again for the next (costs no turn) |
 | `R` | Start a new run after death or victory |
 | `?` | Toggle help overlay |
 
@@ -131,6 +134,7 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - `src/forest-rules.js` — Pure DOM-free Ash Forest rules: ground fire spread/burnout/damage, Ash Ghost piles, Ember Hound trail, and Bounty Hunter AI.
 - `src/smith.js` — Pure DOM-free Floor 12 Shackle Smith boss rules (Hot/Cooled blade switch, hammer slam & water trough bursts/refill, shackle throw, half-health phase).
 - `src/engine.js` — Pure DOM-free game rules, turn resolution, combat, special bolts, AI, toxicity, and level-up logic.
+- `src/look.js` — Pure DOM-free look line: blows to kill and blows to die, worked out on copies with the real combat rules.
 - `src/route.js` — Pure DOM-free road choice between areas (all numbers in `ROUTE_CONFIG`).
 - `src/village.js` — Pure DOM-free village economy, shop purchases, upgrades, rest, and area transitions.
 - `src/storage.js` — Best-run, difficulty, hints, tutorial completion, minimap toggle, and permanent unlock persistence in `localStorage` with graceful in-memory fallback.
@@ -150,6 +154,7 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - `src/tests-passives.js` — Class passives and kill stamina refund test suite.
 - `src/tests-shrine2.js` — Floor 10 Ash Altar and Burned Wood arrival reward test suite.
 - `src/tests-elites.js` — Elite affixes, exclusions, determinism, and Cursed Packs test suite.
+- `src/tests-omens.js` — Credit for monster-on-monster kills, aim preview against resolved shots, and look line against real combat.
 - `tests.js` — CLI runner for `bun tests.js` / `node tests.js`.
 - `tests.html` — Browser test runner for `file://`.
 
@@ -167,6 +172,7 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - **살아 있는 배경**: 횃불, 감옥, 술통, 부들, 가라앉은 배, 등불 기둥, 탄 그루터기, 모루 등은 순수한 장식이라 길을 막지 않습니다. 사냥꾼은 이동하는 방향에 따라 앞·뒤·옆모습으로 바뀝니다.
 - **잠긴 늪 (6~9층)**: **깊은 물**에 들어가면 2턴이 지나고 화덕불꽃을 쓸 수 없으며, **늪 가스**는 화염·불화살·도깨비불 폭발·불타는 적에 닿으면 연결된 구름 전체가 연쇄 폭발합니다. 새 괴물 **거머리(`L`)**, **부푼 두꺼비(`T`)**, **도깨비불(`F`)**과 강화된 고참 괴물들이 등장하며, **장어가죽 바지장화**, **부리 가면**, **늪 등불** 장비와 6층 이상 전용 재주 3종(**역청 심장**, **마무리 일격**, **악착같이**)을 얻을 수 있습니다. 9층 나루터에서는 우두머리 **나루지기(`N`)**가 기다립니다. 쇠갈고리를 **말뚝**에 걸리게 유도하면 2턴 동안 묶여 근접·석궁·화염 피해가 50% 늘어나며, 처치 후 두 번째 마을 **건너편 나루**로 이동합니다.
 - **직업 기술(`Z`)과 특성**: 각 직업은 기력으로 쓰는 기술 하나와 상시 특성을 가집니다 — **죄수** 사슬 끌기 / 막판 뚝심(체력 절반 이하 검 피해 `+3`), **검객** 가로베기 / 버티기(대기 시 근접 피해 `-3`·다음 타격 `+3`, 기름 `+2`회), **불지기** 불꽃 고리 / 불씨의 자식(바닥 불 피해 절반·화상 `+1`턴), **도적** 세 발 쏘기(볼트 소모 없음) / 그림자 조준(화상·고정·표식 적에게 검·볼트 `+3`, 석궁 적중 시 기력 `+1`).
+- **조준 예고와 살피기(`L`)**: 조준선은 지금 쏘면 맞을 첫 대상에서 끝나고, 방어력을 뺀 피해를 보여 줍니다(죽을 피해면 `무덤행`). 다른 괴물의 돌·혀·볼트·갈고리에 죽은 괴물도 직접 잡은 것과 똑같이 보상합니다(소환된 괴물은 제외). 보이는 괴물에 마우스를 올리거나 `L`을 누르면 체력, 잡는 데 필요한 칼질 수, 당신이 버틸 수 있는 타격 수가 나오며 턴을 쓰지 않습니다.
 - **정예 괴물과 청부의 저주**: 2~4층(1마리, 쉬움 2층 제외)·6~8층·10~11층(2마리)에 고유 문양과 고리를 두른 정예(`◈` 무쇠, `»` 날쌘, `▲` 불타는, `♦` 흡혈)가 등장하며 경험치 `+50%`와 은화 `4~5`닢을 더 줍니다. 보통 난이도로 12층을 돌파하면 시작 화면에서 **청부의 저주** 4종(핏빛 달·희박한 숨·저주받은 무리·비싼 쇠값)을 겹쳐 걸 수 있으며, 하나당 보통 점수 `+15%`·공적 `+20%`가 붙습니다.
 - **두 갈래 길**: 마을을 떠날 때 **안전한 길**(평소와 같은 지역)과 **위험한 길** 중 하나를 고릅니다. 위험한 길은 일반 층마다 괴물 2마리와 약한 무리 1개가 늘어나는 대신, 늪에서는 7층 물약 1개와 다음 마을 은화 40닢, 숲(*타다 남은 숲*)에서는 10·11층 물약 1개씩과 10층 도착 시 두 검 피해 `+1`·기름 `+1`·불화살 `+2`를 더 줍니다. 우두머리는 어느 길이든 같습니다.
 - **잿빛 숲 (10~12층)**: 탁 트인 황혼의 불탄 숲에 **마른 풀**밭이 펼쳐져 있습니다. 평소엔 지나다닐 수 있지만 화덕불꽃, 불화살, 현상금 사냥꾼의 볼트, 불씨 사냥개, 달궈진 대장장이, 불타는 적에 닿으면 **불길**이 붙어 2턴 타오르며 매 턴 인접한 마른 풀로 한 칸씩 번지고 다 타면 맨땅(재)이 됩니다(턴 끝 피해 사냥꾼 9·괴물 9). 10~11층마다 놓인 **숯쟁이 수조**는 `3×3` 젖은 둘레로 불길 확산을 막아 주며, 밟으면 둘레 불을 끄고 3턴 동안 바닥 불길 피해를 막아 줍니다. 새 괴물 **불씨 사냥개(`H`)**(화염 면역, 추격·사망 시 풀에 점화), **현상금 사냥꾼(`U`)**(인간·강철검, 6칸 불화살 조준 후 1턴 재장전), **잿귀신(`G`)**(화염 외 처치 시 잿더미가 되어 5턴 뒤 1회 부활, 밟거나 태우면 소멸)과 고참 늑대·망령, 숲 전용 유물 **잿빛 양털 망토**(방어 +1, 불타는 바닥 피해 절반), **담금질 집게**(검 교체 시 기력 +1·2턴 안 첫 근접 +4), **숯쟁이 부적**(방어 +1, 꺼진 잿바닥 첫 발걸음마다 기력 +1)이 등장합니다. 12층 대장간 공터의 최종 우두머리 **족쇄 대장장이(`M`)**는 **달궈진** 상태(은검, 모든 피해 절반, 화염 면역)로 시작하며, 3×3 **망치 강타**를 **물통**에 유도해 터뜨리면 **식고 기절**해 강철검으로 큰 피해(+3)를 줄 수 있습니다. 빈 물통은 14턴 뒤 다시 찹니다.

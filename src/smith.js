@@ -256,18 +256,14 @@
   }
 
   function fireSmithShackle(state, boss, aim, events, hooks) {
-    var map = state.map;
     var player = state.player;
-    var c = cfg();
-    var shackleDmg = c.smithShackleDamage || 8;
-    var rootDur = c.smithShackleRootTurns || 1;
-    var WALL = MapGen.TILE.WALL;
-    var POST = MapGen.TILE.POST;
-    var TROUGH = MapGen.TILE.TROUGH;
+    var shackleDmg = hooks.getAimedShotDamage(boss);
+    var rootDur = cfg().smithShackleRootTurns || 1;
     var tiles = aim.tiles || [];
-    var flightTiles = [];
-    var hitType = null;
-    var hitMonster = null;
+    var shot = hooks.traceAimedShot(state, boss, aim);
+    var flightTiles = shot.flightTiles;
+    var hitType = shot.hitType;
+    var hitMonster = shot.hitMonster;
 
     hooks.pushEvent(events, 'monster_attack', {
       monsterId: boss.id,
@@ -280,28 +276,6 @@
       dx: aim.dx,
       dy: aim.dy
     });
-
-    for (var i = 0; i < tiles.length; i++) {
-      var tx = tiles[i].x;
-      var ty = tiles[i].y;
-      if (!inBounds(tx, ty, map.width, map.height)) break;
-      var t = map.tiles[idx(tx, ty, map.width)];
-      if (t === WALL || t === POST || t === TROUGH) break;
-      flightTiles.push({ x: tx, y: ty });
-
-      if (player.x === tx && player.y === ty) {
-        hitType = 'player';
-        break;
-      }
-
-      var occ = hooks.monsterAt(state, tx, ty);
-      if (occ && occ.id !== boss.id) {
-        if (occ.intangibleTurns > 0) continue;
-        hitType = 'monster';
-        hitMonster = occ;
-        break;
-      }
-    }
 
     var endPt = flightTiles.length > 0 ? flightTiles[flightTiles.length - 1] : { x: aim.fromX, y: aim.fromY };
     hooks.pushEvent(events, 'projectile', {

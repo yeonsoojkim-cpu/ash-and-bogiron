@@ -310,7 +310,7 @@
       }
     }
 
-    // 2. Monster deaths in events -> kills (only player kills, not friendly fire)
+    // 2. Monster deaths in events -> kills (player kills, and aimed shots that felled another monster)
     if (Array.isArray(events)) {
       for (var ei = 0; ei < events.length; ei++) {
         var ev = events[ei];

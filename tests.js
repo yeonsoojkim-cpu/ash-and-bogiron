@@ -15,6 +15,7 @@ var TestsPassives = require('./src/tests-passives.js');
 var TestsShrine2 = require('./src/tests-shrine2.js');
 var TestsElites = require('./src/tests-elites.js');
 var TestsCutscenes = require('./src/tests-cutscenes.js');
+var TestsOmens = require('./src/tests-omens.js');
 
 var suites = [
   TestsCore.runAllTests(),
@@ -30,7 +31,8 @@ var suites = [
   TestsPassives.runAllTests(),
   TestsShrine2.runAllTests(),
   TestsElites.runAllTests(),
-  TestsCutscenes.runAllTests()
+  TestsCutscenes.runAllTests(),
+  TestsOmens.runAllTests()
 ];
 var total = 0;
 var passed = 0;

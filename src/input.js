@@ -227,6 +227,8 @@
         return { type: 'action', action: { type: 'crossbow' }, preventDefault: true };
       case 'KeyC':
         return { type: 'cycle_bolt', preventDefault: true };
+      case 'KeyL':
+        return { type: 'look_next', preventDefault: true };
       case 'KeyM':
         return { type: 'toggle_minimap', preventDefault: true };
       case 'KeyE':
@@ -276,6 +278,9 @@
     }
     if (key === 'c' || key === 'C' || key === 'ㅊ') {
       return { type: 'cycle_bolt', preventDefault: true };
+    }
+    if (key === 'l' || key === 'L' || key === 'ㅣ') {
+      return { type: 'look_next', preventDefault: true };
     }
     if (key === 'm' || key === 'M') {
       return { type: 'toggle_minimap', preventDefault: true };

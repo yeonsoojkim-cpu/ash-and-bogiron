@@ -2208,7 +2208,7 @@
       }
     },
     {
-      name: 'Bog Slinger: stats, aim-then-fire timing, armour vs dodge, step aside, monster block & no XP, damage cancel, walls, distance, corner melee & no overlap',
+      name: 'Bog Slinger: stats, aim-then-fire timing, armour vs dodge, step aside, monster block & full credit, damage cancel, walls, distance, corner melee & no overlap',
       run: function () {
         // 1. Stats & beast category (steel effective, silver ineffective)
         var sCheck = setupArena('SLING-STATS', 15, 11);
@@ -2291,7 +2291,7 @@
         Engine.stepTurn(stDodge, { type: 'move', dx: 0, dy: -1 }); // step north to (2,4)
         assertEqual(stDodge.player.hp, stepHp, 'Stepping aside must avoid slinger shot');
 
-        // 4. Blocked by another monster: hits monster instead, monster-on-monster kill gives NO XP but cleans up & emits monster_die
+        // 4. Blocked by another monster: hits monster instead, the player takes the credit; cleans up & emits monster_die
         var stBlock = setupArena('SLING-BLOCK', 15, 11);
         stBlock.player.x = 2;
         stBlock.player.y = 5;
@@ -2308,7 +2308,7 @@
         var xpBefore = stBlock.player.xp;
         var fireRes = Engine.stepTurn(stBlock, { type: 'wait' });
         assertEqual(stBlock.player.hp, pHpBlk, 'Monster in the way must block stone from hitting player');
-        assertEqual(stBlock.player.xp, xpBefore, 'Monster-on-monster kill must give 0 XP');
+        assertEqual(stBlock.player.xp, xpBefore + meatshield.xp, 'A kill by an aimed stone must give the player full XP');
         assert(
           stBlock.map.monsters.every(function (m) { return m.id !== 'm_shield'; }),
           'Monster killed by slinger must be cleaned up from monster list'

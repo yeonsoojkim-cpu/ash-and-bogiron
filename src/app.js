@@ -13,6 +13,10 @@
   function initApp() {
     var canvas = document.getElementById('game-canvas');
     var renderer = NS.Renderer.createRenderer(canvas);
+    var lookPoint = null; // pointer over the view, in view pixels
+    var lookKeyId = null; // monster picked with [L]
+    var lookId = null; // monster being looked at
+    var lookSeen = '';
     var I18n = NS.I18n;
 
     var els = {
@@ -92,6 +96,7 @@
       oilCount: document.getElementById('oil-count'),
       fireCostLabel: document.getElementById('fire-cost-label'),
 
+      lookLine: document.getElementById('look-line'),
       statusPills: document.getElementById('status-pills'),
       gearList: document.getElementById('gear-list'),
       perkList: document.getElementById('perk-list'),
@@ -2290,17 +2295,13 @@
         var playerShackleAimed = false;
         for (var ai = 0; ai < state.pendingAims.length; ai++) {
           var aObj = state.pendingAims[ai];
-          var aTiles = aObj.tiles || [];
-          for (var at = 0; at < aTiles.length; at++) {
-            if (aTiles[at].x === p.x && aTiles[at].y === p.y) {
-              if (aObj.kind === 'toad_tongue') playerTongueAimed = true;
-              else if (aObj.kind === 'ferry_hook') playerHookAimed = true;
-              else if (aObj.kind === 'bounty_bolt') playerBountyAimed = true;
-              else if (aObj.kind === 'smith_shackle') playerShackleAimed = true;
-              else playerSlingerAimed = true;
-              break;
-            }
-          }
+          var aimPreview = NS.Engine.getAimPreview(state, aObj);
+          if (!aimPreview || aimPreview.hitType !== 'player') continue;
+          if (aObj.kind === 'toad_tongue') playerTongueAimed = true;
+          else if (aObj.kind === 'ferry_hook') playerHookAimed = true;
+          else if (aObj.kind === 'bounty_bolt') playerBountyAimed = true;
+          else if (aObj.kind === 'smith_shackle') playerShackleAimed = true;
+          else playerSlingerAimed = true;
         }
         if (playerSlingerAimed) {
           pills.push('<span class="pill pill-warn">' + escapeHtml(t('hud.pill_aim_warn')) + '</span>');
@@ -2815,6 +2816,43 @@
           focusFirstVillageControl();
         }
       }, delayMs);
+    }
+
+    // --- Look line: free, never spends a turn ---
+    // The pointer wins while it rests on a monster; otherwise the one picked with [L].
+    function updateLook() {
+      if (getCurrentScreen() !== 'playing') {
+        lookKeyId = null;
+        lookId = null;
+        if (lookSeen !== '') els.lookLine.textContent = '';
+        lookSeen = '';
+        return;
+      }
+      var target = null;
+      var tile = lookPoint ? renderer.tileAtPoint(lookPoint.x, lookPoint.y) : null;
+      if (tile) target = NS.Look.findVisibleAt(state, tile.x, tile.y);
+      if (!target && lookKeyId) target = NS.Look.findVisible(state, lookKeyId);
+      if (!target) lookKeyId = null;
+      lookId = target ? target.id : null;
+
+      var p = state.player;
+      var seen = [currentLang, state.seed, state.turns, lookId, target && target.hp, p.hp, p.blade].join('|');
+      if (seen === lookSeen) return;
+      lookSeen = seen;
+      els.lookLine.classList.toggle('idle', !target);
+      if (!target) {
+        els.lookLine.textContent = t('look.idle');
+        return;
+      }
+      var info = NS.Look.describe(state, target);
+      var name = I18n.resolveMonsterName(currentLang, info.kind, info.bossIndex, info.name);
+      els.lookLine.textContent = t('look.line', {
+        name: info.elite ? t('elite.' + info.elite + '.name') + ' ' + name : name,
+        hp: info.hp,
+        max: info.maxHp,
+        mine: NS.Look.formatRange(info.toKill),
+        theirs: NS.Look.formatRange(info.toDie)
+      });
     }
 
     function dispatchAction(action) {
@@ -3404,6 +3442,17 @@
       });
     }
 
+    canvas.addEventListener('pointermove', function (ev) {
+      var box = canvas.getBoundingClientRect();
+      lookPoint = {
+        x: ((ev.clientX - box.left) * NS.Renderer.LOGICAL_W) / box.width,
+        y: ((ev.clientY - box.top) * NS.Renderer.LOGICAL_H) / box.height
+      };
+    });
+    canvas.addEventListener('pointerleave', function () {
+      lookPoint = null;
+    });
+
     window.addEventListener('keydown', function (ev) {
       if (scoresOpen) {
         // Typing a name must never reach the game
@@ -3535,6 +3584,9 @@
       } else if (mapped.type === 'toggle_minimap') {
         showMinimap = !showMinimap;
         NS.Storage.saveMinimapVisible(showMinimap);
+      } else if (mapped.type === 'look_next') {
+        lookPoint = null;
+        lookKeyId = NS.Look.nextId(state, lookId);
       } else if (mapped.type === 'cycle_bolt') {
         handleCycleBolt();
       } else if (mapped.type === 'start_game') {
@@ -3562,8 +3614,10 @@
       if (state) {
         renderer.render(state, now, currentLang, {
           showMinimap: showMinimap,
-          hintsEnabled: hintsEnabled
+          hintsEnabled: hintsEnabled,
+          lookId: lookId
         });
+        updateLook();
       }
       requestAnimationFrame(tick);
     }
