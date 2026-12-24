@@ -1102,6 +1102,7 @@ html.phone .village-content {
   padding: 0 11px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding: 56px 0 72px;
 }
 
 /* Name and story scroll away; the purse stays in sight while shopping */

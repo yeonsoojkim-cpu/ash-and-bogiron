@@ -99,6 +99,18 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 | `R` | Start a new run after death or victory |
 | `?` | Toggle help overlay |
 
+## Playing on a Phone (touch)
+
+The same page switches to a phone layout when the main pointer is a finger. `?phone=1` or `?phone=0` in the address forces it on or off for one visit. Portrait and landscape both work; portrait shows more of the dungeon and keeps every action under one thumb. The layout follows the space available, not the phone model, so folding, rotating or splitting the screen rearranges it at once and never spends a turn.
+
+- **Tap a tile next to you**: step, or strike the monster there.
+- **Tap a tile farther away**: walk there by a safe route while no monster is in sight. The walk stops when something appears and never enters a tile in visible danger. With a monster in sight, a far tap takes one safe step.
+- **Press and hold a monster**, or tap **Inspect**: the look line. Costs no turn.
+- **Crossbow, Fire, Skill**: the first tap aims, then tap a target or the button again. **Potion, Oil** and every purchase, perk and road also need a second tap.
+- **Menu**: help, bestiary, sound, language, tile size, full screen, back to the title.
+- **Back button**: closes what is open, then opens the menu. It never ends a run.
+- **Offline and install**: from an `https` address (or `localhost`) the game keeps a copy on the phone after the first visit and can be added to the home screen. The network always wins over the copy. Keep raising the `?v=` number in `index.html` at each release: browsers may hold an unchanged address for a few minutes.
+
 ## Running Tests
 
 - **In a browser**: Double-click `tests.html` (works directly via `file://`).
@@ -144,6 +156,12 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - `src/tutorial.js` — Pure DOM-free 7-room "The Escape" playable tutorial map, step rules, and start logic.
 - `src/renderer.js` — Canvas tile/silhouette renderer with torchlight falloff, hit flashes, and floating numbers.
 - `src/app.js` — Browser UI, keyboard/button input wiring, and non-blocking animation loop.
+- `phone.css` — Phone layouts and panels; every rule applies only while the page is in phone mode.
+- `src/touch.js` — Pure DOM-free touch rules: what a tap means, when a walk stops, aiming, two-tap guards, back button, layout choice.
+- `src/i18n-phone.js` — Phone wording in both languages, replacing texts that name keys.
+- `src/phone.js` — Phone page layer: finger input, action buttons, panels, live resizing.
+- `src/offline.js`, `sw.js` — File list and service worker for offline play.
+- `manifest.webmanifest`, `assets/icons/` — Home screen name and icons (made from the prisoner portrait).
 - `src/tests-core.js` — Shared headless rule test suite.
 - `src/tests-decor.js` — Scenery, shoreline, and directional sprite test suite.
 - `src/tests-tutorial.js` — Tutorial, fuzzing, hints, death tips, Easy mode, and Floor 1 test suite.
@@ -155,6 +173,7 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - `src/tests-shrine2.js` — Floor 10 Ash Altar and Burned Wood arrival reward test suite.
 - `src/tests-elites.js` — Elite affixes, exclusions, determinism, and Cursed Packs test suite.
 - `src/tests-omens.js` — Credit for monster-on-monster kills, aim preview against resolved shots, and look line against real combat.
+- `src/tests-touch.js` — Touch rules, layout choice, resizing during a run, phone wording and offline picture list.
 - `tests.js` — CLI runner for `bun tests.js` / `node tests.js`.
 - `tests.html` — Browser test runner for `file://`.
 
@@ -183,6 +202,7 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - **지하 3층 길목 사당과 지하 10층 재의 제단**: 지하 3층 첫 도착 시 **휴식**(체력 20 회복·독성 0), **보급**(물약 +1·기름 +1·볼트 +3), **제물**(최대 체력 -6으로 미소지 폐허 유물 1개 획득) 중 하나를 고릅니다. 지하 10층 도착 시에는 **재의 제단**이 열려 **피의 담금질**(최대 체력 -8로 두 검 피해 +2), **재의 서약**(독성 +35로 추가 직업 기술 강화 또는 최대 기력 +2), **밀수꾼의 짐**(대가 없이 물약·기름·특수 볼트 보급) 중 하나를 선택합니다.
 - **괴물 도감**: 타이틀과 도움말(`?`)에서 **괴물 도감**을 열어 13종 괴물을 방향키·마우스로 살펴볼 수 있습니다(`Esc` 닫기). 못 본 괴물은 검은 실루엣(`???`)으로 표시되고, 본 게임에서 마주치면 모습·이름·유효한 검·출몰 구역이, 처치하거나 사망하면 체력·공격 방식·대처법과 누적 처치·사망 기록이 채워집니다. 튜토리얼에서는 공적·도감·해금이 기록되지 않습니다.
 - **한글 입력기 지원**: 물리 키(`ev.code`) 기준으로 조작을 인식하므로 한글 입력 상태에서도 `WASD`, `X`(석궁), `C`(볼트 전환), `Q`(물약), `O`(기름), `F`(화덕불꽃), `E`(계단), `M`(미니맵 켜기/끄기), `R`(새 청부), `?`(도움말)가 정상 작동합니다.
+- **휴대폰(터치)**: 손가락으로 열면 휴대폰 화면으로 바뀝니다. 옆 칸을 누르면 이동하거나 공격하고, 먼 칸은 적이 안 보일 때 안전한 길로 걸어갑니다(적이 보이면 안전한 한 걸음만). 괴물을 길게 누르면 턴을 쓰지 않고 살펴봅니다. 석궁·화염·기술은 겨눈 뒤 한 번 더 누르고, 물약·기름·구매·재주도 두 번 눌러야 쓰입니다. 세로와 가로 모두 되며 접거나 돌려도 진행 상황과 턴은 그대로입니다. 뒤로 버튼은 열린 창을 닫거나 메뉴를 열 뿐 판을 끝내지 않습니다. `https` 주소로 한 번 열면 인터넷 없이도 할 수 있습니다.
 - **테스트 실행**: 브라우저에서 `tests.html`을 열거나, `monster-hunter-roguelike` 폴더에서 `bun tests.js`를 실행하세요.
 
 ## Art

@@ -50,7 +50,8 @@
     var shownAt = new Map();
     var backDepth = 0;
     var ignorePop = false;
-    var offlineNews = false; // told once, when nothing more urgent is on screen
+    var newsShown = false;
+    var offlineNews = false; // told once, during play, when nothing more urgent is on screen
 
     try {
       var savedZoom = parseInt(root.localStorage.getItem(ZOOM_KEY), 10);
@@ -315,6 +316,7 @@
       built.prompt.classList.add('hidden');
       built.toast.classList.add('hidden');
       promptUntil = 0;
+      newsShown = false;
     }
 
     // ---- Tap again ----
@@ -604,15 +606,17 @@
         quietUntil = now() + 250;
         stopAll();
         if (sheet && api.isBlocked()) closeSheet();
+        if (newsShown) hush(); // never left lying over another screen's buttons
         refreshHud();
       }
       if (promptUntil && now() > promptUntil) {
         if (armed) disarm();
         hush();
       }
-      if (offlineNews && !promptUntil && !sheet) {
+      if (offlineNews && !promptUntil && !sheet && !api.isBlocked()) {
         offlineNews = false;
         say(t('offline_ready'), 5000);
+        newsShown = true;
       }
       var state = api.getState();
       if (!state) return;
