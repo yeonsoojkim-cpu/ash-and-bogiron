@@ -407,7 +407,7 @@
         if (!touch || touch.id !== id) return null;
         var t = touch;
         touch = null;
-        last = { x: x, y: y, at: now };
+        if (!t.dead) last = { x: x, y: y, at: now }; // a bounce never holds back the tap after it
         if (t.dead || t.held || now - t.at >= CONFIG.holdMs) return null;
         if (Math.abs(t.x - x) > CONFIG.slopPx || Math.abs(t.y - y) > CONFIG.slopPx) return null;
         return { type: 'tap', x: t.x, y: t.y };

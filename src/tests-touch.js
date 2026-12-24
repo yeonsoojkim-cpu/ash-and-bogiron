@@ -200,6 +200,8 @@
         eq(g.up(1, 103, 101, 80).type, 'tap', 'tap');
         g.down(1, 100, 100, 100);
         eq(g.up(1, 100, 100, 130), null, 'bounce');
+        g.down(1, 100, 100, 150);
+        eq(g.up(1, 100, 100, 190).type, 'tap', 'the tap after a bounce counts');
         g.down(1, 100, 100, 1000);
         g.move(1, 100, 130);
         eq(g.up(1, 100, 130, 1080), null, 'slide');
