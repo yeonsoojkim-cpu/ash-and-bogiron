@@ -651,11 +651,13 @@
       var note = state && !isTutorial ? t('turn_note', { turns: state.turns, kills: state.kills, coins: state.player.coins || 0 }) : '';
       var soundOn = byId('sound-toggle-top').getAttribute('aria-pressed') === 'true';
       var canFull = document.fullscreenEnabled && !root.matchMedia('(display-mode: standalone)').matches;
+      // Each language is shown by its own name, so it can be found by someone who cannot read this one.
+      var otherLang = api.getLang() === 'ko' ? 'English' : '한국어';
       built.pane.menu.innerHTML =
         (note ? '<p class="ph-note">' + api.escapeHtml(note) + '</p>' : '') +
         menuRow('close', t('menu_resume'), 'btn-primary') +
         '<div class="ph-pair">' + menuRow('help', t('menu_help')) + menuRow('bestiary', t('menu_bestiary')) + '</div>' +
-        '<div class="ph-pair">' + menuRow('sound', t('menu_sound', { state: t(soundOn ? 'on' : 'off') })) + menuRow('lang', t('menu_lang')) + '</div>' +
+        '<div class="ph-pair">' + menuRow('sound', t('menu_sound', { state: t(soundOn ? 'on' : 'off') })) + menuRow('lang', otherLang) + '</div>' +
         '<div class="ph-pair">' + menuRow('zoom', t('menu_zoom', { size: t('zoom_' + zoom) })) + (canFull ? menuRow('full', t('menu_full')) : '') + '</div>' +
         menuRow('title', t(isTutorial ? 'menu_tut_btn' : 'menu_title_btn')) +
         (isTutorial ? '' : '<p class="ph-note">' + api.escapeHtml(t('menu_saved')) + '</p>');
