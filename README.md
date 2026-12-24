@@ -104,6 +104,7 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 
 - **In a browser**: Double-click `tests.html` (works directly via `file://`).
 - **In the terminal**: Run `bun tests.js` (or `node tests.js`) inside `monster-hunter-roguelike/`.
+- **Difficulty check**: `bun tools/sim.js [game folder] [runs per class] [seed prefix]` lets a simple bot play whole runs and prints win rates, plus any seeds that got stuck.
 
 ## File Overview
 
