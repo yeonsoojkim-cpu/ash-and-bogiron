@@ -1083,6 +1083,12 @@ html.phone .village-title-col {
   display: contents;
 }
 
+/* Nothing in the list may be squeezed to fit: it scrolls instead */
+html.phone .village-content > *,
+html.phone .village-title-col > * {
+  flex-shrink: 0;
+}
+
 html.phone .village-title-col h1 {
   padding-top: 10px;
 }
@@ -1099,7 +1105,7 @@ html.phone .village-coins-col {
   margin: 0 -11px;
   padding: 5px 11px;
   text-align: left;
-  background: rgba(27, 21, 15, 0.97);
+  background: #1b150f;
   border-bottom: 1px solid var(--border);
 }
 
@@ -1174,7 +1180,7 @@ html.phone .village-footer {
   z-index: 2;
   margin: 0 -11px;
   padding: 8px 11px;
-  background: rgba(27, 21, 15, 0.97);
+  background: #1b150f;
 }
 
 html.phone .village-footer > .btn {
