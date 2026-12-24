@@ -268,8 +268,12 @@
       bossesSlain: state.bossesSlain || 0
     });
 
-    var afterMerit = beforeMerit + breakdown.total;
-    var afterRuns = beforeRuns + 1;
+    // Tries after a checkpoint only earn what goes beyond the run's best so far
+    var alreadyPaid = Math.max(0, parseInt(state.meritPaid, 10) || 0);
+    var earned = Math.max(0, breakdown.total - alreadyPaid);
+    state.meritPaid = Math.max(alreadyPaid, breakdown.total);
+    var afterMerit = beforeMerit + earned;
+    var afterRuns = beforeRuns + (state.retries > 0 ? 0 : 1);
 
     state.meritAwarded = true;
 
@@ -305,7 +309,8 @@
     }
 
     var summary = {
-      earned: breakdown.total,
+      earned: earned,
+      alreadyPaid: alreadyPaid,
       breakdown: breakdown,
       beforeMerit: beforeMerit,
       afterMerit: afterMerit,

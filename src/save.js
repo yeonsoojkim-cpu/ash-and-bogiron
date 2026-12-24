@@ -564,8 +564,25 @@
     if (Array.isArray(state.areas) && state.areas.length > 0) {
       payload.areas = state.areas;
     }
+    var meta = copyMeta(state);
+    if (Object.keys(meta).length > 0) payload.meta = meta;
 
     return payload;
+  }
+
+  // Run records (checkpoints, retries, score mark); only written when a run has any
+  function copyMeta(from) {
+    var out = {};
+    if (from.checkpoints === true) out.checkpoints = true;
+    if (typeof from.runId === 'string' && from.runId) out.runId = from.runId;
+    ['checkpointFloor', 'retries', 'spentTurns', 'meritPaid'].forEach(function (k) {
+      if (isFiniteInt(from[k]) && from[k] > 0) out[k] = from[k];
+    });
+    var mark = from.scoreMark;
+    if (mark && isFiniteInt(mark.cleared) && isFiniteInt(mark.turns) && mark.cleared >= 0 && mark.turns >= 0) {
+      out.scoreMark = { cleared: mark.cleared, turns: mark.turns };
+    }
+    return out;
   }
 
   function deserializeState(raw) {
@@ -1294,6 +1311,8 @@
         restored.areas = data.areas;
       }
     }
+
+    if (data.meta && typeof data.meta === 'object') Object.assign(restored, copyMeta(data.meta));
 
     Engine.recomputeFov(restored);
     return restored;

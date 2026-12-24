@@ -9,6 +9,7 @@ var TestsForest = require('./src/tests-forest.js');
 var TestsRoute = require('./src/tests-route.js');
 var TestsSound = require('./src/tests-sound.js');
 var TestsSkills = require('./src/tests-skills.js');
+var TestsRecords = require('./src/tests-records.js');
 
 var suites = [
   TestsCore.runAllTests(),
@@ -18,7 +19,8 @@ var suites = [
   TestsForest.runAllTests(),
   TestsRoute.runAllTests(),
   TestsSound.runAllTests(),
-  TestsSkills.runAllTests()
+  TestsSkills.runAllTests(),
+  TestsRecords.runAllTests()
 ];
 var total = 0;
 var passed = 0;

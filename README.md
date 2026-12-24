@@ -65,6 +65,8 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
   4. **Ember Mark** perk (`220` merit): Hearthspark marks hit enemies for 3 turns so the next melee or bolt hit deals `+7` and consumes the mark.
   5. **Turning Blade** perk (`330` merit): the first melee hit within 2 turns after swapping blades deals `+7`.
   6. **Hunter's Rhythm** perk (`460` merit): crossbow `+3` damage, and killing an enemy with a bolt reloads the crossbow for free if a bolt remains.
+- **Checkpoints (optional)**: Turn on **Checkpoints** on the title screen before starting (off by default, fixed for the run). Reaching a village saves the run as it is on arrival; after a death, **Restart from Village** (`R`) or **Continue** returns there, as often as you like. Retries only earn merit beyond the run's best so far, and stay out of the best-run record.
+- **Scores**: `1000` points per cleared floor plus up to `999` for few turns (`999 × par ÷ (par + turns)`, par = 100 turns per cleared floor), so going deeper always wins and fewer turns break ties. Turns are counted when the last floor was cleared, including turns lost in failed tries. The top 10 of single-life runs and of checkpoint runs are kept in separate tables in this browser (`SCORE_CONFIG` in `src/records.js`).
 - **Wayside Shrine (Floor 3)**: On arriving on Floor 3 for the first time in a run, pick one of three cards (`1`/`2`/`3` or click; no turn passes): **Rest** (heal 20, toxicity to 0), **Supplies** (`+1` potion, `+1` oil, `+3` bolts up to carry cap), or **Offering** (`-6` max HP for a named unowned non-marsh relic).
 - **Bestiary**: Open the **Bestiary** from the title screen or the Help sheet (`?`) and browse all 13 monsters with arrow keys or mouse (`Esc` to close). Unseen monsters appear as dark silhouettes (`???`); spotting one in a real run records its sprite, name, effective sword, and habitat; slaying one (or falling to it) unlocks its health, attack breakdown, and a concrete counter tip, alongside lifetime kills and deaths.
 
@@ -119,6 +121,7 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - `src/village.js` — Pure DOM-free village economy, shop purchases, upgrades, rest, and area transitions.
 - `src/storage.js` — Best-run, difficulty, hints, tutorial completion, minimap toggle, and permanent unlock persistence in `localStorage` with graceful in-memory fallback.
 - `src/save.js` — Compact, versioned run serialization and validation in `localStorage`.
+- `src/records.js` — Village checkpoints, score formula and the two top-10 score tables.
 - `src/hints.js` — Pure DOM-free contextual hint pickers (enemy blade badges, HUD pills, and concrete death tips).
 - `src/tutorial.js` — Pure DOM-free 7-room "The Escape" playable tutorial map, step rules, and start logic.
 - `src/renderer.js` — Canvas tile/silhouette renderer with torchlight falloff, hit flashes, and floating numbers.
@@ -128,6 +131,7 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - `src/tests-tutorial.js` — Tutorial, fuzzing, hints, death tips, Easy mode, and Floor 1 test suite.
 - `src/tests-progress.js` — Merit track, starting kits, unlockable perks, Floor 3 wayside shrine, bestiary, 200-seed regression, and random-input fuzz test suite.
 - `src/tests-forest.js` — Ash Forest generation (300 seeds), ground fire, Ember Hound, Bounty Hunter, Ash Ghost, Shackle Smith, second village, save round trips, v12 compatibility, 200-seed F1–9 regression, 200 floor-10 random runs, i18n parity, and renderer smoke tests.
+- `src/tests-records.js` — Checkpoint, retry merit, score order, score table and save compatibility test suite.
 - `tests.js` — CLI runner for `bun tests.js` / `node tests.js`.
 - `tests.html` — Browser test runner for `file://`.
 
@@ -148,6 +152,8 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - **잿빛 숲 (10~12층)**: 탁 트인 황혼의 불탄 숲에 **마른 풀**밭이 펼쳐져 있습니다. 평소엔 지나다닐 수 있지만 화덕불꽃, 불화살, 현상금 사냥꾼의 볼트, 불씨 사냥개, 달궈진 대장장이, 불타는 적에 닿으면 **불길**이 붙어 2턴 타오르며 매 턴 인접한 마른 풀로 한 칸씩 번지고 다 타면 맨땅(재)이 됩니다(턴 끝 피해 사냥꾼 9·괴물 9). 새 괴물 **불씨 사냥개(`H`)**(화염 면역, 추격·사망 시 풀에 점화), **현상금 사냥꾼(`U`)**(인간·강철검, 6칸 불화살 조준 후 1턴 재장전), **잿귀신(`G`)**(화염 외 처치 시 잿더미가 되어 5턴 뒤 1회 부활, 밟거나 태우면 소멸)과 고참 늑대·망령, 등 유물 **잿빛 양털 망토**(방어 +1, 불타는 바닥 피해 절반(올림))가 등장합니다. 12층 대장간 공터의 최종 우두머리 **족쇄 대장장이(`M`)**는 **달궈진** 상태(은검, 모든 피해 절반, 화염 면역)로 시작하며, 3×3 **망치 강타**를 **물통**에 유도해 터뜨리면 **식고 기절**해 강철검으로 큰 피해(+3)를 줄 수 있습니다. 빈 물통은 14턴 뒤 다시 찹니다.
 - **마을과 영구 해금**: 여관(무료 휴식), 대장간(무기·갑옷·석궁 강화), 약초상(물약·특수 볼트)에서 은화를 쓸 수 있습니다. 구역 우두머리를 처음 처치하면 영구 해금(1구역: 사슴뿔 부적, 2구역: 등잔 유리)이 기록되어 다음 청부부터 대장간에서 구입할 수 있습니다.
 - **공적 트랙과 시작 장비**: 사망이든 승리든 보통·쉬움 구분 없이 청부를 끝낼 때마다 **공적**(도달 층당 `10`, 처치당 `2`, 구역 우두머리당 `40`)이 쌓이며, 영구 능력치가 아닌 6단계 선택지가 자동으로 해금됩니다. 첫 완주·사망 후 **검객**(기본 공격 8·기름 3·빈 석궁/볼트 0), 공적 60 **불지기**(최대 기력 13·물약 3·기름 0·볼트 2), 130 **도적**(볼트 10·불화살 3·갈고리 3·기본 공격 6·기름 0), 220 **그을린 표식**(화염 적중 시 3턴 표식, 다음 근접·볼트 +7), 330 **돌려베기**(검 교체 후 2턴 안 첫 근접 +7), 460 **사냥의 박자**(석궁 피해 +3, 볼트 처치 시 남은 볼트로 무료 재장전).
+- **체크포인트(선택)**: 타이틀에서 **체크포인트**를 켜고 시작하면(기본은 끄기, 한 판 동안 고정) 마을에 도착한 순간이 저장됩니다. 죽은 뒤 **마을에서 다시 시작**(`R`)이나 **계속**으로 몇 번이든 돌아갈 수 있습니다. 재도전에서는 이전 최고치보다 더 얻은 공적만 받으며, 최고 기록에는 들어가지 않습니다.
+- **점수판**: 돌파한 층마다 `1000`점에, 턴을 아끼면 최대 `999`점을 더 받습니다. 더 깊이 간 쪽이 항상 위이고 같은 깊이면 턴이 적은 쪽이 이깁니다. 한 번에 도전한 기록과 체크포인트를 쓴 기록을 따로 10위까지 이 브라우저에 저장합니다.
 - **지하 3층 길목 사당**: 지하 3층에 처음 도착하면 첫 턴 전에 3장의 카드 중 하나를 고릅니다(`1`/`2`/`3` 또는 클릭, 턴 소모 없음). **휴식**(체력 20 회복·독성 0), **보급**(물약 +1·기름 +1·볼트 +3), **제물**(최대 체력 -6으로 미소지 폐허 유물 1개 획득).
 - **괴물 도감**: 타이틀과 도움말(`?`)에서 **괴물 도감**을 열어 13종 괴물을 방향키·마우스로 살펴볼 수 있습니다(`Esc` 닫기). 못 본 괴물은 검은 실루엣(`???`)으로 표시되고, 본 게임에서 마주치면 모습·이름·유효한 검·출몰 구역이, 처치하거나 사망하면 체력·공격 방식·대처법과 누적 처치·사망 기록이 채워집니다. 튜토리얼에서는 공적·도감·해금이 기록되지 않습니다.
 - **한글 입력기 지원**: 물리 키(`ev.code`) 기준으로 조작을 인식하므로 한글 입력 상태에서도 `WASD`, `X`(석궁), `C`(볼트 전환), `Q`(물약), `O`(기름), `F`(화덕불꽃), `E`(계단), `M`(미니맵 켜기/끄기), `R`(새 청부), `?`(도움말)가 정상 작동합니다.

@@ -119,6 +119,9 @@
     var GROUND_W = LOGICAL_W + GROUND_MARGIN * 2;
     var GROUND_H = LOGICAL_H + GROUND_MARGIN * 2;
     var groundLayer = null;
+    var MASK_STEPS = 6; // light samples per tile side
+    var lightMask = null; // small dark picture stretched smooth over the ground
+    var lightMaskOn = false;
 
     // On a computer that stays slow, draw at a lower resolution instead of stuttering
     var SLOW_FRAME_MS = 28;
@@ -158,6 +161,90 @@
         groundLayer.map = null;
       }
       return groundLayer;
+    }
+
+    // Null where the browser can't make one: the ground then keeps its plain square shading
+    function getLightMask(cols, rows) {
+      if (!lightMask) {
+        if (typeof document === 'undefined' || !document.createElement || !ctx.drawImage) return null;
+        var c = document.createElement('canvas');
+        var g = c && c.getContext ? c.getContext('2d') : null;
+        if (!g || !g.createImageData || !g.putImageData) return null;
+        lightMask = { canvas: c, ctx: g, data: null };
+      }
+      if (!lightMask.data || lightMask.canvas.width !== cols * MASK_STEPS || lightMask.canvas.height !== rows * MASK_STEPS) {
+        lightMask.canvas.width = cols * MASK_STEPS;
+        lightMask.canvas.height = rows * MASK_STEPS;
+        lightMask.dark = new Float32Array(cols * rows);
+        lightMask.data = lightMask.ctx.createImageData(cols * MASK_STEPS, rows * MASK_STEPS);
+      }
+      return lightMask;
+    }
+
+    // Soft falloff between tiles, and a soft edge that is fully dark where the known map ends
+    function drawLightMask(mask, state, camX, camY, tileLight, areaId) {
+      var map = state.map;
+      var cols = mask.canvas.width / MASK_STEPS;
+      var rows = mask.canvas.height / MASK_STEPS;
+      var c0 = Math.floor(camX / TILE_SIZE) - 1;
+      var r0 = Math.floor(camY / TILE_SIZE) - 1;
+      var isDungeon = areaId !== 'drowned_marsh' && areaId !== 'ash_forest';
+      var rgb = areaId === 'drowned_marsh' ? [10, 17, 13] : isDungeon ? [13, 12, 10] : [21, 19, 18];
+      var dark = mask.dark; // per tile, -1 = unknown
+      for (var r = 0; r < rows; r++) {
+        for (var c = 0; c < cols; c++) {
+          var x = c0 + c;
+          var y = r0 + r;
+          var v = -1;
+          if (x >= 0 && y >= 0 && x < map.width && y < map.height) {
+            var i = y * map.width + x;
+            if (state.visible[i] === 1) v = isDungeon ? 0.62 * (1 - tileLight(x, y, i)) : 0;
+            else if (map.explored[i] === 1) v = isDungeon ? 0.78 : 0;
+          }
+          dark[r * cols + c] = v;
+        }
+      }
+      function at(cc, rr) {
+        return cc < 0 || rr < 0 || cc >= cols || rr >= rows ? -1 : dark[rr * cols + cc];
+      }
+      var d = mask.data.data;
+      var o = 0;
+      for (var py = 0; py < rows * MASK_STEPS; py++) {
+        var tr = Math.floor(py / MASK_STEPS);
+        var fy = ((py % MASK_STEPS) + 0.5) / MASK_STEPS;
+        var sy = fy < 0.5 ? -1 : 1;
+        var ey = fy < 0.5 ? fy : 1 - fy; // distance to the nearer edge
+        for (var px = 0; px < cols * MASK_STEPS; px++, o += 4) {
+          var tc = Math.floor(px / MASK_STEPS);
+          var own = dark[tr * cols + tc];
+          var alpha = 1;
+          if (own >= 0) {
+            var fx = ((px % MASK_STEPS) + 0.5) / MASK_STEPS;
+            var sx = fx < 0.5 ? -1 : 1;
+            var ex = fx < 0.5 ? fx : 1 - fx;
+            var h = at(tc + sx, tr);
+            var v2 = at(tc, tr + sy);
+            var q = at(tc + sx, tr + sy);
+            var edge = 1;
+            if (h < 0) edge = Math.min(edge, ex);
+            if (v2 < 0) edge = Math.min(edge, ey);
+            if (q < 0) edge = Math.min(edge, Math.sqrt(ex * ex + ey * ey));
+            var wx = 0.5 - ex;
+            var wy = 0.5 - ey;
+            var top = own * (1 - wx) + (h < 0 ? own : h) * wx;
+            var bottom = (v2 < 0 ? own : v2) * (1 - wx) + (q < 0 ? own : q) * wx;
+            alpha = top * (1 - wy) + bottom * wy;
+            var e = Math.max(0, Math.min(1, (edge - 0.06) / 0.4));
+            alpha = 1 - (1 - alpha) * e * e * (3 - 2 * e);
+          }
+          d[o] = rgb[0];
+          d[o + 1] = rgb[1];
+          d[o + 2] = rgb[2];
+          d[o + 3] = Math.round(alpha * 255);
+        }
+      }
+      mask.ctx.putImageData(mask.data, 0, 0);
+      ctx.drawImage(mask.canvas, c0 * TILE_SIZE - camX, r0 * TILE_SIZE - camY, cols * TILE_SIZE, rows * TILE_SIZE);
     }
 
     function syncBackingStore() {
@@ -1225,6 +1312,7 @@
     function shadeTile(px, py, light, exploredOnly, areaMode) {
       var isMarsh = areaMode === true || areaMode === 'drowned_marsh';
       var isForest = areaMode === 'ash_forest';
+      if (lightMaskOn && !isMarsh && !isForest) return;
       if (exploredOnly) {
         ctx.fillStyle = isMarsh
           ? 'rgba(9, 17, 15, 0.72)'
@@ -6654,6 +6742,18 @@
         }
       }
       var seenTiles = [];
+      function tileLight(x, y, i) {
+        var minLight = isForest ? 0.36 : isMarsh ? 0.32 : 0.18;
+        var light = Math.max(minLight, Math.min(1, (1 - state.distMap[i] / (stats.visionRadius + 1.6)) * flicker));
+        for (var bl = 0; bl < burningLights.length; bl++) {
+          var bd = Math.abs(burningLights[bl].x - x) + Math.abs(burningLights[bl].y - y);
+          if (bd <= 2) {
+            var fBoost = bd === 0 ? 1 : bd === 1 ? 0.86 : 0.68;
+            if (fBoost > light) light = fBoost;
+          }
+        }
+        return light;
+      }
       function scanGround(gx, gy, c0, c1, r0, r1, paint, seen, posts, troughs) {
         for (var y = r0; y <= r1; y++) {
           for (var x = c0; x <= c1; x++) {
@@ -6667,21 +6767,7 @@
             var tile = map.tiles[i];
             var hash = (x * 73 + y * 37) & 31;
 
-            var light = 0;
-            if (vis) {
-              var d = state.distMap[i];
-              var minLight = isForest ? 0.36 : isMarsh ? 0.32 : 0.18;
-              light = Math.max(minLight, Math.min(1, (1 - d / (stats.visionRadius + 1.6)) * flicker));
-              if (burningLights.length > 0) {
-                for (var bl = 0; bl < burningLights.length; bl++) {
-                  var bd = Math.abs(burningLights[bl].x - x) + Math.abs(burningLights[bl].y - y);
-                  if (bd <= 2) {
-                    var fBoost = bd === 0 ? 1 : bd === 1 ? 0.86 : 0.68;
-                    if (fBoost > light) light = fBoost;
-                  }
-                }
-              }
-            }
+            var light = vis ? tileLight(x, y, i) : 0;
             if (isMarsh || isForest) {
               seen.push({ x: x, y: y, i: i, px: px, py: py, light: light, dim: !vis, hash: hash });
             }
@@ -6732,6 +6818,8 @@
       }
 
       var layer = isMarsh || isForest ? getGroundLayer() : null;
+      var mask = getLightMask(Math.ceil(LOGICAL_W / TILE_SIZE) + 3, Math.ceil(LOGICAL_H / TILE_SIZE) + 3);
+      lightMaskOn = !!mask;
       scanGround(camX, camY, startCol, endCol, startRow, endRow, !layer, seenTiles, visiblePosts, visibleTroughs);
       if (layer) {
         // Rounded shores are costly to clip, so this ground is painted once and reused for a moment
@@ -6784,6 +6872,8 @@
         );
         ctx.imageSmoothingEnabled = true;
       }
+
+      if (mask) drawLightMask(mask, state, camX, camY, tileLight, areaId);
 
       // 1a. Scenery & additive glows (directly after ground & water, under gas, fire, items, warnings, creatures)
       if (DD && DD.drawSceneryAndGlows) {
@@ -7416,8 +7506,10 @@
         var fy = Math.round(flt.y * TILE_SIZE - camY - tAge * 26 + 10);
         fx = Math.max(halfTextW + 8, Math.min(LOGICAL_W - halfTextW - 8, fx));
         fy = Math.max(16, Math.min(LOGICAL_H - 12, fy));
-        ctx.fillStyle = '#0c0907';
-        ctx.fillText(label, fx + 1.5, fy + 1.5);
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(12, 9, 7, 0.88)';
+        ctx.strokeText(label, fx, fy + 0.5);
         ctx.fillStyle = flt.color;
         ctx.fillText(label, fx, fy);
         ctx.restore();

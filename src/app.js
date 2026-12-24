@@ -178,7 +178,14 @@
       endRestartBtn: document.getElementById('end-restart-btn'),
       endTryEasyBtn: document.getElementById('end-try-easy-btn'),
       endTutorialBtn: document.getElementById('end-tutorial-btn'),
-      endTitleBtn: document.getElementById('end-title-btn')
+      endTitleBtn: document.getElementById('end-title-btn'),
+      endRetryBtn: document.getElementById('end-retry-btn'),
+      endCheckpointHint: document.getElementById('end-checkpoint-hint'),
+      checkpointBtn: document.getElementById('title-checkpoint-btn'),
+      scoresOverlay: document.getElementById('scores-overlay'),
+      scoresTable: document.getElementById('scores-table'),
+      scoresRule: document.getElementById('scores-rule'),
+      scoresName: document.getElementById('scores-name-input')
     };
 
     var currentLang = I18n.detectInitialLanguage();
@@ -189,6 +196,11 @@
       : 'prisoner';
     var lockedKitHintId = null;
     var hintsEnabled = NS.Storage.loadHintsEnabled();
+    var checkpointsOn = NS.Records.loadCheckpointsOn();
+    var scoresOpen = false;
+    var scoresBoard = 'single';
+    var lastScore = null; // table line of the run that just ended
+    var retryReady = false;
     var previewSeed = generateRandomSeedLabel();
     var state = null;
     var helpOpen = false;
@@ -324,8 +336,13 @@
         els.diffEasyBtn.setAttribute('aria-pressed', isEasy ? 'true' : 'false');
       }
       if (els.diffDesc) {
-        els.diffDesc.textContent = t(isEasy ? 'title.diff_easy_desc' : 'title.diff_normal_desc');
+        els.diffDesc.textContent =
+          t(isEasy ? 'title.diff_easy_desc' : 'title.diff_normal_desc') +
+          (checkpointsOn ? ' ' + t('title.checkpoint_desc') : '');
       }
+      els.checkpointBtn.textContent = t(checkpointsOn ? 'title.hints_on' : 'title.hints_off');
+      els.checkpointBtn.classList.toggle('active', checkpointsOn);
+      els.checkpointBtn.setAttribute('aria-pressed', checkpointsOn ? 'true' : 'false');
       var hintBtns = [els.titleHintsBtn, els.helpHintsBtn];
       for (var i = 0; i < hintBtns.length; i++) {
         var b = hintBtns[i];
@@ -629,6 +646,68 @@
       els.bestiaryDetail.innerHTML = detailHtml;
     }
 
+    function renderScores() {
+      var list = NS.Records.loadScores()[scoresBoard];
+      var tabs = els.scoresOverlay.querySelectorAll('[data-score-board]');
+      for (var i = 0; i < tabs.length; i++) {
+        var on = tabs[i].getAttribute('data-score-board') === scoresBoard;
+        tabs[i].classList.toggle('active', on);
+        tabs[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+      els.scoresRule.textContent =
+        t('scores.rule', { floor: NS.Records.SCORE_CONFIG.perFloor, bonus: NS.Records.SCORE_CONFIG.turnBonusMax }) +
+        ' ' + t('scores.local');
+      if (list.length === 0) {
+        els.scoresTable.innerHTML = '<div class="empty-note">' + escapeHtml(t('scores.empty')) + '</div>';
+        return;
+      }
+      var head = ['rank', 'name', 'score', 'floor', 'turns', 'kit']
+        .map(function (c) {
+          return '<th>' + escapeHtml(t('scores.col_' + c)) + '</th>';
+        })
+        .join('');
+      var rows = list
+        .map(function (e, idx) {
+          var tags = [];
+          if (e.difficulty === 'easy') tags.push(t('scores.easy'));
+          if (e.retries > 0) tags.push(t('scores.retries', { n: e.retries }));
+          var mine = lastScore && lastScore.board === scoresBoard && lastScore.id === e.id;
+          var cells = [
+            String(idx + 1),
+            e.name || t('scores.name_placeholder'),
+            e.score.toLocaleString('en-US'),
+            e.victory ? t('scores.cleared_all') : t('scores.floor_val', { n: e.cleared }),
+            String(e.turns),
+            t('kit.' + (NS.Progress.getKitById(e.kit) ? e.kit : 'prisoner') + '.name') +
+              (tags.length ? ' · ' + tags.join(' · ') : '')
+          ];
+          return (
+            '<tr' + (mine ? ' class="score-mine"' : '') + '>' +
+            cells
+              .map(function (c) {
+                return '<td>' + escapeHtml(c) + '</td>';
+              })
+              .join('') +
+            '</tr>'
+          );
+        })
+        .join('');
+      els.scoresTable.innerHTML = '<table><thead><tr>' + head + '</tr></thead><tbody>' + rows + '</tbody></table>';
+    }
+
+    function openScores() {
+      scoresOpen = true;
+      scoresBoard = lastScore ? lastScore.board : 'single';
+      els.scoresName.value = NS.Records.loadName();
+      renderScores();
+      els.scoresOverlay.classList.remove('hidden');
+    }
+
+    function closeScores() {
+      scoresOpen = false;
+      els.scoresOverlay.classList.add('hidden');
+    }
+
     function openBestiary() {
       if (!els.bestiaryOverlay) return;
       bestiaryOpen = true;
@@ -879,7 +958,21 @@
             ) +
             '</strong></div>'
           : '';
+      var scoreRow = '';
+      if (lastScore) {
+        var scoreText = lastScore.score > 0
+          ? t('end.score_val', {
+              score: lastScore.score.toLocaleString('en-US'),
+              cleared: state.scoreMark.cleared,
+              turns: state.scoreMark.turns
+            }) + (lastScore.rank > 0 ? ' · ' + t('end.score_rank', { rank: lastScore.rank }) : '')
+          : t('end.score_none');
+        scoreRow =
+          '<div class="end-row end-row-full end-score"><span>' + escapeHtml(t('end.score')) +
+          '</span><strong>' + escapeHtml(scoreText) + '</strong></div>';
+      }
       els.endStats.innerHTML =
+        scoreRow +
         '<div class="end-row"><span>' +
         escapeHtml(t('end.difficulty')) +
         '</span><strong>' +
@@ -929,6 +1022,10 @@
           kills: ms.breakdown.killPoints,
           bosses: ms.breakdown.bossPoints
         });
+
+        if (ms.alreadyPaid > 0) {
+          els.meritBreakdownText.textContent = t('end.merit_retry', { earned: ms.earned, paid: ms.alreadyPaid });
+        }
 
         if (ms.progress.complete) {
           els.meritBarWrap.classList.add('hidden');
@@ -994,6 +1091,11 @@
         var offerTutorial = !isWin && state.floor <= 2 && !NS.Storage.loadTutorialDone();
         els.endTutorialBtn.classList.toggle('hidden', !offerTutorial);
       }
+
+      els.endRetryBtn.classList.toggle('hidden', !retryReady);
+      els.endRestartBtn.textContent = t(retryReady ? 'end.restart_plain' : 'end.restart');
+      els.endRestartBtn.classList.toggle('btn-primary', !retryReady);
+      els.endCheckpointHint.classList.toggle('hidden', isWin || !!state.checkpoints || state.floor < 6);
 
       var bestLine = formatBestRun(lastSavedBest ? lastSavedBest.best : NS.Storage.loadBestRun());
       els.endBest.textContent =
@@ -1087,6 +1189,7 @@
         }),
         upgText
       ];
+      if (state.checkpoints) summaryChips.push(t('village.checkpoint_chip'));
       els.villageSummary.innerHTML = summaryChips
         .map(function (txt) {
           return '<span class="village-summary-chip">' + escapeHtml(txt) + '</span>';
@@ -1175,6 +1278,7 @@
       if (bestiaryOpen) {
         renderBestiary();
       }
+      if (scoresOpen) renderScores();
       if (state) {
         updateHud();
         if (state.status === 'village' && !villageTransitionPending) {
@@ -1394,9 +1498,14 @@
       var kitId = NS.Progress ? NS.Progress.resolveStartingKit(selectedKit, unlocked).id : 'prisoner';
       selectedKit = kitId;
       state = NS.Engine.createGame(chosenSeed, { unlocked: unlocked, difficulty: diff, kit: kitId });
+      state.runId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+      state.checkpoints = checkpointsOn;
+      NS.Records.clearCheckpoint();
       runRecorded = false;
       lastSavedBest = null;
       lastMeritSummary = null;
+      lastScore = null;
+      retryReady = false;
       helpOpen = false;
       bestiaryOpen = false;
       renderer.clearEffects();
@@ -1440,6 +1549,8 @@
       runRecorded = false;
       lastSavedBest = null;
       lastMeritSummary = null;
+      lastScore = null;
+      retryReady = false;
       helpOpen = false;
       bestiaryOpen = false;
       renderer.clearEffects();
@@ -1895,7 +2006,9 @@
           var gText = I18n.resolveGear(currentLang, gDef.id);
           var slotName = t('slot.' + (gDef.slotKey || gDef.slot.toLowerCase()));
           gHtml +=
-            '<div class="item-row"><strong>[' +
+            '<div class="item-row"><img class="gear-icon" src="' +
+            escapeHtml((NS.Sprites && NS.Sprites.getSpriteUrl('item_' + gDef.id)) || '') +
+            '" alt="" /><strong>[' +
             escapeHtml(slotName) +
             '] ' +
             escapeHtml(gText.name) +
@@ -2145,8 +2258,12 @@
         }
         syncBestiary(state, []);
         lastMeritSummary = NS.Progress ? NS.Progress.awardRunMerit(state) : null;
-        if (NS.Save) {
+        lastScore = NS.Records.recordScore(state, Date.now());
+        // With a checkpoint the saved run becomes the village again, so Continue works too
+        retryReady = NS.Records.prepareRetry(state);
+        if (!retryReady) {
           NS.Save.clearSave();
+          NS.Records.clearCheckpoint();
         }
         var runRecord = {
           victory: state.status === 'victory',
@@ -2160,7 +2277,10 @@
           causeOfDeathInfo: state.causeOfDeathInfo
         };
         lastEarlyDeaths = NS.Storage.recordRunForEasyOffer(runRecord);
-        lastSavedBest = NS.Storage.saveRunResult(runRecord);
+        // Runs helped by a checkpoint stay out of the best single-life record
+        lastSavedBest = state.retries > 0
+          ? { best: NS.Storage.loadBestRun(), isNewBest: false }
+          : NS.Storage.saveRunResult(runRecord);
         renderEndScreen(true);
       }
 
@@ -2170,11 +2290,11 @@
 
     function persistCurrentRun() {
       if (!NS.Save || !state || state.isTutorial) return;
-      if (state.status === 'dead' || state.status === 'victory') {
-        NS.Save.clearSave();
-      } else {
-        NS.Save.saveGame(state);
-      }
+      // A finished run is settled once, together with its score, in updateHud
+      if (state.status === 'dead' || state.status === 'victory') return;
+      NS.Records.noteProgress(state);
+      NS.Records.captureCheckpoint(state);
+      NS.Save.saveGame(state);
     }
 
     function scheduleVillageReveal() {
@@ -2475,6 +2595,24 @@
         btns[next].focus();
       });
     }
+    els.checkpointBtn.addEventListener('click', function () {
+      checkpointsOn = !checkpointsOn;
+      NS.Records.saveCheckpointsOn(checkpointsOn);
+      updateSettingsUI();
+    });
+    document.getElementById('title-scores-btn').addEventListener('click', openScores);
+    document.getElementById('end-scores-btn').addEventListener('click', openScores);
+    document.getElementById('scores-close-btn').addEventListener('click', closeScores);
+    els.scoresOverlay.addEventListener('click', function (ev) {
+      var tab = ev.target.closest('[data-score-board]');
+      if (!tab) return;
+      scoresBoard = tab.getAttribute('data-score-board');
+      renderScores();
+    });
+    els.scoresName.addEventListener('input', function () {
+      NS.Records.saveName(els.scoresName.value, lastScore);
+      renderScores();
+    });
     if (els.titleBestiaryBtn) {
       els.titleBestiaryBtn.addEventListener('click', openBestiary);
     }
@@ -2627,6 +2765,8 @@
       });
     }
 
+    els.endRetryBtn.addEventListener('click', continueSavedRun);
+
     els.endTitleBtn.addEventListener('click', function () {
       showTitleScreen();
     });
@@ -2713,6 +2853,11 @@
     }
 
     window.addEventListener('keydown', function (ev) {
+      if (scoresOpen) {
+        // Typing a name must never reach the game
+        if (ev.code === 'Escape' && !ev.isComposing) closeScores();
+        return;
+      }
       // Arrow keys move a focused volume slider instead of the help tabs
       if (helpOpen && ev.target && ev.target.type === 'range' && /^(Arrow|Home|End|Tab)/.test(ev.code)) return;
       var screen = getCurrentScreen();
@@ -2794,7 +2939,8 @@
       } else if (mapped.type === 'start_game') {
         requestNewRun();
       } else if (mapped.type === 'restart') {
-        startNewRun(generateRandomSeedLabel(), selectedDifficulty);
+        if (retryReady) continueSavedRun();
+        else startNewRun(generateRandomSeedLabel(), selectedDifficulty);
       } else if (mapped.type === 'choose_perk') {
         handlePerkChoice(mapped.index);
       } else if (mapped.type === 'choose_waypoint') {

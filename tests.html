@@ -88,6 +88,7 @@
   <script src="src/village.js"></script>
   <script src="src/storage.js"></script>
   <script src="src/save.js"></script>
+  <script src="src/records.js"></script>
   <script src="src/hints.js"></script>
   <script src="src/tutorial.js"></script>
   <script src="src/sprite-data.js"></script>
@@ -106,6 +107,7 @@
   <script src="src/tests-route.js"></script>
   <script src="src/tests-sound.js"></script>
   <script src="src/tests-skills.js"></script>
+  <script src="src/tests-records.js"></script>
   <script>
     (function () {
       var coreSummary = window.AshBogiron.TestsCore.runAllTests();
@@ -116,11 +118,12 @@
       var routeSummary = window.AshBogiron.TestsRoute.runAllTests();
       var soundSummary = window.AshBogiron.TestsSound.runAllTests();
       var skillsSummary = window.AshBogiron.TestsSkills.runAllTests();
+      var recordsSummary = window.AshBogiron.TestsRecords.runAllTests();
       var summary = {
-        total: coreSummary.total + decorSummary.total + tutorialSummary.total + progressSummary.total + forestSummary.total + routeSummary.total + soundSummary.total + skillsSummary.total,
-        passed: coreSummary.passed + decorSummary.passed + tutorialSummary.passed + progressSummary.passed + forestSummary.passed + routeSummary.passed + soundSummary.passed + skillsSummary.passed,
-        failed: coreSummary.failed + decorSummary.failed + tutorialSummary.failed + progressSummary.failed + forestSummary.failed + routeSummary.failed + soundSummary.failed + skillsSummary.failed,
-        results: coreSummary.results.concat(decorSummary.results, tutorialSummary.results, progressSummary.results, forestSummary.results, routeSummary.results, soundSummary.results, skillsSummary.results)
+        total: coreSummary.total + decorSummary.total + tutorialSummary.total + progressSummary.total + forestSummary.total + routeSummary.total + soundSummary.total + skillsSummary.total + recordsSummary.total,
+        passed: coreSummary.passed + decorSummary.passed + tutorialSummary.passed + progressSummary.passed + forestSummary.passed + routeSummary.passed + soundSummary.passed + skillsSummary.passed + recordsSummary.passed,
+        failed: coreSummary.failed + decorSummary.failed + tutorialSummary.failed + progressSummary.failed + forestSummary.failed + routeSummary.failed + soundSummary.failed + skillsSummary.failed + recordsSummary.failed,
+        results: coreSummary.results.concat(decorSummary.results, tutorialSummary.results, progressSummary.results, forestSummary.results, routeSummary.results, soundSummary.results, skillsSummary.results, recordsSummary.results)
       };
       var summaryEl = document.getElementById('summary');
       var resultsEl = document.getElementById('results');

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ash &amp; Bogiron — Contract Roguelike</title>
-  <link rel="stylesheet" href="style.css?v=22" />
+  <link rel="stylesheet" href="style.css?v=23" />
 </head>
 <body>
   <div class="app-shell">
@@ -109,37 +109,37 @@
         <div class="card">
           <div class="card-title"><span data-i18n="hud.blades_title">Blades &amp; Satchel</span><span data-i18n="hud.swap_cost">Swap = 1 turn</span></div>
           <div class="blade-grid">
-            <button id="blade-steel" class="blade-btn active-blade" type="button">
+            <button id="blade-steel" class="blade-btn active-blade" type="button"><img class="btn-icon" src="assets/sprites/icon_sword_steel.webp" alt="" />
               <span class="blade-name" data-i18n="hud.blade_steel_name">[1] STEEL</span>
               <span class="blade-sub" data-i18n="hud.blade_steel_sub">Beasts / Flesh</span>
               <span id="steel-oil" class="blade-oil">—</span>
             </button>
-            <button id="blade-silver" class="blade-btn" type="button">
+            <button id="blade-silver" class="blade-btn" type="button"><img class="btn-icon" src="assets/sprites/icon_sword_silver.webp" alt="" />
               <span class="blade-name" data-i18n="hud.blade_silver_name">[2] SILVER</span>
               <span class="blade-sub" data-i18n="hud.blade_silver_sub">Cursed / Spirits</span>
               <span id="silver-oil" class="blade-oil">—</span>
             </button>
           </div>
           <div class="action-grid">
-            <button id="btn-crossbow" class="btn action-btn crossbow-btn crossbow-loaded" type="button">
+            <button id="btn-crossbow" class="btn action-btn crossbow-btn crossbow-loaded" type="button"><img class="btn-icon" src="assets/sprites/crossbow.webp" alt="" />
               <span data-i18n="hud.btn_crossbow">[X] Crossbow</span><strong id="crossbow-status">LOADED · 5/10</strong>
             </button>
-            <button id="btn-skill" class="btn action-btn crossbow-btn skill-btn" type="button">
+            <button id="btn-skill" class="btn action-btn crossbow-btn skill-btn" type="button"><img class="btn-icon" src="assets/sprites/icon_skill.svg" alt="" />
               <span id="skill-name">[Z] Skill</span><strong id="skill-cost">3</strong>
             </button>
-            <button id="btn-bolt-cycle" class="btn action-btn bolt-cycle-btn hidden" type="button">
+            <button id="btn-bolt-cycle" class="btn action-btn bolt-cycle-btn hidden" type="button"><img class="btn-icon" src="assets/sprites/item_bolts.webp" alt="" />
               <span data-i18n="hud.btn_bolt_cycle">[C] Bolt</span><strong id="bolt-cycle-status">Normal 5/10</strong>
             </button>
-            <button id="btn-potion" class="btn action-btn" type="button">
+            <button id="btn-potion" class="btn action-btn" type="button"><img class="btn-icon" src="assets/sprites/item_potion.webp" alt="" />
               <span data-i18n="hud.btn_potion">[Q] Potion</span><strong id="potion-count">2</strong>
             </button>
-            <button id="btn-oil" class="btn action-btn" type="button">
+            <button id="btn-oil" class="btn action-btn" type="button"><img class="btn-icon" src="assets/sprites/item_oil.webp" alt="" />
               <span data-i18n="hud.btn_oil">[O] Oil</span><strong id="oil-count">2</strong>
             </button>
-            <button id="btn-fire" class="btn action-btn" type="button">
+            <button id="btn-fire" class="btn action-btn" type="button"><img class="btn-icon" src="assets/sprites/icon_flame.svg" alt="" />
               <span data-i18n="hud.btn_fire">[F] Fire</span><strong id="fire-cost-label">6</strong>
             </button>
-            <button id="btn-stairs" class="btn action-btn" type="button" disabled>
+            <button id="btn-stairs" class="btn action-btn" type="button" disabled><img class="btn-icon" src="assets/sprites/t_stairs.webp" alt="" />
               <span data-i18n="hud.btn_stairs">[E] Stairs</span><strong>▼</strong>
             </button>
           </div>
@@ -172,6 +172,12 @@
 
   <!-- Title / Contract Overlay -->
   <div id="title-overlay" class="overlay">
+    <div class="title-embers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="title-header">
+        <h1>ASH &amp; BOGIRON</h1>
+        <div id="title-sub" class="title-sub"></div>
+        <p data-i18n="game.tagline">A grim turn-based contract dungeon. Death is permanent.</p>
+      </div>
     <div class="modal-box">
       <div class="title-top-row">
         <button id="sound-toggle-title" class="btn lang-toggle" type="button" aria-pressed="true">♪</button>
@@ -179,11 +185,6 @@
         <button id="lang-toggle-title" class="btn lang-toggle" type="button" data-i18n-aria="ui.lang_aria">
           <span data-lang-opt="ko">한국어</span> / <span data-lang-opt="en">English</span>
         </button>
-      </div>
-      <div class="title-header">
-        <h1>ASH &amp; BOGIRON</h1>
-        <div id="title-sub" class="title-sub"></div>
-        <p data-i18n="game.tagline">A grim turn-based contract dungeon. Death is permanent.</p>
       </div>
       <div class="contract-notice">
         <h2 id="contract-title">Notice from Siltford</h2>
@@ -200,6 +201,10 @@
           <span class="opt-label" data-i18n="title.difficulty_label">Difficulty:</span>
           <button id="diff-normal-btn" class="btn opt-toggle active" type="button" data-diff="normal" aria-pressed="true" data-i18n="title.diff_normal">Normal</button>
           <button id="diff-easy-btn" class="btn opt-toggle" type="button" data-diff="easy" aria-pressed="false" data-i18n="title.diff_easy">Easy</button>
+        </div>
+        <div class="hints-group">
+          <span class="opt-label" data-i18n="title.checkpoint_label">Checkpoints:</span>
+          <button id="title-checkpoint-btn" class="btn opt-toggle" type="button" aria-pressed="false" data-i18n-title="title.checkpoint_desc">Off</button>
         </div>
         <div class="hints-group">
           <span class="opt-label" data-i18n="title.hints_label">Hints:</span>
@@ -229,6 +234,7 @@
         <div class="title-actions-left">
           <button id="tutorial-btn" class="btn tut-launch-btn" type="button">Tutorial</button>
           <button id="title-bestiary-btn" class="btn" type="button" data-i18n="title.bestiary_btn">Bestiary</button>
+          <button id="title-scores-btn" class="btn" type="button" data-i18n="title.scores_btn">Scores</button>
         </div>
         <button id="start-btn" class="btn btn-primary" type="button" data-i18n="title.start">Accept Pardon Deal (Start)</button>
       </div>
@@ -344,6 +350,23 @@
   </div>
 
   <!-- Bestiary Overlay -->
+  <div id="scores-overlay" class="overlay overlay-top hidden" role="dialog" aria-modal="true" aria-labelledby="scores-title">
+    <div class="modal-box scores-modal">
+      <div class="bestiary-head">
+        <h1 id="scores-title" data-i18n="scores.title">SCORES</h1>
+        <button id="scores-close-btn" class="btn" type="button" data-i18n="scores.close">Close</button>
+      </div>
+      <div class="scores-bar">
+        <button class="btn opt-toggle" type="button" data-score-board="single" data-i18n="scores.tab_single">One Life</button>
+        <button class="btn opt-toggle" type="button" data-score-board="checkpoint" data-i18n="scores.tab_checkpoint">With Checkpoints</button>
+        <label class="scores-name"><span data-i18n="scores.name_label">Your name:</span>
+          <input id="scores-name-input" type="text" maxlength="12" autocomplete="off" spellcheck="false" data-i18n-placeholder="scores.name_placeholder" /></label>
+      </div>
+      <div id="scores-table" class="scores-table"></div>
+      <p id="scores-rule" class="scores-rule"></p>
+    </div>
+  </div>
+
   <div id="bestiary-overlay" class="overlay overlay-top hidden" role="dialog" aria-modal="true" aria-labelledby="bestiary-title">
     <div class="modal-box bestiary-modal">
       <div class="bestiary-head">
@@ -513,49 +536,53 @@
         <div id="merit-complete-text" class="merit-complete hidden" data-i18n="end.merit_complete">Track complete — all 6 rewards unlocked.</div>
         <div id="merit-unlocks-list" class="merit-unlocks hidden"></div>
       </div>
+      <div id="end-checkpoint-hint" class="end-checkpoint-hint hidden" data-i18n="end.checkpoint_hint"></div>
       <div class="end-actions">
+        <button id="end-retry-btn" class="btn btn-primary hidden" type="button" data-i18n="end.retry">Restart from Village [R]</button>
         <button id="end-restart-btn" class="btn btn-primary" type="button" data-i18n="end.restart">New Run [R]</button>
         <button id="end-tutorial-btn" class="btn tut-recommended hidden" type="button" data-i18n="end.tutorial">Learn the basics (2 min)</button>
         <button id="end-try-easy-btn" class="btn btn-easy hidden" type="button" data-i18n="end.try_easy">Try Easy</button>
+        <button id="end-scores-btn" class="btn" type="button" data-i18n="title.scores_btn">Scores</button>
         <button id="end-title-btn" class="btn" type="button" data-i18n="end.to_title">Return to Contract Board</button>
       </div>
       <div id="end-best" class="best-line"></div>
     </div>
   </div>
 
-  <script src="src/rng.js?v=22"></script>
-  <script src="src/i18n.js?v=22"></script>
-  <script src="src/input.js?v=22"></script>
-  <script src="src/content.js?v=22"></script>
-  <script src="src/progress.js?v=22"></script>
-  <script src="src/waypoint.js?v=22"></script>
-  <script src="src/bestiary.js?v=22"></script>
-  <script src="src/fov.js?v=22"></script>
-  <script src="src/mapgen.js?v=22"></script>
-  <script src="src/marsh.js?v=22"></script>
-  <script src="src/marsh-rules.js?v=22"></script>
-  <script src="src/ferryman.js?v=22"></script>
-  <script src="src/forest.js?v=22"></script>
-  <script src="src/forest-rules.js?v=22"></script>
-  <script src="src/smith.js?v=22"></script>
-  <script src="src/route.js?v=22"></script>
-  <script src="src/packs.js?v=22"></script>
-  <script src="src/skills.js?v=22"></script>
-  <script src="src/feel.js?v=22"></script>
-  <script src="src/engine.js?v=22"></script>
-  <script src="src/village.js?v=22"></script>
-  <script src="src/storage.js?v=22"></script>
-  <script src="src/save.js?v=22"></script>
-  <script src="src/hints.js?v=22"></script>
-  <script src="src/tutorial.js?v=22"></script>
-  <script src="src/sprite-data.js?v=22"></script>
-  <script src="src/sprite-looks.js?v=22"></script>
-  <script src="src/sprites.js?v=22"></script>
-  <script src="src/shoreline.js?v=22"></script>
-  <script src="src/decor.js?v=22"></script>
-  <script src="src/decor-draw.js?v=22"></script>
-  <script src="src/renderer.js?v=22"></script>
-  <script src="src/sound.js?v=22"></script>
-  <script src="src/app.js?v=22"></script>
+  <script src="src/rng.js?v=23"></script>
+  <script src="src/i18n.js?v=23"></script>
+  <script src="src/input.js?v=23"></script>
+  <script src="src/content.js?v=23"></script>
+  <script src="src/progress.js?v=23"></script>
+  <script src="src/waypoint.js?v=23"></script>
+  <script src="src/bestiary.js?v=23"></script>
+  <script src="src/fov.js?v=23"></script>
+  <script src="src/mapgen.js?v=23"></script>
+  <script src="src/marsh.js?v=23"></script>
+  <script src="src/marsh-rules.js?v=23"></script>
+  <script src="src/ferryman.js?v=23"></script>
+  <script src="src/forest.js?v=23"></script>
+  <script src="src/forest-rules.js?v=23"></script>
+  <script src="src/smith.js?v=23"></script>
+  <script src="src/route.js?v=23"></script>
+  <script src="src/packs.js?v=23"></script>
+  <script src="src/skills.js?v=23"></script>
+  <script src="src/feel.js?v=23"></script>
+  <script src="src/engine.js?v=23"></script>
+  <script src="src/village.js?v=23"></script>
+  <script src="src/storage.js?v=23"></script>
+  <script src="src/save.js?v=23"></script>
+  <script src="src/records.js?v=23"></script>
+  <script src="src/hints.js?v=23"></script>
+  <script src="src/tutorial.js?v=23"></script>
+  <script src="src/sprite-data.js?v=23"></script>
+  <script src="src/sprite-looks.js?v=23"></script>
+  <script src="src/sprites.js?v=23"></script>
+  <script src="src/shoreline.js?v=23"></script>
+  <script src="src/decor.js?v=23"></script>
+  <script src="src/decor-draw.js?v=23"></script>
+  <script src="src/renderer.js?v=23"></script>
+  <script src="src/sound.js?v=23"></script>
+  <script src="src/app.js?v=23"></script>
 </body>
 </html>
