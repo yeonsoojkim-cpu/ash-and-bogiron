@@ -2656,6 +2656,36 @@ html[lang='ko'] .summary-val {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.strongroom-rule {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid #5c4b35;
+  background: #14100c;
+  text-align: center;
+  font-size: 13px;
+  color: #f0d79a;
+}
+
+/* Still for reading when they cannot be taken */
+.strongroom-rule ~ .perk-card:disabled {
+  opacity: 0.75;
+}
+
+[data-strongroom-leave] {
+  min-height: 44px;
+}
+
+.perk-card.strongroom-shelf {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  gap: 10px;
+  min-height: 44px;
+  align-items: center;
+  font-size: 12.5px;
+  border-style: dashed;
+}
+
 .shrine-back-wrap {
   grid-column: 1 / -1;
   display: flex;

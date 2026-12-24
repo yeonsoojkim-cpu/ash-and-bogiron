@@ -1380,11 +1380,11 @@
       var t = TESTS[i];
       var t0 = Date.now();
       try {
-        if (t.plainFloors) NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = false;
+        if (t.plainFloors) NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = NS.Strongroom.STRONGROOM_CONFIG.enabled = false;
         try {
           t.run();
         } finally {
-          NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = true;
+          NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = NS.Strongroom.STRONGROOM_CONFIG.enabled = true;
         }
         passed++;
         results.push({ name: t.name, ok: true, ms: Date.now() - t0 });

@@ -157,7 +157,15 @@
       return scroll ? { type: 'noop', preventDefault: true } : null;
     }
 
-    if (ctx.screen === 'waypoint') {
+    if (ctx.screen === 'strongroom' && (code === 'Escape' || key === 'Escape')) {
+      return { type: 'leave_strongroom', preventDefault: true };
+    }
+
+    if (ctx.screen === 'strongroom' && (code === 'Digit4' || code === 'Numpad4' || (!code && key === '4'))) {
+      return { type: 'read_shelf', preventDefault: true };
+    }
+
+    if (ctx.screen === 'waypoint' || ctx.screen === 'strongroom') {
       if (code === 'Digit1' || code === 'Numpad1' || (!code && key === '1')) {
         return { type: 'choose_waypoint', index: 0, preventDefault: true };
       }

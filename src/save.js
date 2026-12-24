@@ -9,6 +9,7 @@
   var Curses = NS.Curses || (typeof require === 'function' ? require('./curses.js') : null);
   var Elites = NS.Elites || (typeof require === 'function' ? require('./elites.js') : null);
   var Shrine2 = NS.Shrine2 || (typeof require === 'function' ? require('./shrine2.js') : null);
+  var Strongroom = NS.Strongroom || (typeof require === 'function' ? require('./strongroom.js') : null);
   var Cutscenes = NS.Cutscenes || (typeof require === 'function' ? require('./cutscenes.js') : null);
 
   var SAVE_STORAGE_KEY = 'ash_bogiron_save_v1';
@@ -149,7 +150,9 @@
   }
 
   function serializeState(state) {
-    if (!state || !VALID_STATUSES[state.status] || !state.map || !state.player || !state.rng) {
+    // Reading the strongroom's tags is not a saved state: a reload puts the hunter back at the bars
+    var status = state && state.status === 'strongroom' ? 'playing' : state && state.status;
+    if (!state || !VALID_STATUSES[status] || !state.map || !state.player || !state.rng) {
       return null;
     }
 
@@ -417,7 +420,7 @@
       floor: state.floor,
       turns: state.turns,
       kills: state.kills,
-      status: state.status,
+      status: status,
       waypointDone: !!state.waypointDone,
       pendingWaypoint:
         state.pendingWaypoint && typeof state.pendingWaypoint === 'object'
@@ -564,6 +567,14 @@
       payload.map.troughs = map.troughs.map(function (tr) {
         return { x: tr.x, y: tr.y, refillTurns: tr.refillTurns || 0 };
       });
+    }
+    if (map.strongroom) {
+      payload.map.strongroom = {
+        x: map.strongroom.x,
+        y: map.strongroom.y,
+        relics: map.strongroom.relics.slice(),
+        taken: map.strongroom.taken
+      };
     }
     if (isFiniteInt(upg.lantern_glass) && upg.lantern_glass > 0) {
       payload.player.upgrades.lantern_glass = upg.lantern_glass;
@@ -1311,6 +1322,8 @@
     if (typeof m.areaId === 'string' && m.areaId.length > 0) {
       restored.map.areaId = m.areaId;
     }
+    var strongroom = Strongroom.restoreRoom(m.strongroom, m.width, m.height);
+    if (strongroom) restored.map.strongroom = strongroom;
     if (gas) {
       restored.map.gas = gas;
     }

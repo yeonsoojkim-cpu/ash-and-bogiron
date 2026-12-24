@@ -1504,6 +1504,7 @@
     },
     {
       name: 'Rules unaffected: scripted seeded run hash matches pre-edit baseline',
+      plainFloors: true, // checks the floors underneath, without the added packs
       run: function () {
         var g = Engine.createGame('SPRITE-BASELINE-2026');
         var dirs = [
@@ -5751,11 +5752,11 @@
       var t = TESTS[i];
       var start = Date.now();
       try {
-        if (t.plainFloors) NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = false;
+        if (t.plainFloors) NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = NS.Strongroom.STRONGROOM_CONFIG.enabled = false;
         try {
           t.run();
         } finally {
-          NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = true;
+          NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = NS.Strongroom.STRONGROOM_CONFIG.enabled = true;
         }
         passed++;
         results.push({ name: t.name, ok: true, ms: Date.now() - start });

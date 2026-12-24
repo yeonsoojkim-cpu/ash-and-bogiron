@@ -2447,6 +2447,87 @@
       ctx.restore();
     }
 
+    // Bailiff's Strongroom: a dry barred alcove, three shelves of tagged goods and one empty space
+    function drawStrongroom(state, camX, camY) {
+      var room = state.map.strongroom;
+      if (!room) return;
+      var cols = NS.Strongroom.WIDTH;
+      var w = state.map.width;
+      var seen = false;
+      var known = false;
+      for (var i = 0; i < cols; i++) {
+        var t = room.y * w + room.x + i;
+        seen = seen || state.visible[t] === 1;
+        known = known || state.map.explored[t] === 1;
+      }
+      if (!seen && !known) return;
+      var W = TILE_SIZE * cols;
+      var H = TILE_SIZE * 2;
+      var step = (W - 12) / cols;
+      var atBars = NS.Strongroom.isAtBars(state);
+      ctx.save();
+      ctx.translate(room.x * TILE_SIZE - camX, (room.y - 1) * TILE_SIZE - camY);
+      // Stone frame, back wall, swept boards
+      ctx.fillStyle = '#3b342b';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#1d1711';
+      ctx.fillRect(6, 10, W - 12, H - 14);
+      ctx.fillStyle = '#3a2d1f';
+      ctx.fillRect(6, H - 20, W - 12, 16);
+      for (var s = 0; s < cols; s++) {
+        var sx = 6 + s * step;
+        var id = room.relics[s];
+        var last = s === cols - 1;
+        // Upper shelf with a tagged bundle, lower shelf for the relic
+        ctx.fillStyle = '#6b4f30';
+        ctx.fillRect(sx + 3, 30, step - 6, 4);
+        ctx.fillRect(sx + 3, H - 24, step - 6, 5);
+        if (!last) {
+          ctx.fillStyle = '#4f4333';
+          ctx.fillRect(sx + 9, 19, 17, 11);
+        }
+        if (last || (id && room.taken !== id && !room.taken)) {
+          // Paper tag; the empty space has the old, yellowed one
+          ctx.fillStyle = last ? '#c9a04a' : '#d9d2bf';
+          ctx.fillRect(sx + step / 2 - 8, H - 22, 16, 8);
+          ctx.fillStyle = last ? '#6f5320' : '#7d7666';
+          ctx.fillRect(sx + step / 2 - 5, H - 19, 10, 1.5);
+        }
+        if (last || !id || room.taken === id) continue;
+        if (room.taken) {
+          ctx.fillStyle = '#4b5158';
+          ctx.fillRect(sx + 3, 36, step - 6, H - 58);
+          ctx.fillStyle = '#343a40';
+          for (var sy = 42; sy < H - 26; sy += 7) ctx.fillRect(sx + 3, sy, step - 6, 2);
+        } else {
+          drawItem({ type: 'gear', gearId: id, glyph: '?', x: 0, y: 0 }, sx + step / 2 - 24, H - 64, 0, false);
+        }
+      }
+      // Bars and lock; after the claim only the lock plate is gone
+      ctx.fillStyle = '#8b96a0';
+      for (var bx = 6 + step; bx < W - 10; bx += step) ctx.fillRect(bx - 1.5, 10, 3, H - 14);
+      ctx.globalAlpha = 0.55;
+      for (var tx = 6 + step / 2; tx < W; tx += step) ctx.fillRect(tx - 1, 10, 2, H - 14);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#66707a';
+      ctx.fillRect(6, 13, W - 12, 3);
+      ctx.fillRect(6, H - 9, W - 12, 3);
+      if (!room.taken) {
+        ctx.fillStyle = '#d9a441';
+        ctx.fillRect(W / 2 - 6, H - 44, 12, 12);
+        ctx.fillStyle = '#2a1d0c';
+        ctx.fillRect(W / 2 - 1, H - 40, 2, 5);
+      }
+      ctx.strokeStyle = atBars ? '#f5d06b' : '#8a7355';
+      ctx.lineWidth = atBars ? 3 : 2;
+      ctx.strokeRect(5, 9, W - 10, H - 12);
+      if (!seen) {
+        ctx.fillStyle = 'rgba(10, 9, 8, 0.55)';
+        ctx.fillRect(0, 0, W, H);
+      }
+      ctx.restore();
+    }
+
     function drawTutorialMarker(state, camX, camY, now) {
       if (!state || !state.isTutorial || !NS.Tutorial || !NS.Tutorial.getActiveMarker) return;
       var marker = NS.Tutorial.getActiveMarker(state);
@@ -6839,13 +6920,16 @@
       var mmAreaId = getAreaId(map, state.floor);
       var isMarshMm = mmAreaId === 'drowned_marsh';
       var isForestMm = mmAreaId === 'ash_forest';
+      var roomRow = map.strongroom ? map.strongroom.y : -1;
       for (var y = 0; y < map.height; y++) {
         for (var x = 0; x < map.width; x++) {
           var i = y * map.width + x;
           if (!map.explored[i]) continue;
           var tile = map.tiles[i];
           var vis = state.visible[i] === 1;
-          if (tile === MapGen.TILE.WALL) {
+          if (y === roomRow && x >= map.strongroom.x && x < map.strongroom.x + NS.Strongroom.WIDTH) {
+            ctx.fillStyle = map.strongroom.taken ? '#7d6a48' : '#d9a441';
+          } else if (tile === MapGen.TILE.WALL) {
             ctx.fillStyle = isMarshMm
               ? (vis ? '#394c34' : '#222e20')
               : isForestMm
@@ -7259,6 +7343,8 @@
       // 1b. Bog gas clouds (marsh) & burning ground / catching edges / ash piles (forest)
       drawBogGas(state, seenTiles, camX, camY, now);
       if (isForest) drawForestFireAndAshPiles(state, seenTiles, camX, camY, now);
+
+      drawStrongroom(state, camX, camY);
 
       // 2. Items in view
       for (var ii = 0; ii < map.items.length; ii++) {
