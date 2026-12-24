@@ -2220,3 +2220,13 @@ html[lang='ko'] .summary-val {
 :lang(ko) .waypoint-card-preview {
   font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
 }
+
+/* Class skill upgrades: the choice after an area boss, and the chips beside the perks */
+.skill-card {
+  border-color: #6fb9e0;
+}
+
+.perk-chip.skill-chip {
+  border-color: #6fb9e0;
+  color: #9fdcff;
+}

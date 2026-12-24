@@ -9,6 +9,7 @@
   var Input = NS.Input || (req ? req('./input.js') : null);
   var Save = NS.Save || (req ? req('./save.js') : null);
   var Tutorial = NS.Tutorial || (req ? req('./tutorial.js') : null);
+  var Feel = NS.Feel || (req ? req('./feel.js') : null);
   var Packs = NS.Packs || (req ? req('./packs.js') : null);
   var Hints = NS.Hints || (req ? req('./hints.js') : null);
   var Smith = NS.Smith || (req ? req('./smith.js') : null);
@@ -271,6 +272,156 @@
         eq(kill(10, false).join(), '0,0', 'normal kill');
         eq(Packs.healForKill({ routes: { ash_forest: 'risky' } }, 'ash_forest'), 4, 'risky road');
         eq(Packs.healForKill({ routes: { ash_forest: 'risky' } }, 'drowned_marsh'), 2, 'other area');
+      }
+    },
+    {
+      name: 'Skill upgrades: one choice of two after each of the first two area bosses, kept in the save',
+      run: function () {
+        ['prisoner', 'swordsman', 'firekeeper', 'crossbowman'].forEach(function (kit) {
+          var s = arena(kit);
+          eq(Skills.getOffer(s), null, 'not while playing');
+          eq(Skills.chooseUpgrade(s, 0).ok, false, 'refused while playing');
+          s.status = 'village';
+          s.village = { areaIndex: 0 };
+          var first = Skills.getOffer(s);
+          eq(first.tier + ':' + first.options.length, '0:2', 'first choice');
+          eq(Skills.chooseUpgrade(s, 5).ok, false, 'no such card');
+          eq(Skills.chooseUpgrade(s, 1).id, first.options[1].id, 'picked');
+          eq(Skills.getOffer(s), null, 'only one in the first village');
+          s.areaIndex = 1;
+          eq(Skills.getOffer(s).tier, 1, 'second village');
+          Skills.chooseUpgrade(s, 0);
+          eq(Skills.getOffer(s), null, 'done');
+          s.areaIndex = 0;
+          var back = Save.deserializeState(JSON.stringify(Save.serializeState(s)));
+          back = back.state || back;
+          eq(back.skillUpgrades.join(), s.skillUpgrades.join(), 'saved');
+          var plain = JSON.parse(JSON.stringify(Save.serializeState(s)));
+          delete plain.skillUpgrades;
+          var old = Save.deserializeState(JSON.stringify(plain));
+          eq((old.state || old).skillUpgrades.length, 0, 'older saves still load');
+          first.options.concat(Skills.UPGRADES[Skills.getSkill(s).id][1]).forEach(function (u) {
+            ['en', 'ko'].forEach(function (lang) {
+              ['name', 'desc'].forEach(function (part) {
+                var key = 'skillup.' + u.id + '.' + part;
+                eq(I18n.t(lang, key) !== key && I18n.t(lang, key).length > 1, true, lang + ' ' + key);
+              });
+            });
+          });
+        });
+        eq(Skills.SKILLS.swordsman.damageMult, 0.9, 'the base skill is never changed');
+      }
+    },
+    {
+      name: 'Skill upgrades: every one of the sixteen does what its card says',
+      run: function () {
+        function go(kit, ups, setup) {
+          var s = arena(kit);
+          s.skillUpgrades = ups;
+          s.player.maxHp = 100;
+          s.player.hp = 50;
+          var ms = setup(s);
+          Engine.recomputeFov(s);
+          var before = s.player.stamina;
+          var r = Engine.stepTurn(s, Z);
+          eq(r.acted, true, ups + ' used');
+          return { s: s, ms: ms, spent: before - s.player.stamina, events: r.events };
+        }
+        function at(list, hp) {
+          return function (s) {
+            return list.map(function (p) { return put(s, 'bounty', p[0], p[1], hp || 200, { speed: 1 }); });
+          };
+        }
+        function lost(m) { return m.maxHp - m.hp; }
+        var r = go('prisoner', ['chain_two'], at([[10, 7], [12, 7]]));
+        eq(r.ms.map(function (m) { return m.x; }).join(), '8,9', 'two dragged from five tiles');
+        var weak = lost(go('prisoner', [], at([[10, 7]])).ms[0]);
+        eq(lost(go('prisoner', ['chain_barbs'], at([[10, 7]])).ms[0]) > weak * 1.4, true, 'barbs');
+        var e1 = go('prisoner', [], at([[10, 7]])).ms[0].energy;
+        eq(go('prisoner', ['chain_stun'], at([[10, 7]])).ms[0].energy < e1, true, 'two turns');
+        eq(go('prisoner', ['chain_free'], at([[10, 7]], 1)).spent <= 0, true, 'refund');
+        eq(go('prisoner', ['chain_free'], at([[10, 7]])).spent, 3, 'no kill, no refund');
+
+        var round = [[8, 7], [6, 7], [6, 6], [7, 8]];
+        r = go('swordsman', ['slash_circle'], at(round));
+        eq(r.ms.every(function (m) { return lost(m) > 0; }), true, 'all around');
+        eq(r.ms[1].x + ',' + r.ms[2].x + ',' + r.ms[2].y, '5,5,5', 'pushed outward');
+        weak = lost(go('swordsman', [], at([[8, 7]])).ms[0]);
+        eq(lost(go('swordsman', ['slash_heavy'], at([[8, 7]])).ms[0]) > weak * 1.1, true, 'heavy');
+        eq(go('swordsman', ['slash_stun'], at([[8, 7]])).ms[0].energy <= 0, true, 'stagger');
+        eq(go('swordsman', ['slash_heal'], at([[8, 7], [8, 6]])).s.player.hp, 52, 'two hits, two health');
+
+        eq(lost(go('firekeeper', ['ring_wide'], at([[9, 7], [9, 9], [8, 7]])).ms[1]) > 0, true, 'two tiles');
+        r = go('firekeeper', ['ring_burn'], at([[8, 7]]));
+        eq(r.ms[0].burnTurns, 2, 'burn');
+        eq(go('firekeeper', [], at([[8, 7]])).spent - go('firekeeper', ['ring_cheap'], at([[8, 7]])).spent, 1, 'cheaper');
+        eq(go('firekeeper', ['ring_push'], at([[8, 7]])).ms[0].x, 9, 'thrown back');
+
+        r = go('crossbowman', ['volley_pierce'], at([[9, 7], [11, 7]]));
+        eq(lost(r.ms[0]) > 0 && lost(r.ms[0]) === lost(r.ms[1]), true, 'pierced');
+        eq(lost(go('crossbowman', [], at([[9, 7], [11, 7]])).ms[1]), 0, 'not without it');
+        weak = lost(go('crossbowman', [], at([[9, 7]])).ms[0]);
+        eq(lost(go('crossbowman', ['volley_heavy'], at([[9, 7]])).ms[0]) > weak * 1.15, true, 'heavier');
+        eq(go('crossbowman', ['volley_pin'], at([[9, 7]])).ms[0].pinnedTurns > 0, true, 'pinned');
+        function bolts(ups) {
+          var had;
+          var out = go('crossbowman', ups, function (s) {
+            s.player.bolts = 9;
+            had = 9;
+            return at([[9, 7]])(s);
+          });
+          var shots = out.events.filter(function (e) { return e.type === 'projectile'; }).length;
+          var floor = out.s.map.items.length;
+          return [had - out.s.player.bolts, shots, floor <= 1].join();
+        }
+        eq(bolts(['volley_thrift']), '1,3,true', 'one bolt, three shots, at most one to pick up');
+        eq(bolts([]).slice(0, 3), '3,3', 'three bolts without it');
+      }
+    },
+    {
+      name: 'Skill upgrades: bosses are hit but never stopped, pinned or moved; walls stop the wide ring',
+      run: function () {
+        [['prisoner', ['chain_two', 'chain_stun']], ['swordsman', ['slash_circle', 'slash_stun']], ['firekeeper', ['ring_wide', 'ring_push']], ['crossbowman', ['volley_pierce', 'volley_pin']]].forEach(function (c) {
+          var s = arena(c[0]);
+          s.skillUpgrades = c[1];
+          var b = put(s, 'boss', 8, 7, 500, { isBoss: true, bossIndex: 0, size: 2, phase: 1, speed: 1 });
+          Engine.recomputeFov(s);
+          eq(Engine.stepTurn(s, Z).acted, true, c[0]);
+          eq(b.hp < 500, true, c[0] + ' hurts');
+          eq(b.x + ',' + b.y + ',' + !(b.pinnedTurns > 0) + ',' + (b.energy >= 0), '8,7,true,true', c[0] + ' boss unmoved');
+        });
+        var f = arena('firekeeper');
+        f.skillUpgrades = ['ring_wide'];
+        for (var y = 5; y <= 9; y++) f.map.tiles[MapGen.idx(8, y, f.map.width)] = MapGen.TILE.WALL;
+        put(f, 'wolf', 9, 7, 50);
+        Engine.recomputeFov(f);
+        eq(Engine.stepTurn(f, Z).acted, false, 'nothing through a wall');
+      }
+    },
+    {
+      name: 'Hit feedback: bigger turns shake more, streaks count and end, the clock always catches up',
+      run: function () {
+        var die = { type: 'monster_die' };
+        var one = Feel.forTurn([die], 42);
+        var two = Feel.forTurn([die, die], 42);
+        var boss = Feel.forTurn([{ type: 'monster_die', isBoss: true }], 42);
+        eq(Feel.forTurn([], 42).mag + Feel.forTurn([{ type: 'monster_hit' }], 42).freezeMs, 0, 'quiet turn');
+        eq(one.mag < two.mag && two.mag < boss.mag && boss.freezeMs <= 170, true, 'order');
+        eq(Feel.forTurn([{ type: 'player_hit', amount: 12 }], 42).mag > Feel.forTurn([{ type: 'player_hit', amount: 6 }], 42).mag, true, 'hurt');
+        eq(Feel.forTurn([{ type: 'monster_die', countKill: false }], 42).mag, 0, 'an ash pile is not a kill');
+        var st = Feel.nextStreak(null, [die], 10);
+        st = Feel.nextStreak(st, [], 12);
+        st = Feel.nextStreak(st, [die, die], 13);
+        eq(st.count, 3, 'streak');
+        eq(Feel.nextStreak(st, [die], 17).count, 1, 'ended');
+        eq(Feel.nextStreak(st, [die], 2).count, 1, 'new run');
+        var c = Feel.createClock();
+        eq(c.read(1000), 1000, 'runs');
+        c.freeze(1000, 50, 100);
+        eq([c.read(1040), c.read(1100), c.read(1149), c.read(1150), c.read(1250)].join(), '1040,1050,1050,1050,1150', 'stops and goes on');
+        c.freeze(1300, 50, 100);
+        c.freeze(1360, 50, 100);
+        eq(c.read(1500), 1300, 'freezes never pile up');
       }
     },
     {

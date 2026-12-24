@@ -471,6 +471,7 @@
       rng: rng,
       difficulty: difficulty,
       kit: kitId,
+      skillUpgrades: [],
       floorSeeds: floorSeeds,
       contract: contract,
       areaIndex: 0,
@@ -1655,7 +1656,8 @@
   }
 
   // Crossbowman's fan: spare bolts first, the loaded one only when those run short
-  function shootVolley(state, events, lines, damageMult) {
+  // sk: damageMult, pierce (each bolt also hits the next enemy behind), maxSpent (bolts used up at most)
+  function shootVolley(state, events, lines, sk) {
     var player = state.player;
     var stats = getStats(player);
     var dx = player.facing.dx;
@@ -1664,19 +1666,23 @@
     var open = lines.filter(function (l) {
       return l.length > 0;
     });
+    var need = Math.min(open.length, sk.maxSpent || open.length);
     var order = [player.selectedBolt || 'normal', 'normal', 'barbed', 'fire'];
     for (var o = 0; o < order.length; o++) {
-      while (bolts.length < open.length && getBoltCount(player, order[o]) > 0) {
+      while (bolts.length < need && getBoltCount(player, order[o]) > 0) {
         setBoltCount(player, order[o], getBoltCount(player, order[o]) - 1);
         bolts.push(order[o]);
       }
     }
-    if (bolts.length < open.length && player.crossbowLoaded) {
+    if (bolts.length < need && player.crossbowLoaded) {
       bolts.push(player.loadedBolt || 'normal');
       player.crossbowLoaded = false;
       player.loadedBolt = null;
     }
     if (getBoltCount(player, player.selectedBolt || 'normal') <= 0) player.selectedBolt = 'normal';
+    // Extra bolts of a thrifty volley are copies: they cost nothing and are never picked up again
+    var paid = bolts.length;
+    while (sk.maxSpent && paid > 0 && bolts.length < open.length) bolts.push(bolts[0]);
     // Lines with an enemy come first, so a short supply is not wasted
     var busy = open.filter(function (l) {
       return l.some(function (c) {
@@ -1690,12 +1696,35 @@
     pushEvent(events, 'player_shoot', { x: player.x, y: player.y, dx: dx, dy: dy, boltType: bolts[0] });
     for (var i = 0; i < use.length; i++) {
       if (state.status !== 'playing' && state.status !== 'levelup') break;
-      shootBolt(state, events, stats, bolts[i], dx, dy, use[i].length, use[i], damageMult);
+      var behind = sk.pierce ? tilesBehindFirst(state, use[i]) : [];
+      shootBolt(state, events, stats, bolts[i], dx, dy, use[i].length, use[i], sk.damageMult, i >= paid);
+      if (behind.length > 0 && (state.status === 'playing' || state.status === 'levelup')) {
+        shootBolt(state, events, stats, bolts[i], dx, dy, behind.length, behind, sk.damageMult, true);
+      }
     }
   }
 
+  // The rest of a line behind its first solid enemy, or [] when nobody else stands there
+  function tilesBehindFirst(state, line) {
+    var first = null;
+    var rest = [];
+    var someone = false;
+    for (var i = 0; i < line.length; i++) {
+      var m = monsterAt(state, line[i].x, line[i].y);
+      var solid = m && !(m.intangibleTurns > 0);
+      if (!first) {
+        if (solid) first = m;
+      } else if (m !== first) {
+        rest.push(line[i]);
+        if (solid) someone = true;
+      }
+    }
+    return someone ? rest : [];
+  }
+
   // One bolt in flight. `line` (tiles) replaces the straight path for fan bolts.
-  function shootBolt(state, events, stats, firedBolt, dx, dy, range, line, damageMult) {
+  // `noDrop`: this bolt leaves nothing to pick up.
+  function shootBolt(state, events, stats, firedBolt, dx, dy, range, line, damageMult, noDrop) {
     var player = state.player;
     var evStart = events.length;
     var map = state.map;
@@ -1766,7 +1795,7 @@
 
     // Bolt survival check & drop on target tile or last open tile (fire bolts are never recovered)
     var dropAnchor = hitTile || lastOpenTile;
-    if (firedBolt !== 'fire' && dropAnchor && state.rng.chance(stats.boltSurviveChance)) {
+    if (!noDrop && firedBolt !== 'fire' && dropAnchor && state.rng.chance(stats.boltSurviveChance)) {
       var dropPos = findNearestFreeItemTile(state, dropAnchor.x, dropAnchor.y);
       if (dropPos) {
         var droppedBolt = {

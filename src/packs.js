@@ -22,7 +22,7 @@
     minPackSpread: 7,
     riskyExtra: 1,
     easyFewer: 1,
-    floors: { 3: 1, 4: 1, 6: 2, 7: 2, 8: 2, 10: 3, 11: 3 },
+    floors: { 3: 1, 4: 1, 6: 2, 7: 2, 8: 2, 10: 4, 11: 4 },
     kinds: {
       bog_ruins: ['wolf', 'drowned'],
       drowned_marsh: ['drowned', 'wolf', 'leech'],

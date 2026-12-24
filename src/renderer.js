@@ -82,6 +82,9 @@
       doorFlashes: [],
       shake: null
     };
+    var Feel = NS.Feel || require('./feel.js');
+    var clock = Feel.createClock();
+    var streak = null; // { count, turn, grew, shownAt }
 
     var monsterVisuals = {};
     var playerAnim = {
@@ -351,7 +354,8 @@
     }
 
     function spawnEvents(events, state) {
-      var now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+      var realNow = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+      var now = clock.read(realNow);
       var S = getSpritesApi();
       var reduced = prefersReducedMotion();
 
@@ -630,6 +634,7 @@
           if (ev.skill === 'slash' || ev.skill === 'ring') {
             effects.slashes.push({
               x: ev.x, y: ev.y, ang: Math.atan2(ev.dy, ev.dx), ring: ev.skill === 'ring', silver: ev.blade === 'silver',
+              around: !!ev.around, radius: ev.radius || 1,
               start: now, duration: ev.skill === 'ring' ? 420 : 260
             });
           }
@@ -1098,6 +1103,7 @@
           }
         }
       }
+      applyFeel(events, state, now, realNow, reduced);
     }
 
     function resolveFloatText(flt, lang) {
@@ -1125,7 +1131,43 @@
       return flt.text || '';
     }
 
+    // Shake, a short freeze on big hits, and the kill streak. Runs after a turn's events are drawn in.
+    function applyFeel(events, state, now, realNow, reduced) {
+      if (!state || !state.player) return;
+      var next = Feel.nextStreak(streak, events, state.turns || 0);
+      next.shownAt = next.grew ? now : streak ? streak.shownAt : 0;
+      streak = next;
+      if (reduced) return;
+      var feel = Feel.forTurn(events, state.player.maxHp);
+      if (feel.mag > 0 && !(effects.shake && effects.shake.mag > feel.mag)) {
+        effects.shake = { start: now, duration: feel.shakeMs, mag: feel.mag };
+      }
+      if (feel.freezeMs > 0) clock.freeze(realNow, 60, feel.freezeMs);
+    }
+
+    function drawStreak(now, lang) {
+      if (!streak || streak.count < 2) return;
+      var age = now - streak.shownAt;
+      if (age < 0 || age > 1500) return;
+      var pop = prefersReducedMotion() ? 0 : Math.max(0, 1 - age / 160);
+      var size = Math.round(Math.min(34, 20 + streak.count * 2) * (1 + pop * 0.45));
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, (1500 - age) / 400);
+      ctx.font = 'bold ' + size + 'px ' + CANVAS_FONT;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      var label = t(lang, 'canvas.streak', { count: streak.count });
+      ctx.lineWidth = 5;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#0c0907';
+      ctx.strokeText(label, LOGICAL_W * 0.58, 40);
+      ctx.fillStyle = streak.count >= 6 ? '#ff7a45' : streak.count >= 4 ? '#ffb347' : '#ffe28a';
+      ctx.fillText(label, LOGICAL_W * 0.58, 40);
+      ctx.restore();
+    }
+
     function clearEffects() {
+      streak = null;
       effects.floats = [];
       effects.flashes = [];
       effects.cones = [];
@@ -5962,19 +6004,21 @@
           ctx.strokeStyle = '#ffb347';
           ctx.lineWidth = 9 * (1 - age) + 2;
           ctx.beginPath();
-          ctx.arc(0, 0, TILE_SIZE * (0.3 + 1.25 * grow), 0, Math.PI * 2);
+          ctx.arc(0, 0, TILE_SIZE * (0.3 + (s.radius + 0.25) * grow), 0, Math.PI * 2);
           ctx.stroke();
         } else {
           ctx.rotate(s.ang);
           var from = -1.15;
-          var to = from + 2.3 * grow;
+          var to = from + (s.around ? 6.1 : 2.3) * grow;
           var r = TILE_SIZE * 1.45;
           ctx.fillStyle = s.silver ? '#cfeaff' : '#fff1cc';
           ctx.shadowColor = s.silver ? '#7cc4ff' : '#ffb648';
           ctx.shadowBlur = 10;
           ctx.beginPath();
           ctx.arc(0, 0, r, from, to);
-          ctx.arc(-TILE_SIZE * 0.32, 0, r * 0.98, to * 0.94, from * 0.94, true);
+          // A full circle keeps an even band; the normal swing is a crescent
+          if (s.around) ctx.arc(0, 0, r * 0.74, to, from, true);
+          else ctx.arc(-TILE_SIZE * 0.32, 0, r * 0.98, to * 0.94, from * 0.94, true);
           ctx.closePath();
           ctx.fill();
         }
@@ -6492,7 +6536,7 @@
 
     function render(state, now, lang, options) {
       if (!state || !state.map) return;
-      now = now || (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+      now = clock.read(now || (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()));
       lang = lang || 'en';
       options = options || {};
       var showMinimap = options.showMinimap !== false && !state.isTutorial;
@@ -7328,7 +7372,8 @@
         var label = resolveFloatText(flt, lang);
         ctx.save();
         ctx.globalAlpha = Math.min(1, (1 - tAge) * 1.45);
-        ctx.font = 'bold 15px ' + CANVAS_FONT;
+        var big = flt.kind === 'monster_hit' || flt.kind === 'player_hit' ? Math.max(0, Math.min(9, (flt.amount - 8) * 0.6)) : 0;
+        ctx.font = 'bold ' + Math.round(15 + big) + 'px ' + CANVAS_FONT;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         var halfTextW = Math.ceil(ctx.measureText(label).width / 2);
@@ -7343,6 +7388,7 @@
         ctx.restore();
       }
       effects.floats = activeFloats;
+      drawStreak(now, lang);
 
       // 15. Off-screen danger arrows
       drawOffscreenArrows(state, camX, camY);

@@ -373,6 +373,7 @@
       seed: String(state.seed),
       difficulty: state.difficulty === 'easy' ? 'easy' : 'normal',
       kit: typeof state.kit === 'string' && state.kit ? state.kit : 'prisoner',
+      skillUpgrades: Array.isArray(state.skillUpgrades) ? state.skillUpgrades.slice() : [],
       rngState: state.rng.getState() >>> 0,
       floorSeeds: state.floorSeeds.slice(),
       contract: {
@@ -1107,6 +1108,11 @@
       seed: data.seed,
       difficulty: restoredDiff,
       kit: restoredKit,
+      skillUpgrades: Array.isArray(data.skillUpgrades)
+        ? data.skillUpgrades.filter(function (id) {
+            return typeof id === 'string';
+          })
+        : [],
       rng: RNG.fromState(data.seed, data.rngState),
       floorSeeds: data.floorSeeds.slice(),
       contract: {

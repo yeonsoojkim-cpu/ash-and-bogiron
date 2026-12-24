@@ -96,6 +96,8 @@
 
       perkOverlay: document.getElementById('perk-overlay'),
       perkCards: document.getElementById('perk-cards'),
+      perkTitle: document.getElementById('perk-title'),
+      perkSubtitle: document.getElementById('perk-subtitle'),
 
       waypointOverlay: document.getElementById('waypoint-overlay'),
       waypointCards: document.getElementById('waypoint-cards'),
@@ -1152,6 +1154,8 @@
       els.villageLeaveBtn.classList.toggle('hidden', leaveConfirmOpen);
 
       els.villageOverlay.classList.remove('hidden');
+      var offer = getSkillOffer();
+      if (offer) renderSkillOffer(offer);
     }
 
     function setLanguage(nextLang, persist) {
@@ -1186,6 +1190,33 @@
         desired = currentLang === 'ko' ? 'en' : 'ko';
       }
       setLanguage(desired, true);
+    }
+
+    // After an area boss: pick one of two upgrades for the class skill, shown over the village
+    function getSkillOffer() {
+      return villageTransitionPending ? null : NS.Skills.getOffer(state);
+    }
+
+    function renderPerkOverlayTitle(offer) {
+      var name = offer ? t('skill.' + NS.Skills.getSkill(state).id + '.name') : '';
+      els.perkTitle.textContent = offer ? t('skillup.title', { name: name }) : t('levelup.title');
+      els.perkSubtitle.textContent = offer ? t('skillup.subtitle') : t('levelup.subtitle');
+    }
+
+    function renderSkillOffer(offer) {
+      renderPerkOverlayTitle(offer);
+      els.perkCards.innerHTML = offer.options
+        .map(function (u, i) {
+          return (
+            '<button class="perk-card skill-card" type="button" data-perk-index="' + i + '">' +
+            '<div class="perk-card-head"><span class="perk-key">[' + (i + 1) + ']</span><span class="perk-tag">' +
+            escapeHtml(t('skillup.tag')) + '</span></div>' +
+            '<div class="perk-card-title">' + escapeHtml(t('skillup.' + u.id + '.name')) + '</div>' +
+            '<div class="perk-card-desc">' + escapeHtml(t('skillup.' + u.id + '.desc')) + '</div></button>'
+          );
+        })
+        .join('');
+      els.perkOverlay.classList.remove('hidden');
     }
 
     function updateBossGuide() {
@@ -1607,7 +1638,11 @@
         if (skill) {
           els.skillName.textContent = t('hud.btn_skill', { name: t('skill.' + skill.id + '.name') });
           els.skillCost.textContent = t('hud.fire_cost', { cost: skill.cost });
-          els.btnSkill.title = t('skill.' + skill.id + '.desc', { cost: skill.cost });
+          els.btnSkill.title = [t('skill.' + skill.id + '.desc', { cost: skill.cost })]
+            .concat(NS.Skills.getUpgrades(state).map(function (u) {
+              return '★ ' + t('skillup.' + u.id + '.name') + ': ' + t('skillup.' + u.id + '.desc');
+            }))
+            .join('\n');
           els.btnSkill.disabled = state.status !== 'playing' || (!!skill.reason && skill.reason !== 'no_target');
           els.btnSkill.classList.toggle('skill-ready', !skill.reason && state.status === 'playing');
         }
@@ -1866,10 +1901,18 @@
       }
 
       // Perks
-      if (p.perks.length === 0) {
+      var skillUps = NS.Skills.getUpgrades(state);
+      if (p.perks.length === 0 && skillUps.length === 0) {
         els.perkList.innerHTML = '<div class="empty-note">' + escapeHtml(t('hud.no_perks')) + '</div>';
       } else {
-        var pkHtml = '';
+        var pkHtml = skillUps
+          .map(function (u) {
+            return (
+              '<span class="perk-chip skill-chip" title="' + escapeHtml(t('skillup.' + u.id + '.desc')) + '">[Z] ' +
+              escapeHtml(t('skillup.' + u.id + '.name')) + '</span>'
+            );
+          })
+          .join('');
         for (var k = 0; k < p.perks.length; k++) {
           var pk = NS.Content.getPerkById(p.perks[k]);
           if (!pk) continue;
@@ -1956,9 +1999,10 @@
             diagramHtml +
             '</button>';
         }
+        renderPerkOverlayTitle(null);
         els.perkCards.innerHTML = cardsHtml;
         els.perkOverlay.classList.remove('hidden');
-      } else {
+      } else if (!getSkillOffer()) {
         els.perkOverlay.classList.add('hidden');
       }
 
@@ -2217,7 +2261,17 @@
     }
 
     function handlePerkChoice(index) {
-      if (!state || state.status !== 'levelup') return;
+      if (!state || helpOpen || bestiaryOpen) return;
+      if (getSkillOffer()) {
+        if (!NS.Skills.chooseUpgrade(state, index).ok) return;
+        NS.Sound.sfx('levelup');
+        persistCurrentRun();
+        updateHud();
+        renderVillageScreen();
+        focusFirstVillageControl();
+        return;
+      }
+      if (state.status !== 'levelup') return;
       var res = NS.Engine.choosePerk(state, index);
       if (res.ok) {
         persistCurrentRun();
@@ -2328,7 +2382,7 @@
       if (!state) return 'title';
       if (state.status === 'tutorial_complete') return 'tutorial_complete';
       if (state.status === 'dead' || state.status === 'victory') return 'end';
-      if (state.status === 'village') return 'village';
+      if (state.status === 'village') return getSkillOffer() ? 'levelup' : 'village';
       if (state.status === 'route') return 'route';
       if (state.status === 'waypoint') return 'waypoint';
       if (state.status === 'levelup') return 'levelup';
