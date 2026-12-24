@@ -2609,6 +2609,8 @@
     var dict = STRINGS[code] || STRINGS.en;
     var template = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : STRINGS.en[key];
     if (template === undefined) return key;
+    // Phones have no keyboard: their wording replaces the key names (see i18n-phone.js)
+    if (NS.I18n.adapt) template = NS.I18n.adapt(code, key, template);
     if (!params) return template;
 
     return template.replace(/\{([a-zA-Z0-9_]+)(?:\|([^}]+))?\}/g, function (match, name, particle) {

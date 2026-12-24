@@ -2518,8 +2518,8 @@
         var pkHtml = skillUps
           .map(function (u) {
             return (
-              '<span class="perk-chip skill-chip" title="' + escapeHtml(t('skillup.' + u.id + '.desc')) + '">[Z] ' +
-              escapeHtml(t('skillup.' + u.id + '.name')) + '</span>'
+              '<span class="perk-chip skill-chip" title="' + escapeHtml(t('skillup.' + u.id + '.desc')) + '">' +
+              escapeHtml(t('hud.btn_skill', { name: t('skillup.' + u.id + '.name') })) + '</span>'
             );
           })
           .join('');
@@ -3401,7 +3401,10 @@
 
     // Sound: starts at the first click or key press, pauses while the tab is hidden
     NS.Sound.setSettings(soundSettings);
-    window.addEventListener('pointerdown', NS.Sound.unlock, true);
+    window.addEventListener('pointerdown', function (ev) {
+      if (ev.pointerType !== 'touch') NS.Sound.unlock();
+    }, true);
+    window.addEventListener('pointerup', NS.Sound.unlock, true); // a finger may start sound only once it lifts
     window.addEventListener('keydown', NS.Sound.unlock, true);
     document.addEventListener('visibilitychange', function () {
       NS.Sound.onHidden(document.hidden);
@@ -3443,6 +3446,7 @@
     }
 
     canvas.addEventListener('pointermove', function (ev) {
+      if (phone && phone.isOn() && ev.pointerType !== 'mouse') return; // a finger looks by holding (phone.js)
       var box = canvas.getBoundingClientRect();
       lookPoint = {
         x: ((ev.clientX - box.left) * NS.Renderer.LOGICAL_W) / box.width,
@@ -3607,18 +3611,67 @@
       }
     });
 
+    // Closes whatever lies on top, for the phone's back button. False when nothing was open.
+    function closeTopLayer(dryRun) {
+      var layers = [
+        [scoresOpen, closeScores],
+        [bestiaryOpen, closeBestiary],
+        [helpOpen, function () { toggleHelp(false); }],
+        [!!activeCutscene, closeCutscene],
+        [tutSkipConfirmOpen, function () { tutSkipConfirmOpen = false; updateTutorialPanel(); }],
+        [getCurrentScreen() === 'title' && !els.overwriteConfirm.classList.contains('hidden'), function () { els.overwriteCancelBtn.click(); }],
+        [getCurrentScreen() === 'tutorial_complete', function () { finishOrSkipTutorial(false); }],
+        [leaveConfirmOpen, function () { els.villageLeaveConfirmNo.click(); }],
+        [!!(state && state.status === 'shrine2' && state.pendingShrine2 && state.pendingShrine2.stage === 'pact_pick') && getCurrentScreen() === 'waypoint', handleShrine2Back],
+        [getCurrentScreen() === 'route', handleRouteCancel]
+      ];
+      for (var i = 0; i < layers.length; i++) {
+        if (!layers[i][0]) continue;
+        if (!dryRun) layers[i][1]();
+        return true;
+      }
+      return false;
+    }
+
+    // Touch layout, touch rules and offline support live in phone.js; null on a computer
+    var phone = NS.Phone
+      ? NS.Phone.start({
+          canvas: canvas,
+          renderer: renderer,
+          t: t,
+          escapeHtml: escapeHtml,
+          getState: function () { return state; },
+          getScreen: getCurrentScreen,
+          getLang: function () { return currentLang; },
+          isBlocked: function () {
+            return helpOpen || bestiaryOpen || scoresOpen || villageTransitionPending || !!activeCutscene || getCurrentScreen() !== 'playing';
+          },
+          act: dispatchAction,
+          cycleBolt: handleCycleBolt,
+          look: function (id) { lookPoint = null; lookKeyId = id; },
+          lookNext: function () { lookPoint = null; lookKeyId = NS.Look.nextId(state, lookId); },
+          closeTopLayer: closeTopLayer,
+          showTitle: function () { if (state && state.status === 'playing') persistCurrentRun(); showTitleScreen(); },
+          openHelp: function () { toggleHelp(true); },
+          openBestiary: openBestiary,
+          relabel: function () { setLanguage(currentLang, false); }
+        })
+      : null;
+
     // Animation loop (non-blocking)
     function tick(now) {
       var onTitle = !els.titleOverlay.classList.contains('hidden');
       NS.Sound.setTrack(NS.Sound.trackFor(state, onTitle, state ? NS.Engine.getCurrentArea(state) : null));
       if (state) {
         renderer.render(state, now, currentLang, {
-          showMinimap: showMinimap,
+          showMinimap: showMinimap && !(phone && phone.isOn()),
           hintsEnabled: hintsEnabled,
-          lookId: lookId
+          lookId: lookId,
+          swordMarks: phone && phone.isOn() ? phone.swordMarks() : null
         });
         updateLook();
       }
+      if (phone) phone.frame(now);
       requestAnimationFrame(tick);
     }
 

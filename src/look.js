@@ -171,7 +171,8 @@
     listAttacks: listAttacks,
     nextId: nextId,
     findVisible: findVisible,
-    findVisibleAt: findVisibleAt
+    findVisibleAt: findVisibleAt,
+    listVisible: listVisible
   };
 
   if (typeof module !== 'undefined' && module.exports) {

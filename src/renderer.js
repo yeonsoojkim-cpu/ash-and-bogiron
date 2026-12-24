@@ -16,15 +16,17 @@
   var SWORD_REST_RAD = (38 * Math.PI) / 180;
   var CANVAS_FONT = '"Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", Consolas, monospace';
 
-  function computeCamera(playerX, playerY, mapW, mapH, viewW, viewH, tile) {
+  // padTop / padBottom: how far the view may slide past the map edge, for notices that cover part of it
+  function computeCamera(playerX, playerY, mapW, mapH, viewW, viewH, tile, padTop, padBottom) {
     var worldW = mapW * tile;
     var worldH = mapH * tile;
     var targetX = (playerX + 0.5) * tile - viewW / 2;
     var targetY = (playerY + 0.5) * tile - viewH / 2;
     var maxX = Math.max(0, worldW - viewW);
-    var maxY = Math.max(0, worldH - viewH);
+    var minY = 0 - (padTop || 0);
+    var maxY = Math.max(0, worldH - viewH + (padBottom || 0));
     var x = Math.max(0, Math.min(maxX, targetX));
-    var y = Math.max(0, Math.min(maxY, targetY));
+    var y = Math.max(minY, Math.min(maxY, targetY));
     return {
       x: Math.round(x),
       y: Math.round(y)
@@ -118,6 +120,8 @@
     var GROUND_REFRESH_MS = 100;
     var GROUND_W = LOGICAL_W + GROUND_MARGIN * 2;
     var GROUND_H = LOGICAL_H + GROUND_MARGIN * 2;
+    var padTop = 0;
+    var padBottom = 0;
     var groundLayer = null;
     var MASK_STEPS = 6; // light samples per tile side
     var lightMask = null; // small dark picture stretched smooth over the ground
@@ -153,7 +157,7 @@
         if (!g || !g.setTransform || !g.clearRect) return null;
         groundLayer = { canvas: c, ctx: g, map: null, turns: -1, scale: 0, time: 0, camX: 0, camY: 0 };
       }
-      if (groundLayer.canvas.width !== GROUND_W * backingScale) {
+      if (groundLayer.canvas.width !== GROUND_W * backingScale || groundLayer.canvas.height !== GROUND_H * backingScale) {
         groundLayer.canvas.width = GROUND_W * backingScale;
         groundLayer.canvas.height = GROUND_H * backingScale;
         groundLayer.ctx.imageSmoothingEnabled = true;
@@ -321,7 +325,9 @@
         state.map.height,
         LOGICAL_W,
         LOGICAL_H,
-        TILE_SIZE
+        TILE_SIZE,
+        padTop,
+        padBottom
       );
       cam.initialized = true;
       cam.floor = state.floor;
@@ -357,7 +363,9 @@
         state.map.height,
         LOGICAL_W,
         LOGICAL_H,
-        TILE_SIZE
+        TILE_SIZE,
+        padTop,
+        padBottom
       );
       var targetPx = state.player.x * TILE_SIZE;
       var targetPy = state.player.y * TILE_SIZE;
@@ -6808,7 +6816,8 @@
       }
     }
 
-    function drawMinimap(state, camX, camY, playerScreenX, playerScreenY) {
+    // `corner`: draw at this spot instead of the view's top right corner
+    function drawMinimap(state, camX, camY, playerScreenX, playerScreenY, corner) {
       var map = state.map;
       var MapGen = NS.MapGen;
       var mmW = map.width * MINIMAP_TILE;
@@ -6827,6 +6836,11 @@
         playerScreenY < topY + boxH + 6;
       var boxX = underTopRight ? 10 : rightX;
       var ox = boxX + pad;
+      if (corner) {
+        boxX = corner.x;
+        topY = corner.y;
+        ox = boxX + pad;
+      }
       var oy = topY + pad;
 
       ctx.save();
@@ -6938,6 +6952,16 @@
       ctx.restore();
     }
 
+    // The same map on another canvas, `size` screen pixels per map tile
+    function drawMapTo(target, state, size) {
+      var keep = ctx;
+      var scale = size / MINIMAP_TILE;
+      ctx = target;
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      drawMinimap(state, cam.toX, cam.toY, 0, 0, { x: 0, y: 0 });
+      ctx = keep;
+    }
+
     var lastView = null;
 
     function drawBossBar(state, playerScreenY, lang) {
@@ -6951,11 +6975,11 @@
       }
       if (!boss) return;
 
-      var barW = 440;
+      var barW = Math.min(440, LOGICAL_W - 16);
       var barH = 38;
       var x = Math.round((LOGICAL_W - barW) / 2);
       var placeTop = playerScreenY + TILE_SIZE > LOGICAL_H - barH - 22;
-      var y = placeTop ? 12 : LOGICAL_H - barH - 10;
+      var y = placeTop ? 12 + padTop : LOGICAL_H - barH - 10;
 
       var bossName = NS.I18n
         ? NS.I18n.resolveMonsterName(lang, boss.kind, boss.bossIndex, boss.name)
@@ -7019,7 +7043,24 @@
       ctx.restore();
     }
 
-    // Map tile under a point of the 864x528 view, as last drawn
+    // Phones choose their own view size (in map pixels); everything else keeps 864x528
+    function setView(w, h, top, bottom) {
+      LOGICAL_W = NS.Renderer.LOGICAL_W = w;
+      LOGICAL_H = NS.Renderer.LOGICAL_H = h;
+      GROUND_W = w + GROUND_MARGIN * 2;
+      GROUND_H = h + GROUND_MARGIN * 2;
+      padTop = top || 0;
+      padBottom = bottom || 0;
+      cam.initialized = false;
+      syncBackingStore();
+    }
+
+    // Lets the touch layer draw on top of the finished frame
+    function drawOver(paint) {
+      if (lastView) paint(ctx, lastView, TILE_SIZE);
+    }
+
+    // Map tile under a point of the view, as last drawn
     function tileAtPoint(x, y) {
       if (!lastView) return null;
       return { x: Math.floor((x + lastView.camX) / TILE_SIZE), y: Math.floor((y + lastView.camY) / TILE_SIZE) };
@@ -7676,7 +7717,7 @@
         if (NS.Hints && NS.Hints.getEnemySwordHint) {
           var swordHint = NS.Hints.getEnemySwordHint(state, mObj, hintsEnabled);
           if (swordHint) {
-            drawSwordKeyBadge(inf.footX + 8, badgeTop, swordHint.key, swordHint.blade);
+            drawSwordKeyBadge(inf.footX + 8, badgeTop, options.swordMarks ? options.swordMarks[swordHint.blade] : swordHint.key, swordHint.blade);
           }
         }
 
@@ -7918,7 +7959,10 @@
       tileAtPoint: tileAtPoint,
       spawnEvents: spawnEvents,
       clearEffects: clearEffects,
-      snapCamera: snapCamera
+      snapCamera: snapCamera,
+      setView: setView,
+      drawMapTo: drawMapTo,
+      drawOver: drawOver
     };
   }
 
