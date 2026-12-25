@@ -270,7 +270,32 @@
       }
     },
     {
-      name: 'Visuals i18n & v30 sync: EN/KO labels complete and index.html + sw.js bumped to v30',
+      name: 'Renderer: slow frames never leave a dense screen at 1x, and a new floor restores full resolution',
+      run: function () {
+        var had = Object.prototype.hasOwnProperty.call(root, 'devicePixelRatio');
+        var oldDpr = root.devicePixelRatio;
+        try {
+          [{ dpr: 2.625, slow: 2 }, { dpr: 1, slow: 1 }].forEach(function (c) {
+            root.devicePixelRatio = c.dpr;
+            var canvas = makeFakeCanvas();
+            var r = Renderer.createRenderer(canvas);
+            var s = Engine.createGame('PACE', {});
+            var full = canvas.width;
+            var now = 1000;
+            for (var i = 0; i < 200; i++) r.render(s, (now += 40), 'en');
+            eq(canvas.width, (full / (c.dpr > 1 ? 3 : 2)) * c.slow, 'DPR ' + c.dpr + ' width after slow frames');
+            s.map = Engine.buildFloorForState(s, 2);
+            r.render(s, (now += 16), 'en');
+            eq(canvas.width, full, 'DPR ' + c.dpr + ' width on the next floor');
+          });
+        } finally {
+          if (had) root.devicePixelRatio = oldDpr;
+          else delete root.devicePixelRatio;
+        }
+      }
+    },
+    {
+      name: 'Visuals i18n & v31 sync: EN/KO labels complete and index.html + sw.js bumped to v31',
       run: function () {
         [
           'title.effects_label', 'title.effects_full', 'title.effects_light', 'title.effects_off',
@@ -286,9 +311,9 @@
         var fs = req('fs');
         var html = fs.readFileSync(__dirname + '/../index.html', 'utf8');
         var sw = fs.readFileSync(__dirname + '/../sw.js', 'utf8');
-        ok(html.indexOf('src/visuals.js?v=30') !== -1, 'index.html loads visuals.js?v=30');
+        ok(html.indexOf('src/visuals.js?v=31') !== -1, 'index.html loads visuals.js?v=31');
         ok(!/\?v=28\b/.test(html), 'no leftover ?v=28 in index.html');
-        ok(sw.indexOf("ash-bogiron-files-v30") !== -1, 'sw.js cache bumped to v30');
+        ok(sw.indexOf("ash-bogiron-files-v31") !== -1, 'sw.js cache bumped to v31');
       }
     }
   ];

@@ -162,15 +162,21 @@
     var lightMask = null; // small dark picture stretched smooth over the ground
     var lightMaskOn = false;
 
-    // On a computer that stays slow, draw at a lower resolution instead of stuttering
+    // On a computer that stays slow, draw at a lower resolution instead of stuttering.
+    // Each new floor tries full resolution again, and a dense screen never goes below 2x (1x looks blurry there).
     var SLOW_FRAME_MS = 28;
     var SLOW_FRAME_COUNT = 60;
     var scaleDrop = 0;
     var paceLast = 0;
     var paceSum = 0;
     var paceCount = 0;
+    var paceMap = null;
 
-    function watchPace(now) {
+    function watchPace(now, map) {
+      if (map !== paceMap) {
+        paceMap = map;
+        scaleDrop = paceSum = paceCount = 0;
+      }
       var gap = now - paceLast;
       paceLast = now;
       // Ignore pauses such as a hidden tab
@@ -290,7 +296,7 @@
       var S = getSpritesApi();
       var dpr = typeof root !== 'undefined' && root.devicePixelRatio ? root.devicePixelRatio : 1;
       var nextScale = S ? S.computeBackingScale(dpr) : Math.max(2, Math.min(3, Math.ceil(dpr * 1.5)));
-      nextScale = Math.max(1, nextScale - scaleDrop);
+      nextScale = Math.max(dpr > 1 ? 2 : 1, nextScale - scaleDrop);
       var targetW = LOGICAL_W * nextScale;
       var targetH = LOGICAL_H * nextScale;
       if (backingScale !== nextScale || canvas.width !== targetW || canvas.height !== targetH) {
@@ -7257,7 +7263,7 @@
       var bossGuide = hintsEnabled && NS.Hints && NS.Hints.getSmithGuide ? NS.Hints.getSmithGuide(state) : null;
       var guideTroughs = !!bossGuide && bossGuide.step === 1;
 
-      watchPace(now);
+      watchPace(now, state.map);
       syncBackingStore();
       var S = getSpritesApi();
       if (S && S.ensureLoaded) S.ensureLoaded();
