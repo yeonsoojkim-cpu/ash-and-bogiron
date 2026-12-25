@@ -4,7 +4,7 @@
 // The network always wins: every file is asked for again on every visit and the copy is only used when
 // the network fails or stalls. A new version can therefore never be hidden by an old copy, and no list
 // or version number has to be updated here for a release.
-const CACHE = 'ash-bogiron-files-v31';
+const CACHE = 'ash-bogiron-files-v32';
 const STALL_MS = 4000;
 const HOME = new URL('index.html', self.registration.scope).href;
 let useCopiesUntil = 0; // the page itself came from the copy: take its parts from there too
