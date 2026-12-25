@@ -6,7 +6,7 @@
   // so line variants are picked from a hash of the seed and plain counters.
   var NS = (root.AshBogiron = root.AshBogiron || {});
 
-  var MAX_PER_FLOOR = 2; // the death line is exempt
+  var MAX_PER_FLOOR = 2;
   var STREAK_KILLS = 3;
   var STREAK_TURNS = 6; // the three kills fall within this many turns
   var WRONG_HITS = 3;
@@ -84,12 +84,10 @@
   function write(state, group, suffix, params) {
     var led = ensure(state);
     if (led.fired[group]) return false;
-    if (group !== 'death') {
-      // On a boss floor the second line is kept for the boss
-      var limit = group !== 'boss' && livingBoss(state) ? MAX_PER_FLOOR - 1 : MAX_PER_FLOOR;
-      if (led.lines >= limit) return false;
-      led.lines += 1;
-    }
+    // On a boss floor the second line is kept for the boss, or for the hunter's death
+    var kept = group !== 'boss' && group !== 'death' && livingBoss(state);
+    if (led.lines >= (kept ? MAX_PER_FLOOR - 1 : MAX_PER_FLOOR)) return false;
+    led.lines += 1;
     led.fired[group] = true;
     led.total += 1;
     NS.Engine.addLog(state, 'ledger.' + group + '.' + suffix, params || {}, 'ledger');

@@ -277,7 +277,7 @@
       }
     },
     {
-      name: 'Ledger: at most two lines a floor, one kept for the boss, and the death line still logs',
+      name: 'Ledger: at most two lines a floor, one kept for the boss, death included',
       run: function () {
         var s = arena([bystander()]);
         for (var i = 0; i < 3; i++) killRight(s);
@@ -293,14 +293,29 @@
         s.player.hp = 1;
         Engine.stepTurn(s, WAIT);
         eq(s.status, 'dead', 'dies');
-        eq(groups(s).join(), 'streak,potion_low,death', 'death line');
-        eq(s.log[s.log.length - 1].key.indexOf('ledger.death.'), 0, 'after the fall');
+        eq(groups(s).join(), 'streak,potion_low', 'a full floor has no room for a death line');
+
+        var f = arena([bystander()]);
+        f.player.hp = 1;
+        f.map.monsters[0].x = f.player.x + 1;
+        f.map.monsters[0].y = f.player.y;
+        f.map.monsters[0].speed = 100;
+        Engine.stepTurn(f, WAIT);
+        eq(f.status, 'dead', 'dies with a free line');
+        eq(groups(f).join(), 'death', 'death line');
 
         var b = arena([monster('boss', 'b', 9, 2, 1, true)]);
         for (var k = 0; k < 3; k++) killRight(b);
         b.player.hp = 10;
         Engine.stepTurn(b, { type: 'potion' });
         eq(groups(b).join(), 'streak', 'second line held back');
+        b.map.monsters[0].x = b.player.x + 1;
+        b.map.monsters[0].y = b.player.y;
+        b.map.monsters[0].speed = 100;
+        b.player.hp = 1;
+        Engine.stepTurn(b, WAIT);
+        eq(b.status, 'dead', 'dies on the boss floor');
+        eq(groups(b).join(), 'streak,death', 'death takes the kept line');
       }
     },
     {
