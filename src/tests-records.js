@@ -288,6 +288,19 @@
     return { total: results.length, passed: passed, failed: results.length - passed, results: results };
   }
 
+  TESTS.push({
+    name: 'i18n: English counts of one are singular, others stay plural',
+    run: function () {
+      var I18n = NS.I18n || require('./i18n.js');
+      var one = I18n.t('en', 'end.score_val', { score: '1,989', cleared: 1, turns: 1 });
+      var many = I18n.t('en', 'end.score_val', { score: 1, cleared: 11, turns: 21 });
+      if (one !== '1,989 pts · 1 floor cleared in 1 turn') throw new Error(one);
+      if (many !== '1 pts · 11 floors cleared in 21 turns') throw new Error(many);
+      var best = I18n.t('en', 'best.line', { tag: 'X', kills: 1, turns: 2, seed: 's' });
+      if (best !== 'Best Run: X · 1 kill · 2 turns · Seed s') throw new Error(best);
+    }
+  });
+
   NS.TestsRecords = { TESTS: TESTS, runAllTests: runAllTests };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = NS.TestsRecords;

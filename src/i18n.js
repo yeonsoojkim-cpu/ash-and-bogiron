@@ -2667,7 +2667,7 @@
     if (NS.I18n.adapt) template = NS.I18n.adapt(code, key, template);
     if (!params) return template;
 
-    return template.replace(/\{([a-zA-Z0-9_]+)(?:\|([^}]+))?\}/g, function (match, name, particle) {
+    var out = template.replace(/\{([a-zA-Z0-9_]+)(?:\|([^}]+))?\}/g, function (match, name, particle) {
       if (!Object.prototype.hasOwnProperty.call(params, name)) return match;
       var val = params[name];
       if (particle && code === 'ko') {
@@ -2675,6 +2675,8 @@
       }
       return String(val);
     });
+    // English counts of exactly one: "1 turn", not "1 turns"
+    return code === 'en' ? out.replace(/(^|[^\d.,])1 (floor|turn|kill|bolt|coin)s\b/g, '$11 $2') : out;
   }
 
   function resolveMonsterName(lang, monsterKind, bossIndex, fallbackName) {
