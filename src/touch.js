@@ -32,7 +32,15 @@
     bounceMs: 60, // a second touch this soon, in the same place, is the same tap
     armMs: 4000, // how long "tap again" waits
     walkMs: 135, // pace of a walk
-    waterCost: 6
+    waterCost: 6,
+    stickPx: 132,
+    stickMinPx: 84,
+    stickOn: 0.34, // how far (part of the radius) a tilt has to go to count, and where it ends again
+    stickOff: 0.22,
+    stickHoldMs: 300, // a tilt shorter than this is exactly one turn
+    stickRepeatMs: 185, // pace while held
+    stickTurnMs: 120, // shortest gap between two directions, so a sloppy diagonal is one step and not two
+    stickAlertMs: 350 // after a fright, sliding on to another direction this soon is not an order
   };
 
   // ---- Danger the player can already see on screen ----
@@ -237,7 +245,16 @@
     }
     if (Math.abs(dx) + Math.abs(dy) !== 1) return planWalk(state, x, y);
 
+    return planStep(state, dx, dy);
+  }
+
+  // One step (or strike) to a neighbour, asking first where a step costs more than it seems to
+  function planStep(state, dx, dy) {
+    var p = state.player;
+    var x = p.x + dx;
+    var y = p.y + dy;
     var step = { kind: 'step', dx: dx, dy: dy };
+    if (Look.findVisibleAt(state, x, y)) return { kind: 'attack', dx: dx, dy: dy };
     if (!isKnownFloor(state, x, y) || (p.rootedTurns || 0) > 0) return step; // costs nothing, the game says why
     var danger = dangerAt(state, x, y);
     if (danger) return { kind: 'confirm', reason: danger, then: step };
@@ -269,6 +286,142 @@
     if (after.x !== expected.x || after.y !== expected.y) return 'blocked';
     if (after.items !== before.items) return 'item';
     return null;
+  }
+
+  // ---- The stick: one tilt is one turn, holding it repeats plain steps only ----
+
+  // May a held stick take this step by itself? Never a strike, a bump, a question, gas or a tile next to a foe.
+  function canHold(state, dx, dy) {
+    var x = state.player.x + dx;
+    var y = state.player.y + dy;
+    return (
+      isKnownFloor(state, x, y) &&
+      planStep(state, dx, dy).kind === 'step' &&
+      !(MarshRules && MarshRules.hasGasAt(state.map, x, y)) &&
+      !nextToMonster(visibleMonsters(state), x, y)
+    );
+  }
+
+  // Blows announced on ground the hunter can see
+  function warnings(state) {
+    return []
+      .concat(state.pendingRoots || [], state.pendingBursts || [], state.pendingAims || [])
+      .map(function (w) {
+        return w.tiles && w.tiles.length ? w.tiles : [w];
+      })
+      .filter(function (tiles) {
+        return tiles.some(function (t) {
+          return Engine.isVisible(state, t.x, t.y);
+        });
+      })
+      .map(function (tiles) {
+        return tiles
+          .map(function (t) {
+            return t.x + ',' + t.y;
+          })
+          .join(' ');
+      });
+  }
+
+  function stickSnapshot(state) {
+    var s = snapshot(state);
+    s.seen = visibleMonsters(state).map(function (m) {
+      return m.id;
+    });
+    s.warnings = warnings(state);
+    return s;
+  }
+
+  function hasNew(before, after) {
+    return after.some(function (v) {
+      return before.indexOf(v) === -1;
+    });
+  }
+
+  // Why a held stick lets go after a turn. `expected` is the tile stepped to, or null for a strike.
+  function stickStop(before, after, expected) {
+    if (after.status !== 'playing' || after.floor !== before.floor) return 'screen';
+    if (after.hp < before.hp) return 'hurt';
+    if (hasNew(before.seen, after.seen)) return 'foe';
+    if (hasNew(before.warnings, after.warnings)) return 'warning';
+    if (!expected) return 'struck';
+    if (after.x !== expected.x || after.y !== expected.y) return 'blocked';
+    return null;
+  }
+
+  // Follows one finger on the stick and says when a turn is due. Knows nothing about the run.
+  function createStick() {
+    var s = null; // { id, cx, cy, r, x, y, dir, fresh, halted, nextAt, lastAt, lockUntil }
+
+    function aimed(x, y) {
+      var ax = Math.abs(x);
+      var ay = Math.abs(y);
+      var far = Math.sqrt(x * x + y * y) / s.r;
+      if (far < (s.dir < 0 ? CONFIG.stickOn : CONFIG.stickOff)) return -1;
+      // The direction already held wins near the diagonals
+      var side = s.dir < 0 ? ax >= ay : s.dir % 2 === 1 ? ax * 1.3 >= ay : ax > ay * 1.3;
+      return side ? (x > 0 ? 1 : 3) : y > 0 ? 2 : 0;
+    }
+
+    function track(x, y, now) {
+      s.x = x - s.cx;
+      s.y = y - s.cy;
+      var dir = aimed(s.x, s.y);
+      if (dir === s.dir) return;
+      s.dir = dir;
+      s.fresh = dir >= 0 && now >= s.lockUntil;
+      s.halted = dir >= 0 && !s.fresh;
+      if (dir < 0) s.lockUntil = 0;
+    }
+
+    return {
+      down: function (id, cx, cy, r, x, y, now) {
+        if (s) return;
+        s = { id: id, cx: cx, cy: cy, r: r, x: 0, y: 0, dir: -1, fresh: false, halted: false, nextAt: 0, lastAt: -1e9, lockUntil: 0 };
+        track(x, y, now);
+      },
+      move: function (id, x, y, now) {
+        if (s && s.id === id) track(x, y, now);
+      },
+      up: function (id) {
+        if (s && s.id === id) s = null;
+      },
+      // { dx, dy, held } when a turn is due. Answer with done() or halt().
+      due: function (now) {
+        if (!s || s.dir < 0 || s.halted || now < (s.fresh ? s.lastAt + CONFIG.stickTurnMs : s.nextAt)) return null;
+        return { dx: DIRS[s.dir].dx, dy: DIRS[s.dir].dy, held: !s.fresh };
+      },
+      done: function (now, stop) {
+        if (!s) return;
+        var first = s.fresh;
+        s.fresh = false;
+        s.halted = !!stop;
+        s.lastAt = now;
+        s.nextAt = now + (first ? CONFIG.stickHoldMs : CONFIG.stickRepeatMs);
+        if (stop === 'hurt' || stop === 'foe' || stop === 'warning') s.lockUntil = now + CONFIG.stickAlertMs;
+      },
+      // Nothing more until the next tilt
+      halt: function () {
+        if (!s) return;
+        s.fresh = false;
+        s.halted = true;
+      },
+      // Forget the finger: it has to be lifted and put down again
+      drop: function () {
+        s = null;
+      },
+      view: function () {
+        if (!s) return null;
+        var far = Math.max(1, Math.sqrt(s.x * s.x + s.y * s.y) / (s.r * 0.6));
+        return { x: s.x / far, y: s.y / far, dir: s.dir, halted: s.halted };
+      }
+    };
+  }
+
+  // As big as it can be without lying over the hunter in the middle or the 8 tiles around
+  function stickSize(frameW, frameH, tile) {
+    var room = Math.min(Math.max(frameW, frameH) / 2 - tile * 1.5 - 8, frameH * 0.55); // little of a very low view
+    return Math.floor(Math.max(CONFIG.stickMinPx, Math.min(CONFIG.stickPx, room)));
   }
 
   // ---- Buttons ----
@@ -469,6 +622,12 @@
     CONFIG: CONFIG,
     dangerAt: dangerAt,
     planTap: planTap,
+    planStep: planStep,
+    canHold: canHold,
+    stickSnapshot: stickSnapshot,
+    stickStop: stickStop,
+    createStick: createStick,
+    stickSize: stickSize,
     planButton: planButton,
     snapshot: snapshot,
     shouldStop: shouldStop,

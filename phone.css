@@ -559,6 +559,87 @@ html.phone .ph-top .pill[title] {
   bottom: 56px;
 }
 
+/* ---- The stick: over the corner of the view, never over the buttons or the log ---- */
+.ph-stick {
+  position: absolute;
+  bottom: var(--stick-lift, 8px);
+  z-index: 14;
+  width: var(--stick, 132px);
+  height: var(--stick, 132px);
+  border: 2px solid rgba(233, 205, 150, 0.55);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(20, 15, 10, 0.28) 0%, rgba(20, 15, 10, 0.5) 100%);
+  opacity: 0.72;
+  touch-action: none;
+}
+
+.stick-left .ph-stick {
+  left: 8px;
+}
+
+.stick-right .ph-stick {
+  right: 8px;
+}
+
+.ph-stick.held {
+  opacity: 0.95;
+}
+
+.ph-stick b {
+  position: absolute;
+  inset: 31%;
+  border: 2px solid rgba(255, 226, 160, 0.85);
+  border-radius: 50%;
+  background: rgba(122, 88, 44, 0.75);
+  pointer-events: none;
+}
+
+/* It let go by itself: tilt again to go on */
+.ph-stick.halted {
+  border-color: rgba(255, 128, 92, 0.9);
+}
+
+.ph-stick.halted b {
+  border-color: #ff9a78;
+  background: rgba(128, 48, 30, 0.8);
+}
+
+.ph-stick i {
+  position: absolute;
+  left: calc(50% - 9px);
+  top: calc(50% - 6px);
+  width: 18px;
+  height: 12px;
+  background: rgba(240, 218, 170, 0.75);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  transform: translateY(calc(var(--stick, 132px) * -0.4));
+  pointer-events: none;
+}
+
+.ph-stick i:nth-of-type(2) { transform: rotate(90deg) translateY(calc(var(--stick, 132px) * -0.4)); }
+.ph-stick i:nth-of-type(3) { transform: rotate(180deg) translateY(calc(var(--stick, 132px) * -0.4)); }
+.ph-stick i:nth-of-type(4) { transform: rotate(270deg) translateY(calc(var(--stick, 132px) * -0.4)); }
+
+.ph-stick i.lit {
+  background: #ffd36e;
+}
+
+/* Prompts use the space beside it */
+.stick-left .ph-prompt,
+.stick-right .ph-prompt {
+  left: calc(var(--stick) + 16px);
+  right: 8px;
+  width: fit-content;
+  max-width: none;
+  margin: 0 auto;
+  transform: none;
+}
+
+.stick-right .ph-prompt {
+  left: 8px;
+  right: calc(var(--stick) + 16px);
+}
+
 .ph-toast {
   position: fixed;
   bottom: calc(18px + var(--sab));

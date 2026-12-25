@@ -8,6 +8,8 @@
   var Touch = NS.Touch;
   var ZOOM_KEY = 'ash_bogiron_phone_zoom_v1';
   var ZOOMS = [0.82, 1, 1.22];
+  var STICK_KEY = 'ash_bogiron_phone_stick_v1';
+  var STICKS = ['left', 'right', 'off'];
   var BACK_DEPTH = 3; // spare history entries, so back works several times without a tap in between
   var SETTLE_MS = 450; // a screen that just appeared ignores the tap meant for the one before
   var TILE_PAD = 3;
@@ -37,6 +39,9 @@
     var moved = []; // nodes borrowed from the computer layout, with the spot they go back to
     var zoom = 1;
     var gesture = Touch.createGesture();
+    var stick = Touch.createStick();
+    var stickSide = 'left';
+    var stickLook = '';
     var pressed = null; // map tile under the finger
     var walk = null;
     var armed = null; // waiting for the second tap
@@ -56,6 +61,8 @@
     try {
       var savedZoom = parseInt(root.localStorage.getItem(ZOOM_KEY), 10);
       if (ZOOMS[savedZoom]) zoom = savedZoom;
+      var savedStick = root.localStorage.getItem(STICK_KEY);
+      if (STICKS.indexOf(savedStick) !== -1) stickSide = savedStick;
     } catch (err) {
       // Storage may be blocked; the normal size is fine
     }
@@ -93,6 +100,9 @@
       b.prompt.setAttribute('role', 'status');
       b.toast = el('div', 'ph-prompt ph-toast hidden');
       b.toast.setAttribute('role', 'status');
+      b.stick = el('div', 'ph-stick', '<i></i><i></i><i></i><i></i><b></b>');
+      b.stick.setAttribute('aria-hidden', 'true'); // tapping the map does the same
+      b.knob = b.stick.querySelector('b');
       b.info = el('button', 'ph-info');
       b.info.setAttribute('data-ph', 'log');
       b.last = el('div', 'ph-last');
@@ -129,6 +139,11 @@
         else onUtilClick(ev);
       });
       b.dock.addEventListener('click', onDockClick, true);
+      b.stick.addEventListener('pointerdown', onStickDown);
+      b.stick.addEventListener('pointermove', onStickMove);
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (type) {
+        b.stick.addEventListener(type, onStickUp);
+      });
       b.frame.addEventListener('pointerdown', onDown);
       // Android also sends a click to whatever button lies near the finger: the grid keeps its taps to itself
       b.frame.addEventListener(
@@ -174,6 +189,7 @@
       b.vitals.appendChild(b.floor);
       b.frame.appendChild(b.top);
       b.frame.appendChild(b.prompt);
+      b.frame.appendChild(b.stick);
       document.body.appendChild(b.toast);
       document.body.appendChild(b.sheet);
       document.querySelector('.workspace').appendChild(b.info);
@@ -199,13 +215,14 @@
     function turnOff() {
       on = false;
       stopAll();
+      stick.drop();
       closeSheet();
       moved.reverse().forEach(function (m) {
         m.mark.parentNode.replaceChild(m.node, m.mark);
       });
       moved = [];
       var b = built;
-      [b.floor, b.top, b.prompt, b.toast, b.sheet, b.info, b.util, b.wait].forEach(function (n) {
+      [b.floor, b.top, b.prompt, b.stick, b.toast, b.sheet, b.info, b.util, b.wait].forEach(function (n) {
         n.remove();
       });
       b.vitals.classList.remove('ph-vitals');
@@ -250,21 +267,39 @@
       var view = Touch.computeView(w, h, ZOOMS[zoom], NS.Renderer.TILE_SIZE);
       // Notices lie over the top of the view: let the map slide down from under them
       var pad = Math.round(((state && state.isTutorial ? 128 : 50) * NS.Renderer.TILE_SIZE) / view.tile);
-      var fit = [view.w, view.h, pad].join();
+      // The same at the bottom for the stick, so the hunter never stands under it. The boss's bar goes below it.
+      var hasStick = stickSide !== 'off';
+      var size = Touch.stickSize(w, h, view.tile);
+      var lift = bossHere(state) ? Math.round(view.tile) + 4 : 8;
+      var padLow = hasStick ? Math.round(((size + lift + 4) * NS.Renderer.TILE_SIZE) / view.tile) : 0;
+      var fit = [view.w, view.h, pad, padLow, stickSide].join();
       if (fit === lastFit) return;
       lastFit = fit;
       gesture.cancel();
       pressed = null;
       walk = null;
-      api.renderer.setView(view.w, view.h, pad, 0);
+      stick.drop();
+      built.stick.classList.toggle('hidden', !hasStick);
+      built.frame.classList.toggle('stick-left', stickSide === 'left');
+      built.frame.classList.toggle('stick-right', stickSide === 'right');
+      built.frame.style.setProperty('--stick', size + 'px');
+      built.frame.style.setProperty('--stick-lift', lift + 'px');
+      api.renderer.setView(view.w, view.h, pad, padLow);
+    }
+
+    function bossHere(state) {
+      return !!state && state.map.monsters.some(function (m) {
+        return m.isBoss && m.hp > 0;
+      });
     }
 
     var padFor = null;
     function refreshHud() {
       var state = api.getState();
       if (!on || !state) return;
-      if (padFor !== !!state.isTutorial) {
-        padFor = !!state.isTutorial;
+      var pads = !!state.isTutorial + ' ' + bossHere(state);
+      if (padFor !== pads) {
+        padFor = pads;
         fitView();
       }
       built.floor.textContent = state.isTutorial ? byId('stat-floor').textContent : t('floor', { floor: state.floor });
@@ -358,6 +393,7 @@
       var id = b.getAttribute('data-ph');
       var wasWalking = !!walk;
       stopAll();
+      stick.halt();
       if (id === 'close') closeSheet();
       else if (id === 'inspect') {
         if (wasWalking || api.isBlocked()) return;
@@ -372,6 +408,7 @@
       var b = ev.target.closest('button');
       if (!b) return;
       ev.stopPropagation();
+      stick.halt(); // a resting thumb gives no order until it tilts again
       if (walk) {
         walk = null; // any tap only stops a walk
         return;
@@ -463,6 +500,7 @@
 
     function onDown(ev) {
       if (!on || ev.target.closest('button')) return;
+      stick.halt();
       gesture.down(ev.pointerId, ev.clientX, ev.clientY, now());
       // The tile is read at once: the view may still slide while the finger is down
       pressed = gesture.isDown() && !api.isBlocked() && now() > quietUntil ? tileUnder(ev) : null;
@@ -479,6 +517,82 @@
       if (!g || !tile || tile.stopped || api.isBlocked() || sheet) return;
       if (aim) tapWhileAiming(tile);
       else tapTile(tile);
+    }
+
+    // ---- The stick ----
+
+    function onStickDown(ev) {
+      ev.stopPropagation(); // the map below gets none of it
+      if (!on || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+      var box = built.stick.getBoundingClientRect();
+      try {
+        built.stick.setPointerCapture(ev.pointerId);
+      } catch (err) {
+        // The finger is already gone
+      }
+      walk = null;
+      stick.down(ev.pointerId, box.left + box.width / 2, box.top + box.height / 2, box.width / 2, ev.clientX, ev.clientY, now());
+      if (api.isBlocked() || sheet || now() < quietUntil) stick.halt();
+      runStick();
+    }
+
+    function onStickMove(ev) {
+      ev.stopPropagation();
+      if (!on) return;
+      stick.move(ev.pointerId, ev.clientX, ev.clientY, now());
+      runStick();
+    }
+
+    function onStickUp(ev) {
+      ev.stopPropagation();
+      stick.up(ev.pointerId);
+      showStick();
+    }
+
+    function runStick() {
+      var order = stick.due(now());
+      if (order) stickTurn(order);
+      showStick();
+    }
+
+    function stickTurn(order) {
+      if (api.isBlocked() || sheet) return stick.halt();
+      if (aim) {
+        // While aiming a tilt only turns the aim; the button shoots
+        aim.list.forEach(function (a, i) {
+          if (a.dx === order.dx && a.dy === order.dy) aim.index = i;
+        });
+        aim.picked = true;
+        tellAim();
+        return stick.halt();
+      }
+      var state = api.getState();
+      var plan = Touch.planStep(state, order.dx, order.dy);
+      var to = { x: state.player.x + order.dx, y: state.player.y + order.dy };
+      if (plan.kind === 'confirm') {
+        // Same question a tap gets. Holding on is never the answer: it takes a new tilt.
+        var sure = confirmTap('tile ' + to.x + ',' + to.y, t('stick_' + plan.reason), { tiles: [to] });
+        if (!sure || order.held) return stick.halt();
+      } else if (order.held && !Touch.canHold(state, order.dx, order.dy)) return stick.halt();
+      walk = null;
+      var before = Touch.stickSnapshot(state);
+      act({ type: 'move', dx: order.dx, dy: order.dy });
+      var stop = Touch.stickStop(before, Touch.stickSnapshot(api.getState()), plan.kind === 'attack' ? null : to);
+      stick.done(now(), stop);
+      if (order.held && (stop === 'hurt' || stop === 'foe' || stop === 'warning') && root.navigator.vibrate) root.navigator.vibrate(15);
+    }
+
+    function showStick() {
+      var v = stick.view();
+      var look = v ? [Math.round(v.x), Math.round(v.y), v.dir, v.halted && v.dir >= 0].join() : '';
+      if (look === stickLook) return;
+      stickLook = look;
+      built.knob.style.transform = v ? 'translate(' + Math.round(v.x) + 'px,' + Math.round(v.y) + 'px)' : '';
+      built.stick.classList.toggle('held', !!v);
+      built.stick.classList.toggle('halted', !!v && v.halted && v.dir >= 0);
+      Array.prototype.forEach.call(built.stick.querySelectorAll('i'), function (arrow, i) {
+        arrow.classList.toggle('lit', !!v && v.dir === i);
+      });
     }
 
     function tapTile(tile) {
@@ -605,6 +719,7 @@
         lastScreen = screen;
         quietUntil = now() + 250;
         stopAll();
+        stick.drop();
         if (sheet && api.isBlocked()) closeSheet();
         if (newsShown) hush(); // never left lying over another screen's buttons
         refreshHud();
@@ -624,6 +739,7 @@
       var g = gesture.hold(now());
       if (g && pressed && !api.isBlocked()) hold(pressed);
       if (walk) stepWalk(at);
+      runStick();
       api.renderer.drawOver(paint);
     }
 
@@ -664,7 +780,8 @@
         '<div class="ph-pair">' + menuRow('help', t('menu_help')) + menuRow('bestiary', t('menu_bestiary')) + '</div>' +
         '<div class="ph-pair">' + menuRow('sound', t('menu_sound', { state: t(soundOn ? 'on' : 'off') })) + menuRow('lang', otherLang) + '</div>' +
         '<div class="ph-pair">' + menuRow('effects', t('menu_effects', { mode: api.t('title.effects_' + vis.mode) })) + menuRow('motion', t('menu_motion', { state: t(vis.reducedMotion ? 'on' : 'off') })) + '</div>' +
-        '<div class="ph-pair">' + menuRow('zoom', t('menu_zoom', { size: t('zoom_' + zoom) })) + (canFull ? menuRow('full', t('menu_full')) : '') + '</div>' +
+        '<div class="ph-pair">' + menuRow('zoom', t('menu_zoom', { size: t('zoom_' + zoom) })) + menuRow('stick', t('menu_stick', { side: t('stick_side_' + stickSide) })) + '</div>' +
+        (canFull ? menuRow('full', t('menu_full')) : '') +
         menuRow('title', t(isTutorial ? 'menu_tut_btn' : 'menu_title_btn')) +
         (isTutorial ? '' : '<p class="ph-note">' + api.escapeHtml(t('menu_saved')) + '</p>');
     }
@@ -701,6 +818,16 @@
           // Keeps for this visit only
         }
         resize();
+        fillMenu();
+      },
+      stick: function () {
+        stickSide = STICKS[(STICKS.indexOf(stickSide) + 1) % STICKS.length];
+        try {
+          root.localStorage.setItem(STICK_KEY, stickSide);
+        } catch (err) {
+          // Keeps for this visit only
+        }
+        fitView();
         fillMenu();
       },
       full: function () {
@@ -831,7 +958,9 @@
     // Every turn and every choice is saved as it happens. Saving again here would only let a forgotten
     // tab overwrite newer progress made in the installed app.
     document.addEventListener('visibilitychange', function () {
-      if (on && document.hidden) walk = null;
+      if (!on || !document.hidden) return;
+      walk = null;
+      stick.drop();
     });
 
     function check() {

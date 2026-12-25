@@ -414,6 +414,154 @@
         eq(res.acted, false, 'opening takes no turn');
         eq(s.status, 'strongroom', 'strongroom opened');
       }
+    },
+    {
+      name: 'Stick: one tilt is one turn, holding repeats at a steady pace, a sloppy diagonal is one step',
+      run: function () {
+        var C = Touch.CONFIG;
+        var k = Touch.createStick();
+        k.down(1, 100, 100, 60, 100, 100, 0);
+        eq(k.due(0), null, 'resting in the middle');
+        k.move(1, 145, 104, 10);
+        var o = k.due(10);
+        eq([o.dx, o.dy, o.held].join(), '1,0,false', 'tilt');
+        k.done(10, null);
+        eq(k.due(10 + C.stickHoldMs - 1), null, 'a short tilt is one turn');
+        eq(k.due(10 + C.stickHoldMs).held, true, 'held');
+        k.done(400, null);
+        eq(k.due(400 + C.stickRepeatMs - 1), null, 'pace');
+        ok(k.due(400 + C.stickRepeatMs), 'next');
+        k.done(1000, null);
+        k.move(1, 140, 144, 1010);
+        eq(k.due(1010 + C.stickTurnMs), null, 'near the diagonal the old way wins');
+        k.move(1, 104, 150, 1020);
+        eq(k.due(1020), null, 'not two turns at once');
+        o = k.due(1000 + C.stickTurnMs);
+        eq([o.dx, o.dy, o.held].join(), '0,1,false', 'then the new way');
+        k.up(2);
+        ok(k.due(1000 + C.stickTurnMs), 'another finger means nothing');
+        k.up(1);
+        eq(k.due(9999), null, 'let go');
+        [[0, -50, '0,-1'], [50, 0, '1,0'], [0, 50, '0,1'], [-50, 0, '-1,0']].forEach(function (d) {
+          k.down(1, 100, 100, 60, 100 + d[0], 100 + d[1], 0);
+          var r = k.due(0);
+          eq(r.dx + ',' + r.dy, d[2], 'a tap on the rim');
+          k.up(1);
+        });
+      }
+    },
+    {
+      name: 'Stick: after a stop it waits for a new tilt, and after a fright a slide is not one',
+      run: function () {
+        var C = Touch.CONFIG;
+        var k = Touch.createStick();
+        k.down(1, 0, 0, 60, 50, 0, 0);
+        k.done(0, 'foe');
+        eq(k.due(60000), null, 'never again by itself');
+        k.move(1, 0, 50, C.stickAlertMs - 1);
+        eq(k.due(60000), null, 'sliding on in the shock');
+        k.move(1, 0, 0, C.stickAlertMs);
+        k.move(1, 0, 50, C.stickAlertMs + 1);
+        ok(k.due(C.stickAlertMs + 1), 'back to the middle and out: a new tilt');
+        k.halt();
+        eq(k.due(60000), null, 'halted');
+        k.move(1, -50, 0, 5000);
+        ok(k.due(5000), 'another way is a new tilt');
+        k.drop();
+        k.move(1, 0, 50, 6000);
+        eq(k.due(7000), null, 'a dropped finger must be lifted first');
+      }
+    },
+    {
+      name: 'Stick: a held stick never strikes, bumps, enters danger or steps next to a foe',
+      run: function () {
+        var s = room();
+        eq(Touch.canHold(s, 1, 0), true, 'open floor');
+        var wolf = addWolf(s, 7, 4);
+        eq(Touch.canHold(s, 1, 0), false, 'next to a foe');
+        eq(Touch.planStep(s, 1, 0).kind, 'step', 'a tilt may');
+        eq(Touch.canHold(s, -1, 0), true, 'walking away');
+        wolf.x = 6;
+        eq(Touch.canHold(s, 1, 0), false, 'strike');
+        eq(Touch.planStep(s, 1, 0).kind, 'attack', 'a tilt strikes');
+        s.map.monsters = [];
+        s.pendingBursts = [{ x: 6, y: 4 }];
+        eq(Touch.canHold(s, 1, 0), false, 'marked ground');
+        eq(Touch.planStep(s, 1, 0).kind, 'confirm', 'a tilt asks');
+        s.pendingBursts = [];
+        setTile(s, 6, 4, MapGen.TILE.WALL);
+        eq(Touch.canHold(s, 1, 0), false, 'wall');
+        setTile(s, 6, 4, MapGen.TILE.WATER);
+        eq(Touch.planStep(s, 1, 0).reason, 'water', 'deep water');
+        eq(Touch.canHold(s, 1, 0), false, 'deep water');
+      }
+    },
+    {
+      name: 'Stick: stops for pain, a new foe, a new warning, new screens; a foe already seen is no news',
+      run: function () {
+        var s = room();
+        var to = { x: 6, y: 4 };
+        var calm = Touch.stickSnapshot(s);
+        function after(change) {
+          var n = Object.assign({}, calm, to);
+          return Touch.stickStop(calm, Object.assign(n, change), to);
+        }
+        eq(after({}), null, 'nothing');
+        eq(after({ hp: calm.hp - 1 }), 'hurt', 'pain');
+        eq(after({ seen: ['w1'] }), 'foe', 'foe');
+        eq(after({ status: 'levelup' }), 'screen', 'choice');
+        eq(after({ floor: 9 }), 'screen', 'floor');
+        eq(after({ x: 5 }), 'blocked', 'blocked');
+        eq(Touch.stickStop(calm, Object.assign({}, calm), null), 'struck', 'one tilt, one strike');
+        addWolf(s, 9, 4);
+        var seen = Touch.stickSnapshot(s);
+        eq(seen.seen.length, 1, 'wolf in sight');
+        eq(Touch.stickStop(seen, Object.assign({}, seen, to), to), null, 'known foe');
+        s.pendingBursts = [{ x: 3, y: 3 }];
+        eq(Touch.stickStop(seen, Object.assign(Touch.stickSnapshot(s), to), to), 'warning', 'warning');
+      }
+    },
+    {
+      name: 'Stick: planning changes nothing, and held walks on 60 real maps end at the first harm or new foe',
+      run: function () {
+        var steps = 0;
+        for (var i = 0; i < 60; i++) {
+          var s = Engine.createGame('STICK' + i);
+          for (var turn = 0; turn < 60 && s.status === 'playing'; turn++) {
+            var d = [[0, -1], [1, 0], [0, 1], [-1, 0]][(i * 7 + turn * 3 + ((turn / 5) | 0)) % 4];
+            s.player.hp = s.player.maxHp; // this bot tilts again after every blow
+            for (var n = 0; n < 12; n++) {
+              var was = JSON.stringify(s);
+              var may = Touch.canHold(s, d[0], d[1]);
+              var before = Touch.stickSnapshot(s);
+              eq(JSON.stringify(s), was, 'reading only');
+              if (!may) break;
+              var to = { x: s.player.x + d[0], y: s.player.y + d[1] };
+              Engine.stepTurn(s, { type: 'move', dx: d[0], dy: d[1] });
+              steps++;
+              var now = Touch.stickSnapshot(s);
+              var stop = Touch.stickStop(before, now, to);
+              if (now.hp < before.hp || now.seen.some(function (id) { return before.seen.indexOf(id) === -1; })) ok(stop, 'must stop');
+              if (stop) break;
+            }
+          }
+          ok(steps > 0, 'STICK' + i + ' never moved');
+        }
+        ok(steps > 1000, 'only ' + steps + ' steps');
+      }
+    },
+    {
+      name: 'Stick: clear of the hunter and the tiles around on every phone size',
+      run: function () {
+        // Frames measured on a normal phone, a folded and an open Fold, upright and lying down
+        [[350, 440], [402, 551], [736, 330], [539, 320], [460, 350], [310, 310], [350, 147]].forEach(function (f) {
+          var tile = Touch.computeView(f[0], f[1], 1, 48).tile;
+          var size = Touch.stickSize(f[0], f[1], tile);
+          ok(size >= 84 && size <= 132, f + ' size ' + size);
+          ok(8 + size <= Math.max(f[0], f[1]) / 2 - tile * 1.5, f + ' covers the middle');
+          ok(size + 8 < f[1], f + ' fits');
+        });
+      }
     }
   ];
 
