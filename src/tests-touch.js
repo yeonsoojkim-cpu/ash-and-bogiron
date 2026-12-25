@@ -562,6 +562,34 @@
           ok(size + 8 < f[1], f + ' fits');
         });
       }
+    },
+    {
+      name: 'Second finger: presses the button it lifts on, once, and a later browser click is swallowed once',
+      run: function () {
+        function node(inside) {
+          return { contains: function (n) { return n === this || n === inside; } };
+        }
+        var icon = {};
+        var wait = node(icon);
+        var other = node();
+        var f = Touch.createSecondFinger();
+        f.down(2, wait);
+        eq(f.up(3, icon, 0), null, 'another finger lifting');
+        eq(f.up(2, icon, 1000), wait, 'lifted on its icon');
+        eq(f.up(2, icon, 1001), null, 'one press only');
+        eq(f.echo(wait, false, 1005), false, 'our own click passes');
+        eq(f.echo(other, true, 1010), false, 'another button passes');
+        eq(f.echo(wait, true, 1020), true, 'the echo is swallowed');
+        eq(f.echo(wait, true, 1030), false, 'only once');
+        f.down(2, wait);
+        eq(f.up(2, other, 2000), null, 'slid off');
+        f.down(2, wait);
+        f.cancel(2);
+        eq(f.up(2, wait, 2100), null, 'cancelled');
+        f.down(2, wait);
+        f.up(2, wait, 3000);
+        eq(f.echo(wait, true, 3500), false, 'a much later click is a real one');
+      }
     }
   ];
 

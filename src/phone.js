@@ -42,6 +42,7 @@
     var stick = Touch.createStick();
     var stickSide = 'left';
     var stickLook = '';
+    var second = Touch.createSecondFinger();
     var pressed = null; // map tile under the finger
     var walk = null;
     var armed = null; // waiting for the second tap
@@ -160,6 +161,13 @@
       b.frame.addEventListener('pointercancel', function () {
         gesture.cancel();
         pressed = null;
+      });
+
+      [b.dock, b.util, b.info, b.sheet].forEach(function (n) {
+        n.addEventListener('pointerdown', onSecondDown);
+        n.addEventListener('pointerup', onSecondUp);
+        n.addEventListener('pointercancel', onSecondCancel);
+        n.addEventListener('click', onceOnly, true);
       });
 
       var hud = new MutationObserver(refreshHud);
@@ -547,6 +555,29 @@
       ev.stopPropagation();
       stick.up(ev.pointerId);
       showStick();
+    }
+
+    // ---- A second finger ----
+
+    // Browsers give no click to a second finger, so with a thumb resting on the stick the buttons
+    // under the game read that finger themselves.
+    function onSecondDown(ev) {
+      var button = ev.target.closest('button');
+      if (on && button && !ev.isPrimary && ev.pointerType === 'touch' && stick.view()) second.down(ev.pointerId, button);
+    }
+
+    function onSecondUp(ev) {
+      var button = second.up(ev.pointerId, document.elementFromPoint(ev.clientX, ev.clientY), now());
+      if (on && button) button.click();
+    }
+
+    function onSecondCancel(ev) {
+      second.cancel(ev.pointerId);
+    }
+
+    // Should a browser send its own click after all, one press stays one press
+    function onceOnly(ev) {
+      if (second.echo(ev.target, ev.isTrusted, now())) ev.stopImmediatePropagation();
     }
 
     function runStick() {
@@ -959,6 +990,12 @@
     // tab overwrite newer progress made in the installed app.
     document.addEventListener('visibilitychange', function () {
       if (!on || !document.hidden) return;
+      walk = null;
+      stick.drop();
+    });
+
+    // Another window took over (split screen, a system panel): the finger may never be seen lifting
+    root.addEventListener('blur', function () {
       walk = null;
       stick.drop();
     });

@@ -424,6 +424,37 @@
     return Math.floor(Math.max(CONFIG.stickMinPx, Math.min(CONFIG.stickPx, room)));
   }
 
+  // ---- A second finger ----
+
+  // Browsers give no click to a second finger, so a button under one is read by hand.
+  // press() makes the click; a click the browser adds after all is then told apart by echo().
+  function createSecondFinger() {
+    var down = {}; // button under each finger, by pointer
+    var last = null;
+    return {
+      down: function (id, button) {
+        down[id] = button;
+      },
+      // The button to press, if the finger lifted on the one it came down on
+      up: function (id, under, now) {
+        var button = down[id];
+        delete down[id];
+        if (!button || !under || !button.contains(under)) return null;
+        last = { button: button, at: now };
+        return button;
+      },
+      cancel: function (id) {
+        delete down[id];
+      },
+      // True once for a real (trusted) click on a button just pressed this way
+      echo: function (target, trusted, now) {
+        if (!trusted || !last || now - last.at > 400 || !last.button.contains(target)) return false;
+        last = null;
+        return true;
+      }
+    };
+  }
+
   // ---- Buttons ----
 
   // 'act' now, 'aim' first, or 'arm' (tap again). Whatever spends an item or stamina takes two taps;
@@ -627,6 +658,7 @@
     stickSnapshot: stickSnapshot,
     stickStop: stickStop,
     createStick: createStick,
+    createSecondFinger: createSecondFinger,
     stickSize: stickSize,
     planButton: planButton,
     snapshot: snapshot,
