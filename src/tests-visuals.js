@@ -270,7 +270,7 @@
       }
     },
     {
-      name: 'Visuals i18n & v29 sync: EN/KO labels complete and index.html + sw.js bumped to v29',
+      name: 'Visuals i18n & v30 sync: EN/KO labels complete and index.html + sw.js bumped to v30',
       run: function () {
         [
           'title.effects_label', 'title.effects_full', 'title.effects_light', 'title.effects_off',
@@ -286,9 +286,9 @@
         var fs = req('fs');
         var html = fs.readFileSync(__dirname + '/../index.html', 'utf8');
         var sw = fs.readFileSync(__dirname + '/../sw.js', 'utf8');
-        ok(html.indexOf('src/visuals.js?v=29') !== -1, 'index.html loads visuals.js?v=29');
+        ok(html.indexOf('src/visuals.js?v=30') !== -1, 'index.html loads visuals.js?v=30');
         ok(!/\?v=28\b/.test(html), 'no leftover ?v=28 in index.html');
-        ok(sw.indexOf("ash-bogiron-files-v29") !== -1, 'sw.js cache bumped to v29');
+        ok(sw.indexOf("ash-bogiron-files-v30") !== -1, 'sw.js cache bumped to v30');
       }
     }
   ];
