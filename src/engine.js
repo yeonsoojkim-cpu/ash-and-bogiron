@@ -995,6 +995,11 @@
 
     if (monster.isBoss) {
       state.bossesSlain = (state.bossesSlain || 0) + 1;
+      // A gas blast or ground fire can kill both in one turn: a dead hunter reaches no village and wins nothing
+      if (state.status === 'dead') {
+        addLog(state, 'log.both_fall', monsterParams(monster), 'story');
+        return;
+      }
       var curArea = getCurrentArea(state);
       var unlockedList = Array.isArray(state.unlocked) ? state.unlocked : [];
 
@@ -3443,7 +3448,13 @@
             if (curStairsArea && curStairsArea.finalExit && state.floor >= curStairsArea.lastFloor) {
               addLog(state, 'log.marsh_exit_hint', {}, 'story');
             } else {
-              addLog(state, 'log.stairs_hint', {}, 'story');
+              var inForest = !!curStairsArea && curStairsArea.id === 'ash_forest';
+              var stairsKey = !inForest
+                ? 'log.stairs_hint'
+                : state.floor + 1 >= curStairsArea.lastFloor
+                  ? 'log.stairs_hint_forge'
+                  : 'log.stairs_hint_forest';
+              addLog(state, stairsKey, {}, 'story');
             }
           }
         }
@@ -3485,6 +3496,11 @@
         addLog(state, 'log.no_potions', {}, 'warn');
         return { acted: false, events: events };
       }
+      // Nothing to heal: keep the potion, the turn and a clean stomach
+      if (player.hp >= player.maxHp) {
+        addLog(state, 'log.potion_not_hurt', {}, 'info');
+        return { acted: false, events: events };
+      }
       var stats = getStats(player);
       player.potions -= 1;
       var beforeHp = player.hp;
@@ -3505,8 +3521,12 @@
         return { acted: false, events: events };
       }
       var oilStats = getStats(player);
-      player.oils -= 1;
       var oilHits = oilStats.oilHits + Passives.getOilBonusCharges(state);
+      if (player.oilCharges[player.blade] >= oilHits) {
+        addLog(state, 'log.oil_already_full', { bladeKey: player.blade }, 'info');
+        return { acted: false, events: events };
+      }
+      player.oils -= 1;
       player.oilCharges[player.blade] = oilHits;
       acted = true;
       addLog(

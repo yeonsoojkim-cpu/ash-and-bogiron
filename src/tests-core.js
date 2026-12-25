@@ -208,6 +208,30 @@
       }
     },
     {
+      name: 'Supplies: Q at full health and O on a fully oiled blade cost no turn and no item',
+      run: function () {
+        var state = setupArena('NO-WASTE');
+        var p = state.player;
+        p.potions = 2;
+        p.oils = 3;
+        p.hp = p.maxHp;
+        var turns = state.turns;
+        assert(!Engine.stepTurn(state, { type: 'potion' }).acted, 'no drinking while unhurt');
+        assertEqual(p.potions, 2, 'potion kept');
+        assertEqual(p.toxicity, 0, 'no toxicity');
+        assertEqual(state.log[state.log.length - 1].key, 'log.potion_not_hurt', 'the player is told why');
+        assert(Engine.stepTurn(state, { type: 'oil' }).acted, 'first oil works');
+        assert(!Engine.stepTurn(state, { type: 'oil' }).acted, 'second oil on a full blade is refused');
+        assertEqual(p.oils, 2, 'only one oil used');
+        assertEqual(state.log[state.log.length - 1].key, 'log.oil_already_full', 'the player is told why');
+        assertEqual(state.turns, turns + 1, 'only the first oil took a turn');
+        p.oilCharges[p.blade] -= 1;
+        assert(Engine.stepTurn(state, { type: 'oil' }).acted, 'topping up a used coat still works');
+        p.hp = p.maxHp - 1;
+        assert(Engine.stepTurn(state, { type: 'potion' }).acted, 'any wound allows a potion');
+      }
+    },
+    {
       name: 'Toxicity: potions heal & add toxicity, fades over turns, excessive toxicity hurts and can kill',
       run: function () {
         var state = setupArena('TOX-1');
@@ -225,8 +249,9 @@
         assert(state.player.toxicity < toxAfterFirst, 'Toxicity must fade over turns');
 
         // Drink two more potions quickly to push toxicity well above threshold
-        state.player.hp = state.player.maxHp;
+        state.player.hp = state.player.maxHp - 1;
         Engine.stepTurn(state, { type: 'potion' });
+        state.player.hp = state.player.maxHp - 1;
         var hpBeforeOverdose = state.player.hp;
         Engine.stepTurn(state, { type: 'potion' });
         assert(
@@ -1608,7 +1633,8 @@
           bossRoots: bState.pendingRoots
         });
         var hash = RNG.hashSeed(combined);
-        assertEqual(hash, 2438945906, 'Scripted run hash matches v11 baseline (after Floor 1 pruning and prisoner story hooks)');
+        // Rebased from 2438945906: the script drinks at full health, which is now refused. With only that rule off, the old hash still matches.
+        assertEqual(hash, 864822842, 'Scripted run hash matches v11 baseline (after Floor 1 pruning and prisoner story hooks)');
       }
     },
     {

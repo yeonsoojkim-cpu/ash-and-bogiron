@@ -161,7 +161,7 @@
       run: function () {
         var s = room();
         var p = s.player;
-        eq(Touch.planButton(s, 'potion').reason, 'full', 'full health');
+        eq(Touch.planButton(s, 'potion').kind, 'act', 'full health goes straight through to refusal');
         p.hp = 10;
         eq(Touch.planButton(s, 'potion').kind + Touch.planButton(s, 'potion').reason, 'armpotion', 'potion');
         p.toxicity = 59;
@@ -169,6 +169,8 @@
         eq(Touch.planButton(s, 'oil').reason, 'oil', 'oil');
         p.oilCharges[p.blade] = 3;
         eq(Touch.planButton(s, 'oil').reason, 'oiled', 'still oiled');
+        p.oilCharges[p.blade] = Engine.getStats(p).oilHits;
+        eq(Touch.planButton(s, 'oil').kind, 'act', 'fully oiled goes straight through to refusal');
         eq(Touch.planButton(s, 'crossbow').kind, 'aim', 'loaded');
         p.crossbowLoaded = false;
         eq(Touch.planButton(s, 'crossbow').kind, 'act', 'reloading needs no aim');

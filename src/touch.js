@@ -17,6 +17,7 @@
   var MarshRules = NS.MarshRules || (req ? req('./marsh-rules.js') : null);
   var ForestRules = NS.ForestRules || (req ? req('./forest-rules.js') : null);
   var Strongroom = NS.Strongroom || (req ? req('./strongroom.js') : null);
+  var Passives = NS.Passives || (req ? req('./passives.js') : null);
 
   var DIRS = [
     { dx: 0, dy: -1 },
@@ -289,12 +290,12 @@
       return st && !st.reason ? { kind: 'arm', aim: st.aim } : { kind: 'act' };
     }
     if (id === 'potion') {
-      if (p.potions <= 0) return { kind: 'act' };
-      if (p.hp >= p.maxHp) return { kind: 'arm', reason: 'full' };
+      if (p.potions <= 0 || p.hp >= p.maxHp) return { kind: 'act' };
       return { kind: 'arm', reason: p.toxicity + stats.potionTox > stats.toxThreshold ? 'toxic' : 'potion' };
     }
     if (id === 'oil') {
-      if (p.oils <= 0) return { kind: 'act' };
+      var fullOil = stats.oilHits + (Passives ? Passives.getOilBonusCharges(state) : 0);
+      if (p.oils <= 0 || (p.oilCharges[p.blade] || 0) >= fullOil) return { kind: 'act' };
       return { kind: 'arm', reason: (p.oilCharges[p.blade] || 0) > 0 ? 'oiled' : 'oil' };
     }
     return { kind: 'act' };

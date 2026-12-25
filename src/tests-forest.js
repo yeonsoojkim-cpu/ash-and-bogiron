@@ -1369,6 +1369,77 @@
           assert(!/[A-Za-z]{2,}/.test(ko), 'KO has no leaked English for ' + key + ': ' + ko);
         }
       }
+    },
+    {
+      name: 'Dying in the same blast as a boss is a death, not a village visit or a victory',
+      run: function () {
+        // Ferryman: Hearthspark lights a gas cloud that covers both
+        var ferry = Engine.createGame('BOTH-FALL-GAS', { unlocked: [] });
+        ferry.floor = 9;
+        ferry.areaIndex = 1;
+        ferry.map = Engine.buildFloorForState(ferry, 9);
+        var boss = ferry.map.monsters.filter(function (m) { return m.isBoss; })[0];
+        ferry.map.monsters = [boss];
+        var w = ferry.map.width;
+        var spot = MapGen.monsterOutlineTiles(boss).filter(function (c) {
+          return c.x < boss.x && MapGen.isDryTile(ferry.map.tiles[c.y * w + c.x]);
+        })[0];
+        ferry.player.x = spot.x;
+        ferry.player.y = spot.y;
+        ferry.player.facing = { dx: 1, dy: 0 };
+        ferry.player.hp = 1;
+        boss.hp = 16;
+        for (var gx = spot.x; gx <= spot.x + 2; gx++) ferry.map.gas[spot.y * w + gx] = 1;
+        Engine.recomputeFov(ferry);
+        var coins = ferry.player.coins;
+        Engine.stepTurn(ferry, { type: 'fire' });
+        assertEqual(boss.hp, 0, 'the blast kills the Ferryman');
+        assertEqual(ferry.player.hp, 0, 'the blast kills the hunter');
+        assertEqual(ferry.status, 'dead', 'no village for a dead hunter');
+        assertEqual(ferry.village, null, 'no village payout');
+        assertEqual(ferry.player.coins, coins, 'no coins');
+        assertEqual(ferry.causeOfDeathInfo.key, 'death.gas', 'the gas is still the cause');
+
+        // Smith, cooled: both stand in burning grass at the end of the turn
+        var forge = makeForestArena('BOTH-FALL-FIRE', 9, 9);
+        forge.floor = 12;
+        forge.areaIndex = 2;
+        var smith = MapGen.makeMonster('smith', 'smith', 3, 2, 12);
+        smith.isBoss = true;
+        smith.size = 2;
+        smith.hp = 5;
+        smith.cooledTurns = 6;
+        smith.stunTurns = 3;
+        smith.awake = true;
+        forge.map.monsters = [smith];
+        forge.player.hp = 1;
+        forge.map.fire[2 * 9 + 2] = 2;
+        forge.map.fire[2 * 9 + 3] = 2;
+        Engine.recomputeFov(forge);
+        Engine.stepTurn(forge, { type: 'wait' });
+        assertEqual(smith.hp, 0, 'the fire kills the Smith');
+        assertEqual(forge.status, 'dead', 'no victory for a dead hunter');
+        assert(!forge.victoryPayout, 'no payout');
+        ['en', 'ko'].forEach(function (lang) {
+          var line = I18n.resolveLogEntry(lang, forge.log.filter(function (e) { return e.key === 'log.both_fall'; })[0]);
+          assert(line && line.indexOf('{') === -1 && line.indexOf('log.') === -1, lang + ' line: ' + line);
+        });
+      }
+    },
+    {
+      name: 'Stairs text fits the area: mire in the ruins and marsh, burned trunks on Floor 10, the forge below Floor 11',
+      run: function () {
+        [[2, 0, 'log.stairs_hint'], [7, 1, 'log.stairs_hint'], [10, 2, 'log.stairs_hint_forest'], [11, 2, 'log.stairs_hint_forge']].forEach(function (c) {
+          var s = makeForestArena('STAIRS-' + c[0], 9, 9);
+          s.floor = c[0];
+          s.areaIndex = c[1];
+          s.map.tiles[2 * 9 + 3] = MapGen.TILE.STAIRS;
+          Engine.stepTurn(s, { type: 'move', dx: 1, dy: 0 });
+          var keys = s.log.map(function (e) { return e.key; }).filter(function (k) { return k.indexOf('log.stairs_hint') === 0; });
+          assertEqual(keys.join(), c[2], 'floor ' + c[0]);
+          assert(I18n.t('ko', c[2]) !== c[2] && I18n.t('en', c[2]) !== c[2], c[2] + ' is translated');
+        });
+      }
     }
   ];
 
