@@ -1625,11 +1625,20 @@
           });
         }
 
+        function stripLegacyLogParams(log) {
+          return log.map(function (entry) {
+            if (entry.key !== 'log.contract_accepted' || !entry.params || entry.params.bossIndex === undefined) return entry;
+            var p = {};
+            for (var k in entry.params) if (k !== 'bossIndex') p[k] = entry.params[k];
+            return { turn: entry.turn, key: entry.key, params: p, tone: entry.tone };
+          });
+        }
+
         var combined = JSON.stringify({
           run: stripCrossbowAdditions(g),
-          runLog: g.log,
+          runLog: stripLegacyLogParams(g.log),
           boss: stripCrossbowAdditions(bState),
-          bossLog: bState.log,
+          bossLog: stripLegacyLogParams(bState.log),
           bossRoots: bState.pendingRoots
         });
         var hash = RNG.hashSeed(combined);

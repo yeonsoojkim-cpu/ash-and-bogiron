@@ -588,7 +588,7 @@
     addLog(
       state,
       'log.contract_accepted',
-      { employerIndex: contract.employerIndex, villageIndex: contract.villageIndex },
+      { employerIndex: contract.employerIndex, villageIndex: contract.villageIndex, bossIndex: contract.bossIndex },
       'story'
     );
     addLog(state, 'floor.note.0', {}, 'story');
@@ -1042,6 +1042,9 @@
               ? 'log.ferryman_defeated'
               : 'log.boss_defeated';
         addLog(state, finalDefeatKey, monsterParams(monster), 'victory');
+        if (monster.kind === 'boss') {
+          addLog(state, 'log.boss_defeated_after', {}, 'story');
+        }
         pushEvent(events, 'victory', {
           areaId: curArea.id,
           floor: state.floor,
@@ -1094,6 +1097,9 @@
       state.status = 'village';
       var defeatKey = monster.kind === 'ferryman' ? 'log.ferryman_defeated' : 'log.boss_defeated';
       addLog(state, defeatKey, monsterParams(monster), 'victory');
+      if (monster.kind === 'boss') {
+        addLog(state, 'log.boss_defeated_after', {}, 'story');
+      }
       pushEvent(events, 'village_enter', {
         bossIndex: monster.bossIndex,
         bossKind: monster.kind,
@@ -3671,10 +3677,6 @@
     var reward = Shrine2.grantRiskyForestReward(state);
     if (reward.granted) {
       addLog(state, 'log.risky_forest_reward', { temper: reward.temper, oil: reward.oil, bolts: reward.fireBolts }, 'good');
-    }
-    if (!state.isTutorial && state.floor === 12 && !state.smithIntroLogged) {
-      state.smithIntroLogged = true;
-      addLog(state, 'log.smith_intro.' + normalizeKitId(state.kit), {}, 'story');
     }
     if (state.map.strongroom) addLog(state, 'log.strongroom_here', {}, 'story');
     if (Shrine2.shouldOfferShrine2(state)) Shrine2.openShrine2(state);

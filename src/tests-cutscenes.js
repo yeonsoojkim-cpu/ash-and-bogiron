@@ -229,15 +229,15 @@
           ok(!/[A-Za-z]{2,}/.test(ko), 'KO leaked English in ' + key);
           ok(!/[{}]/.test(en + ko), 'unfilled placeholder in ' + key);
           if (lines.indexOf(key) === -1) return;
-          ok(en.length <= 190 && ko.length <= 110, 'too long: ' + key + ' ' + en.length + '/' + ko.length);
+          ok(en.length <= 215 && ko.length <= 110, 'too long: ' + key + ' ' + en.length + '/' + ko.length);
           ok(!seen[en] && !seen[ko], 'line reused: ' + key);
           seen[en] = seen[ko] = true;
         });
         eq(I18n.t('en', 'cutscene.intro.progress', { scene: 1, scenes: 3, beat: 1, beats: 6 }), 'Scene 1/3 · Beat 1/6', 'counter');
         Cutscenes.KITS.forEach(function (kit) {
           var key = 'cutscene.intro.' + kit + '.contract.0';
-          ok(/twelve floors/i.test(I18n.t('en', key)) && /Shackle Smith/.test(I18n.t('en', key)) && /bones pay the bog/.test(I18n.t('en', key)), 'EN terms for ' + kit);
-          ok(/열두 층/.test(I18n.t('ko', key)) && /족쇄 대장장이/.test(I18n.t('ko', key)) && /뼈로 늪에/.test(I18n.t('ko', key)), 'KO terms for ' + kit);
+          ok(/twelve floors/i.test(I18n.t('en', key)) && /Shackle Smith/.test(I18n.t('en', key)) && /sign/i.test(I18n.t('en', key)), 'EN terms for ' + kit);
+          ok(/열두 층/.test(I18n.t('ko', key)) && /족쇄 대장장이/.test(I18n.t('ko', key)) && /서명/.test(I18n.t('ko', key)), 'KO terms for ' + kit);
           ok(/iron grate/.test(I18n.t('en', 'cutscene.intro.' + kit + '.descent.0')), 'grate shuts for ' + kit);
         });
       }

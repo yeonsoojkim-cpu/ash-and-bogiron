@@ -268,16 +268,16 @@
             eq(gLine.indexOf(emp) !== -1 && !seenGift[gLine], true, lang + ' unique gift_note ' + gi);
             seenGift[gLine] = true;
           }
-          // Second village bridges directly to wanted posters on charred trees / bounty hunters
+          // Second village bridges directly to the dated wanted poster
           var farSub = I18n.t(lang, 'village.far_landing_subtitle');
           if (lang === 'en') {
-            eq(/poster/i.test(farSub) && /charred/i.test(farSub) && /bounty/i.test(farSub), true, 'EN far landing bridge');
+            eq(/poster/i.test(farSub) && /day before you escaped/i.test(farSub), true, 'EN far landing bridge');
           } else {
-            eq(farSub.indexOf('수배서') !== -1 && farSub.indexOf('현상금') !== -1, true, 'KO far landing bridge');
+            eq(farSub.indexOf('수배서') !== -1 && farSub.indexOf('전날') !== -1, true, 'KO far landing bridge');
           }
         });
 
-        // Floor 12 enterFloor logs the class-specific Shackle Smith intro once
+        // Floor 12 enterFloor no longer logs log.smith_intro.* (one greeting in cutscene.act4_forge.smith.*)
         kits.forEach(function (kit) {
           var s = Engine.createGame('F12-' + kit, {
             unlocked: ['kit_swordsman', 'kit_firekeeper', 'kit_crossbowman'],
@@ -287,11 +287,34 @@
           s.areaIndex = 2;
           s.map = Engine.buildFloorForState(s, 12);
           Engine.enterFloor(s);
-          Engine.enterFloor(s); // calling twice must not duplicate
+          Engine.enterFloor(s);
           var intros = s.log.filter(function (l) { return /^log\.smith_intro\./.test(l.key); });
-          eq(intros.length, 1, kit + ' smith intro once');
-          eq(intros[0].key, 'log.smith_intro.' + kit, kit + ' smith intro key');
+          eq(intros.length, 0, kit + ' no separate smith intro log on floor 12');
         });
+
+        // log.contract_accepted resolves {boss} in EN and KO, and v24 saves without bossIndex backfill cleanly
+        var run = Engine.createGame('STORY-CONTRACT');
+        var accepted = run.log.filter(function (l) { return l.key === 'log.contract_accepted'; })[0];
+        eq(typeof accepted.params.bossIndex, 'number', 'contract_accepted carries bossIndex');
+        ['en', 'ko'].forEach(function (lang) {
+          var line = I18n.resolveLogEntry(lang, accepted);
+          eq(line.indexOf('{'), -1, lang + ' contract_accepted resolved: ' + line);
+          eq(I18n.t(lang, 'log.boss_defeated_after').indexOf('log.'), -1, lang + ' floor 5 after line');
+          eq(I18n.t(lang, 'log.smith_phase2').indexOf('{'), -1, lang + ' smith halfway line');
+          eq(I18n.t(lang, 'end.victory_forest_flavor').indexOf('end.'), -1, lang + ' ending line');
+        });
+        // Korean bailiff wording is consistently 집행관
+        eq(I18n.t('ko', 'contract.boss.2'), '이끼뿔 집행관', 'KO boss 2 uses 집행관');
+        eq(I18n.t('ko', 'cutscene.intro.firekeeper.before.1').indexOf('집행관') !== -1, true, 'KO firekeeper before.1 uses 집행관');
+        eq(I18n.t('ko', 'cutscene.intro.firekeeper.before.1').indexOf('포졸'), -1, 'KO firekeeper before.1 drops 포졸');
+        // v24 save without bossIndex on log.contract_accepted still loads and resolves {boss}
+        var rawSave = JSON.parse(JSON.stringify(Save.serializeState(run)));
+        rawSave.log.forEach(function (le) { if (le.key === 'log.contract_accepted') delete le.params.bossIndex; });
+        var loadedV24 = Save.deserializeState(JSON.stringify(rawSave));
+        eq(loadedV24 !== null, true, 'v24 save deserializes');
+        var loadedAccepted = loadedV24.log.filter(function (l) { return l.key === 'log.contract_accepted'; })[0];
+        eq(I18n.resolveLogEntry('en', loadedAccepted).indexOf('{'), -1, 'v24 save EN contract_accepted resolves');
+        eq(I18n.resolveLogEntry('ko', loadedAccepted).indexOf('{'), -1, 'v24 save KO contract_accepted resolves');
       }
     },
     {

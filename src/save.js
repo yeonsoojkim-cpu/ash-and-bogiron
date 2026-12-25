@@ -1135,10 +1135,15 @@
       for (var li = 0; li < data.log.length; li++) {
         var le = data.log[li];
         if (!le || typeof le !== 'object') continue;
+        var lp = le.params && typeof le.params === 'object' ? Object.assign({}, le.params) : {};
+        // v24 saves logged contract_accepted without bossIndex; fill it from the saved contract
+        if (le.key === 'log.contract_accepted' && typeof lp.bossIndex !== 'number' && typeof c.bossIndex === 'number') {
+          lp.bossIndex = c.bossIndex;
+        }
         log.push({
           turn: isFiniteInt(le.turn) ? le.turn : 0,
           key: le.key,
-          params: le.params && typeof le.params === 'object' ? le.params : {},
+          params: lp,
           tone: le.tone || 'info'
         });
       }
