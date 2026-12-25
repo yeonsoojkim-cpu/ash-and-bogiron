@@ -111,7 +111,8 @@
     if (!count) return;
     var area = state.floor >= 10 ? 'forest' : state.floor >= 6 ? 'marsh' : 'ruins';
     var pool = VARIANTS[area];
-    var pick = pool[(seedHash(state.seed) + state.floor) % pool.length];
+    // A lone boss: the one line whose English still reads right with a count of 1
+    var pick = count === 1 ? 'generic.2' : pool[(seedHash(state.seed) + state.floor) % pool.length];
     var led = state.ledger;
     led.lines += 1;
     led.total += 1;

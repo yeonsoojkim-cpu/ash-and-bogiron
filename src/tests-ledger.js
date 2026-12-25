@@ -161,6 +161,12 @@
           }
         }
         eq(Object.keys(seen).length, 12, 'all 12 entry lines come up');
+
+        var lone = Engine.createGame('LEDGER-LONE');
+        lone.map.monsters = lone.map.monsters.slice(0, 1);
+        lone.log = [];
+        Engine.enterFloor(lone);
+        eq(lines(lone)[0].key, 'ledger.enter.generic.2', 'no "1 bodies"');
       }
     },
     {
