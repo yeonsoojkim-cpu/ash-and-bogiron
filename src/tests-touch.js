@@ -8,6 +8,7 @@
   var MapGen = NS.MapGen || (req ? req('./mapgen.js') : null);
   var I18n = NS.I18n || (req ? req('./i18n.js') : null);
   var Touch = NS.Touch || (req ? req('./touch.js') : null);
+  var Look = NS.Look || (req ? req('./look.js') : null);
   var PhoneText = NS.PhoneText || (req ? req('./i18n-phone.js') : null);
   if (req && !NS.SpriteData) req('./sprite-data.js');
   var Offline = NS.Offline || (req ? req('./offline.js') : null);
@@ -53,6 +54,45 @@
   }
 
   var TESTS = [
+    {
+      name: 'Hunter bar: shown when hurt or a monster is in sight, hidden otherwise',
+      run: function () {
+        var s = room();
+        eq(Look.showPlayerBar(s), false, 'full health, nobody near');
+        s.player.hp -= 1;
+        eq(Look.showPlayerBar(s), true, 'hurt');
+        s.player.hp = s.player.maxHp;
+        var wolf = addWolf(s, 8, 4);
+        eq(Look.showPlayerBar(s), true, 'monster in sight');
+        wolf.hp = 0;
+        eq(Look.showPlayerBar(s), false, 'dead monster does not count');
+        wolf.hp = 14;
+        s.visible[MapGen.idx(8, 4, s.map.width)] = 0;
+        eq(Look.showPlayerBar(s), false, 'unseen monster does not count');
+        s.player.hp = 0;
+        s.status = 'dead';
+        eq(Look.showPlayerBar(s), false, 'dead hunter');
+      }
+    },
+    {
+      name: 'Potion button: warns at 35% health or lower, only with a potion left',
+      run: function () {
+        var s = room();
+        s.player.maxHp = 40;
+        s.player.potions = 2;
+        s.player.hp = 15;
+        eq(Look.potionWarns(s), false, 'above 35%');
+        s.player.hp = 14;
+        eq(Look.potionWarns(s), true, 'exactly 35%');
+        s.player.hp = 1;
+        eq(Look.potionWarns(s), true, 'nearly dead');
+        s.player.potions = 0;
+        eq(Look.potionWarns(s), false, 'no potions');
+        s.player.potions = 1;
+        s.status = 'dead';
+        eq(Look.potionWarns(s), false, 'run over');
+      }
+    },
     {
       name: 'Touch: next to you steps or strikes, a far monster is only looked at',
       run: function () {

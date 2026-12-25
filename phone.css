@@ -1488,6 +1488,14 @@ html.phone .merit-breakdown {
   font-size: 12px;
 }
 
+html.phone #end-overlay .end-row {
+  gap: 12px;
+}
+
+html.phone #end-overlay .end-row strong {
+  text-align: right;
+}
+
 html.phone:not(.ph-roomy) #end-overlay .end-stats {
   grid-template-columns: minmax(0, 1fr);
 }

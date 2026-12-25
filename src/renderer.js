@@ -5396,6 +5396,31 @@
       }
     }
 
+    // Green with a pale rim, so it is never taken for a monster's red bar
+    function drawPlayerBar(state, px, py) {
+      if (!NS.Look || !NS.Look.showPlayerBar(state)) return;
+      var p = state.player;
+      var barW = TILE_SIZE - 12;
+      var x = Math.round(px + (TILE_SIZE - barW) / 2);
+      var y = Math.round(py + TILE_SIZE - FOOT_OFFSET_Y + 1);
+      // Under an aimed shot the damage label sits at the feet: stay above it
+      var aimed = (state.pendingAims || []).some(function (aim) {
+        var preview = NS.Engine.getAimPreview(state, aim);
+        return !!preview && !!preview.damage && !preview.monster;
+      });
+      // A monster standing right below wears its badge there, so climb over that too
+      var below = NS.Engine.monsterAt(state, p.x, p.y + 1);
+      if (aimed) y -= below && NS.Engine.isMonsterVisible(state, below) ? 26 : 8;
+      ctx.save();
+      ctx.fillStyle = '#f4e6c4';
+      ctx.fillRect(x - 1, y - 1, barW + 2, 7);
+      ctx.fillStyle = '#140f0c';
+      ctx.fillRect(x, y, barW, 5);
+      ctx.fillStyle = NS.Look.isLowHealth(p) ? '#ffb02e' : '#55d46a';
+      ctx.fillRect(x, y, Math.round(barW * Math.max(0, Math.min(1, p.hp / p.maxHp))), 5);
+      ctx.restore();
+    }
+
     // Marks whoever each aimed shot would hit, with the damage it would really do
     function drawAimVictims(state, camX, camY, lang) {
       var victims = [];
@@ -7625,6 +7650,8 @@
 
       // 11. Unobstructed entity HUD pass: HP bars at feet, small badges above head, state tags
       var reducedHud = prefersReducedMotion();
+      // Before the monsters' tags, so every warning, aim mark and look bracket stays on top
+      drawPlayerBar(state, view.playerWorldX - camX, view.playerWorldY - camY);
       for (var mo = 0; mo < monsterOverlays.length; mo++) {
         var mObj = monsterOverlays[mo].monster;
         var inf = monsterOverlays[mo].info;

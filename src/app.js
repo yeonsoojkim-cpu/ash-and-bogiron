@@ -2213,6 +2213,7 @@
       els.oilCount.textContent = String(p.oils);
       els.fireCostLabel.textContent = t('hud.fire_cost', { cost: stats.fireCost });
       els.btnPotion.disabled = p.potions <= 0 || state.status !== 'playing';
+      els.btnPotion.classList.toggle('low-health', NS.Look.potionWarns(state));
       els.btnOil.disabled = p.oils <= 0 || state.status !== 'playing';
       els.btnFire.disabled = p.stamina < stats.fireCost || state.status !== 'playing';
       if (els.btnSkill) {

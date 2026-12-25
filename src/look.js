@@ -11,6 +11,7 @@
   var Elites = NS.Elites || (req ? req('./elites.js') : null);
 
   var MAX_BLOWS = 999;
+  var LOW_HEALTH_PERCENT = 35;
 
   function copy(obj) {
     return Object.assign({}, obj);
@@ -165,7 +166,24 @@
     return m && Engine.isMonsterVisible(state, m) ? m : null;
   }
 
+  function isLowHealth(player) {
+    return player.hp * 100 <= player.maxHp * LOW_HEALTH_PERCENT;
+  }
+
+  // The hunter's own bar: once hurt, or while there is something in sight that could hurt
+  function showPlayerBar(state) {
+    if (!state || state.status === 'dead' || state.status === 'victory') return false;
+    return state.player.hp < state.player.maxHp || listVisible(state).length > 0;
+  }
+
+  function potionWarns(state) {
+    return !!state && state.status === 'playing' && state.player.potions > 0 && isLowHealth(state.player);
+  }
+
   NS.Look = {
+    isLowHealth: isLowHealth,
+    showPlayerBar: showPlayerBar,
+    potionWarns: potionWarns,
     describe: describe,
     formatRange: formatRange,
     listAttacks: listAttacks,
