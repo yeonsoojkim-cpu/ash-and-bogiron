@@ -4,7 +4,9 @@ A grim, Slavic-folklore-flavoured turn-based roguelike built in plain HTML, CSS,
 
 ## How to Play
 
-You are a condemned prisoner in sackcloth and broken shackles who breaks out of the cells beneath a cursed ruin. The village offers a pardon and coin if you descend through **5 floors** to slay the ancient forest spirit below, resupply in the village, push through **Floors 6–9 of the Drowned Marsh** to defeat **The Ferryman**, stop at **The Far Landing** where the unsigned pardon turns into a crown bounty, and march through **Floors 10–12 of the Ash Forest** to slay **The Shackle Smith**. Death is permanent.
+You follow a shackle back to where it was made—ash and bogiron. Locked up for a small, decent act, you break your cuffs and get as far as the guardroom. A crown bailiff is already waiting there with a candle and an unsigned pardon sealed in iron-black wax: go down twelve floors and kill **The Shackle Smith**, and the clerk across the marsh will sign your name clear. The iron grate locks behind you.
+
+On the way down you pass the village's own notice—honest work, paying silver for the old wood beast waiting on **Floor 5** of the sunken prison (**Floors 1–5**, Bog Ruins). After resupplying in the village, you cross the flooded ore diggings of the **Drowned Marsh (Floors 6–9)**—where bogiron is a loan repaid in iron or bones—and face **The Ferryman**, who was never paid for the last boat. At **The Far Landing** the crown's paperwork shows its teeth: there never was a clerk, and your escape was arranged. From there you march through the charcoal-burned **Ash Forest (Floors 10–11)** to the anvil on **Floor 12** to put out the Shackle Smith's forge and burn the order book—the only proof of who the crown owns. Death is permanent.
 
 ### Tutorial, Hints & Difficulty
 - **Playable Tutorial ("The Escape")**: First-time players start in a 7-room prison escape that teaches moving, bump-attacking (**walk into an enemy to attack—there is no attack key**), matching Steel (`1`) vs Silver (`2`), healing with potions (`Q`), burning groups with Hearthspark (`F`), shooting & reloading the crossbow (`X`), and descending stairs (`E`). Replay it anytime from the **Tutorial** button on the title screen, or skip via **Skip** / `Esc`.
@@ -34,6 +36,7 @@ You are a condemned prisoner in sackcloth and broken shackles who breaks out of 
 - **Village, Coins & Permanent Unlocks**: Slaying the area boss awards the contract's coin payout plus 1 coin per kill in the area and brings you to the village. At the first village the contract also pays its extra, worth more the fewer coins it pays: garlic (30 coins, `+1` armour), goose and socks (38, `+6` max HP), candle (48, sight `+1`), turnip (55, `+2` max HP), or coins only (60). Rest for free at the **Inn** (full HP/stamina, 0 toxicity), upgrade blades, armour, or crossbow at the **Smith**, or stock potions and special bolts at the **Herbalist**. First-time area boss kills also unlock permanent Smith items (Area 1: **Antler Charm**; Area 2: **Lantern Glass**, +3 fire skill damage, available in future runs).
 - **Two Roads**: Leaving a village, choose a **safer** road (the area as it is) or a **riskier** one: 2 more monsters and 1 extra pack on each normal floor, repaid with a potion on floor 7 and 40 more silver at the next village (marsh), or a potion on floors 10–11 plus an arrival cache on floor 10 of `+1` temper to both blades, `+1` oil, and `+2` fire bolts (forest — *The burned wood*). Bosses are the same on both.
 - **Sound**: 16-bit style music and effects, all played by code (no audio files). `N` or the ♪ button turns sound on and off; the bar beside it sets the volume, and separate music and effect volumes are in Help (`?`). Sound starts at your first click or key press.
+- **Lighting, Visual Effects & Reduced Motion**: Wall-blocked coloured torch and lantern light, cold remembered rooms, directional shadows, ash crumble deaths, crisp white hit flashes, sized damage numbers, and heavy-blow impact rings. Switch **Effects** between **Full**, **Light** (lighter lighting and particles for slower devices and phones), and **Off** (classic look), or toggle **Reduced motion** on the title screen, in Help (`?`), or in the phone menu. Display settings never affect game rules or random numbers.
 - **Packs**: Floors 3–4, 6–8 and 10–11 also hold packs of three weaker, smaller monsters (40% health, 45% attack, 40% experience; each kill gives back 2 health, or 4 on a riskier road): one, two and four packs per floor. The riskier road adds one more pack, Easy has one fewer.
 - **Third Boss Guide**: With hints on, a small box on Floor 12 shows how to cool the Shackle Smith and highlights the step you are on; full water troughs glow when you need one.
 - **Auto-Saving**: Progress saves automatically to `localStorage` after every completed turn, perk choice, and village action. Resume from the title screen with **Continue**; death or final victory clears the save.
@@ -157,7 +160,8 @@ The same page switches to a phone layout when the main pointer is a finger. `?ph
 - `src/records.js` — Village checkpoints, score formula and the two top-10 score tables.
 - `src/hints.js` — Pure DOM-free contextual hint pickers (enemy blade badges, HUD pills, and concrete death tips).
 - `src/tutorial.js` — Pure DOM-free 7-room "The Escape" playable tutorial map, step rules, and start logic.
-- `src/renderer.js` — Canvas tile/silhouette renderer with torchlight falloff, hit flashes, and floating numbers.
+- `src/visuals.js` — Wall-blocked coloured lighting, cold remembered rooms, cast shadows, ash deaths, hit effects, marsh fog, and visual/reduced-motion settings (display only; never touches rules or RNG).
+- `src/renderer.js` — Canvas tile/silhouette renderer with lighting integration, hit flashes, and floating numbers.
 - `src/app.js` — Browser UI, keyboard/button input wiring, and non-blocking animation loop.
 - `phone.css` — Phone layouts and panels; every rule applies only while the page is in phone mode.
 - `src/touch.js` — Pure DOM-free touch rules: what a tap means, when a walk stops, aiming, two-tap guards, back button, layout choice.
@@ -177,6 +181,7 @@ The same page switches to a phone layout when the main pointer is a finger. `?ph
 - `src/tests-elites.js` — Elite affixes, exclusions, determinism, and Cursed Packs test suite.
 - `src/tests-omens.js` — Credit for monster-on-monster kills, aim preview against resolved shots, and look line against real combat.
 - `src/tests-touch.js` — Touch rules, layout choice, resizing during a run, phone wording and offline picture list.
+- `src/tests-visuals.js` — Visual effects state/RNG invariance, settings persistence, lighter mode, heavy blow thresholds, and multi-area renderer smoke tests.
 - `tests.js` — CLI runner for `bun tests.js` / `node tests.js`.
 - `tests.html` — Browser test runner for `file://`.
 
@@ -184,12 +189,13 @@ The same page switches to a phone layout when the main pointer is a finger. `?ph
 
 ## 한국어 안내 (Ash & Bogiron — 재와 늪철)
 
-별도 설치나 빌드 없이 `index.html`을 더블클릭해 바로 즐길 수 있는 턴제 던전 로그라이크입니다. 삼베옷과 부서진 족쇄 차림으로 폐허 지하 감옥을 탈출한 죄수가 마을의 사면장과 은화를 걸고 지하로 내려갑니다.
+별도 설치나 빌드 없이 `index.html`을 더블클릭해 바로 즐길 수 있는 턴제 던전 로그라이크입니다. 손목에 채워진 족쇄를 따라 그 쇠가 나온 자리까지 거슬러 올라가는 이야기입니다. 사소한 선행 때문에 갇힌 죄수가 족쇄를 부수고 간수실까지 빠져나오지만, 그곳에는 이미 왕실 집행관이 촛불과 검은 쇠밀랍 사면장을 들고 기다리고 있습니다. 서명 자리가 비어 있는 사면장의 조건은 열두 층 아래 **족쇄 대장장이**를 없애는 것. 쇠창살은 등 뒤로 잠기고, 내려가는 길목에는 지하 5층의 옛 숲 괴물을 잡으면 은화를 쳐 준다는 마을 의뢰서가 붙어 있습니다.
 
 - **언어 전환**: 타이틀 화면과 상단 바의 `한국어 / English` 버튼으로 게임 도중에도 즉시 언어를 바꿀 수 있습니다. URL 매개변수(`?lang=ko`, `?lang=en`)로 시작 언어를 지정할 수도 있습니다.
 - **튜토리얼 「탈옥」과 게임 내 힌트**: 처음 시작하면 7개 방으로 이어진 감옥 탈출 튜토리얼에서 이동, **적 쪽으로 이동해 공격하기(따로 공격 키 없음)**, 강철검(`1`)·은검(`2`) 상성, 물약(`Q`), 화염(`F`), 석궁 발사 및 재장전(`X`), 계단(`E`)을 직접 익힐 수 있습니다. 타이틀의 `튜토리얼` 버튼으로 언제든 다시 해 보거나 `건너뛰기` / `Esc`로 넘길 수 있습니다. 타이틀과 도움말(`?`)에서 `힌트 켜기/끄기`를 설정할 수 있으며, 사망 화면에서는 사망 원인에 맞춘 구체적인 팁을 안내합니다.
+- **화면 효과와 움직임 줄이기**: 벽에 가려지는 횃불·등불 빛, 차갑게 남는 지나온 방, 그림자, 재로 흩어지는 처치 연출, 묵직한 타격 효과를 지원합니다. 타이틀 화면, 도움말(`?`), 휴대폰 메뉴에서 **화면 효과**(높음 / 가벼움 / 끄기)와 **움직임 줄이기**를 바꿀 수 있으며, 화면 설정은 규칙이나 난수에 전혀 영향을 주지 않습니다.
 - **보통 / 쉬움 난이도와 완화된 1층**: 타이틀에서 `보통` 또는 `쉬움`(시작·최대 체력 63, 적·함정 피해 30% 감소, 독성 피해는 동일)을 고를 수 있습니다. 지하 1층은 모든 난이도에서 몬스터 수·배치가 완화되어 초반 진입이 부드럽습니다. 최고 기록에서는 보통 난이도 기록이 항상 쉬움보다 높게 집계됩니다.
-- **플레이 방법**: 사면 청부를 받아 지하 5층까지 내려가 숲 원령 우두머리를 처치하고 마을에서 정비한 뒤, **잠긴 늪(6~9층)**에서 **나루지기**를 쓰러뜨리고 두 번째 마을(**건너편 나루**)에서 강화 상한이 오른 장비로 정비한 다음, **잿빛 숲(10~12층)**의 **족쇄 대장장이**를 쓰러뜨리는 것이 목표입니다. 죽음은 영구적이며, 매 턴과 마을 정비 내용이 자동 저장되어 타이틀 화면의 `이어하기`로 재개할 수 있습니다.
+- **플레이 방법**: 가라앉은 감옥 **지하 1~5층(늪지 폐허)**에서 옛 숲의 원령을 쓰러뜨리고 정직하게 삯을 치르는 마을에서 정비한 뒤, 족쇄의 쇠가 나온 **잠긴 늪(6~9층)**에서 마지막 뱃삯을 받지 못한 **나루지기**와 맞섭니다. 두 번째 마을 **건너편 나루**에서는 애초에 서명할 서기도 없었고 탈옥마저 꾸며진 일이었다는 사실이 드러납니다. 이제 화덕을 달구느라 통째로 숯이 된 **잿빛 숲(10~11층)**을 지나 **12층** 대장간에서 **족쇄 대장장이**를 쓰러뜨리고 왕실의 주문 장부를 태워 버리면, 누구의 것도 아닌 몸으로 걸어 나갈 수 있습니다. 죽음은 영구적이며, 매 턴과 마을 정비 내용이 자동 저장되어 타이틀 화면의 `이어하기`로 재개할 수 있습니다.
 - **검 상성과 원거리 전투**: 강철검(`1`)은 짐승과 인간(늪지 늑대, 늪 투석꾼, 거머리, 부푼 두꺼비, 불씨 사냥개, 현상금 사냥꾼, 식은 족쇄 대장장이)에게, 은검(`2`)은 저주받은 존재(익사체, 촛농 망령, 도깨비불, 잿귀신, 달궈진 족쇄 대장장이 등 우두머리)에게 강합니다. 검 교체는 1턴을 소모합니다. 석궁(`X`)은 바라보는 방향으로 최대 6칸까지 볼트를 쏘며, 발사 후 다시 `X`를 눌러 재장전합니다. 마을 약초상에서 산 **불화살**(3턴 화상)과 **갈고리 볼트**(이동 고정)는 `C` 키로 턴 소모 없이 전환합니다.
 - **살아 있는 배경**: 횃불, 감옥, 술통, 부들, 가라앉은 배, 등불 기둥, 탄 그루터기, 모루 등은 순수한 장식이라 길을 막지 않습니다. 사냥꾼은 이동하는 방향에 따라 앞·뒤·옆모습으로 바뀝니다.
 - **잠긴 늪 (6~9층)**: **깊은 물**에 들어가면 2턴이 지나고 화덕불꽃을 쓸 수 없으며, **늪 가스**는 화염·불화살·도깨비불 폭발·불타는 적에 닿으면 연결된 구름 전체가 연쇄 폭발합니다. 새 괴물 **거머리(`L`)**, **부푼 두꺼비(`T`)**, **도깨비불(`F`)**과 강화된 고참 괴물들이 등장하며, **장어가죽 바지장화**, **부리 가면**, **늪 등불** 장비와 6층 이상 전용 재주 3종(**역청 심장**, **마무리 일격**, **악착같이**)을 얻을 수 있습니다. 9층 나루터에서는 우두머리 **나루지기(`N`)**가 기다립니다. 쇠갈고리를 **말뚝**에 걸리게 유도하면 2턴 동안 묶여 근접·석궁·화염 피해가 50% 늘어나며, 처치 후 두 번째 마을 **건너편 나루**로 이동합니다.

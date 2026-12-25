@@ -18,6 +18,7 @@ var TestsCutscenes = require('./src/tests-cutscenes.js');
 var TestsOmens = require('./src/tests-omens.js');
 var TestsTouch = require('./src/tests-touch.js');
 var TestsStrongroom = require('./src/tests-strongroom.js');
+var TestsVisuals = require('./src/tests-visuals.js');
 
 var suites = [
   TestsCore.runAllTests(),
@@ -36,7 +37,8 @@ var suites = [
   TestsCutscenes.runAllTests(),
   TestsOmens.runAllTests(),
   TestsTouch.runAllTests(),
-  TestsStrongroom.runAllTests()
+  TestsStrongroom.runAllTests(),
+  TestsVisuals.runAllTests()
 ];
 var total = 0;
 var passed = 0;

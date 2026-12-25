@@ -105,6 +105,7 @@
   <script src="src/shoreline.js"></script>
   <script src="src/decor.js"></script>
   <script src="src/decor-draw.js"></script>
+  <script src="src/visuals.js"></script>
   <script src="src/renderer.js"></script>
   <script src="src/sound.js"></script>
   <script src="src/touch.js"></script>
@@ -127,10 +128,11 @@
   <script src="src/tests-omens.js"></script>
   <script src="src/tests-touch.js"></script>
   <script src="src/tests-strongroom.js"></script>
+  <script src="src/tests-visuals.js"></script>
   <script>
     (function () {
       var summary = { total: 0, passed: 0, failed: 0, results: [] };
-      ['Core', 'Decor', 'Tutorial', 'Progress', 'Forest', 'Route', 'Sound', 'Skills', 'Records', 'Curses', 'Passives', 'Shrine2', 'Elites', 'Cutscenes', 'Omens', 'Touch', 'Strongroom'].forEach(function (name) {
+      ['Core', 'Decor', 'Tutorial', 'Progress', 'Forest', 'Route', 'Sound', 'Skills', 'Records', 'Curses', 'Passives', 'Shrine2', 'Elites', 'Cutscenes', 'Omens', 'Touch', 'Strongroom', 'Visuals'].forEach(function (name) {
         var s = window.AshBogiron['Tests' + name].runAllTests();
         summary.total += s.total;
         summary.passed += s.passed;
