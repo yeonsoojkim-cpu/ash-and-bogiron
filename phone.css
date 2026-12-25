@@ -1514,3 +1514,8 @@ html.phone .end-actions > .btn {
     box-shadow: 0 0 0 3px rgba(255, 211, 110, 0.75);
   }
 }
+
+html.phone.reduced-motion .ph-dock .ph-pulse {
+  animation: none;
+  box-shadow: 0 0 0 3px rgba(255, 211, 110, 0.75);
+}

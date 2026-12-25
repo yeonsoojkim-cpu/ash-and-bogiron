@@ -923,7 +923,7 @@
       }
 
       // Lower contrast than items & creatures; dimmed when seen but out of sight
-      var pieceAlpha = vis ? (0.58 + 0.30 * light) : 0.32;
+      var pieceAlpha = opts && opts.newLook ? (vis ? 0.95 : 0.8) : (vis ? (0.58 + 0.30 * light) : 0.32);
 
       ctx.save();
       ctx.globalAlpha *= pieceAlpha;
@@ -980,7 +980,7 @@
     }
 
     // Additive glows directly after scenery, strictly clipped to visible tiles so zero glow leaks into unexplored tiles
-    if (glows.length === 0) return;
+    if (glows.length === 0 || (opts && opts.newLook)) return;
     var canvases = ensureGlowCanvases();
     if (!canvases) return;
 

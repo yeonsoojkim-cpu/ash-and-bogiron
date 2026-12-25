@@ -42,6 +42,8 @@
       kitPortrait: document.getElementById('kit-portrait'),
       titleBestiaryBtn: document.getElementById('title-bestiary-btn'),
       titleHintsBtn: document.getElementById('title-hints-btn'),
+      titleEffectsBtn: document.getElementById('title-effects-btn'),
+      titleMotionBtn: document.getElementById('title-motion-btn'),
       continueWrap: document.getElementById('continue-wrap'),
       continueBtn: document.getElementById('continue-btn'),
       continueMeta: document.getElementById('continue-meta'),
@@ -150,6 +152,8 @@
       helpOverlay: document.getElementById('help-overlay'),
       helpCloseBtn: document.getElementById('help-close-btn'),
       helpHintsBtn: document.getElementById('help-hints-btn'),
+      helpEffectsBtn: document.getElementById('help-effects-btn'),
+      helpMotionBtn: document.getElementById('help-motion-btn'),
       helpBestiaryBtn: document.getElementById('help-bestiary-btn'),
       helpTab0: document.getElementById('help-tab-0'),
       helpTab1: document.getElementById('help-tab-1'),
@@ -252,11 +256,14 @@
     var lastCutscenePortrait = '';
 
     var soundSettings = NS.Storage.loadSound();
+    var isPhoneDevice = !!(NS.Phone && NS.Phone.isPhone && NS.Phone.isPhone());
+    var visualSettings = NS.Storage.loadVisuals(isPhoneDevice);
     var musicSlider = document.getElementById('sound-music');
     var fxSlider = document.getElementById('sound-fx');
     var volumeBars = [document.getElementById('volume-top'), document.getElementById('volume-title')];
 
     function prefersReducedMotion() {
+      if (visualSettings && visualSettings.reducedMotion) return true;
       try {
         return !!(
           typeof window !== 'undefined' &&
@@ -266,6 +273,27 @@
       } catch (err) {
         return false;
       }
+    }
+
+    function applyVisualSettings() {
+      if (renderer.setVisuals) renderer.setVisuals(visualSettings);
+      if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.classList.toggle('reduced-motion', prefersReducedMotion());
+      }
+    }
+    applyVisualSettings();
+    try {
+      if (typeof window !== 'undefined' && window.matchMedia) {
+        var motionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+        if (motionMq && motionMq.addEventListener) {
+          motionMq.addEventListener('change', function () {
+            applyVisualSettings();
+            updateSettingsUI();
+          });
+        }
+      }
+    } catch (err) {
+      // Ignore matchMedia listener issues
     }
 
     function cancelVillageDelay() {
@@ -384,6 +412,24 @@
         b.classList.toggle('active', hintsEnabled);
         b.setAttribute('aria-pressed', hintsEnabled ? 'true' : 'false');
       }
+      var effBtns = [els.titleEffectsBtn, els.helpEffectsBtn];
+      var effOn = visualSettings.mode !== 'off';
+      for (var ei = 0; ei < effBtns.length; ei++) {
+        var eb = effBtns[ei];
+        if (!eb) continue;
+        eb.textContent = t('title.effects_' + visualSettings.mode);
+        eb.classList.toggle('active', effOn);
+        eb.setAttribute('aria-pressed', effOn ? 'true' : 'false');
+      }
+      var motBtns = [els.titleMotionBtn, els.helpMotionBtn];
+      var motOn = prefersReducedMotion();
+      for (var mi = 0; mi < motBtns.length; mi++) {
+        var mb = motBtns[mi];
+        if (!mb) continue;
+        mb.textContent = t(motOn ? 'title.hints_on' : 'title.hints_off');
+        mb.classList.toggle('active', motOn);
+        mb.setAttribute('aria-pressed', motOn ? 'true' : 'false');
+      }
     }
 
     function updateSoundUI() {
@@ -427,6 +473,23 @@
       NS.Storage.saveHintsEnabled(hintsEnabled);
       updateSettingsUI();
       if (state) updateHud();
+    }
+
+    function cycleVisualEffects() {
+      var next = NS.Visuals && NS.Visuals.nextMode
+        ? NS.Visuals.nextMode(visualSettings.mode)
+        : (visualSettings.mode === 'full' ? 'light' : visualSettings.mode === 'light' ? 'off' : 'full');
+      visualSettings = { mode: next, reducedMotion: visualSettings.reducedMotion };
+      NS.Storage.saveVisuals(visualSettings);
+      applyVisualSettings();
+      updateSettingsUI();
+    }
+
+    function toggleReducedMotionSetting() {
+      visualSettings = { mode: visualSettings.mode, reducedMotion: !visualSettings.reducedMotion };
+      NS.Storage.saveVisuals(visualSettings);
+      applyVisualSettings();
+      updateSettingsUI();
     }
 
     function t(key, params) {
@@ -3186,6 +3249,18 @@
     if (els.helpHintsBtn) {
       els.helpHintsBtn.addEventListener('click', toggleHintsSetting);
     }
+    if (els.titleEffectsBtn) {
+      els.titleEffectsBtn.addEventListener('click', cycleVisualEffects);
+    }
+    if (els.helpEffectsBtn) {
+      els.helpEffectsBtn.addEventListener('click', cycleVisualEffects);
+    }
+    if (els.titleMotionBtn) {
+      els.titleMotionBtn.addEventListener('click', toggleReducedMotionSetting);
+    }
+    if (els.helpMotionBtn) {
+      els.helpMotionBtn.addEventListener('click', toggleReducedMotionSetting);
+    }
     if (els.kitButtons) {
       els.kitButtons.addEventListener('click', function (ev) {
         var btn = ev.target.closest('[data-kit-id]');
@@ -3732,6 +3807,9 @@
           showTitle: function () { if (state && state.status === 'playing') persistCurrentRun(); showTitleScreen(); },
           openHelp: function () { toggleHelp(true); },
           openBestiary: openBestiary,
+          getVisuals: function () { return { mode: visualSettings.mode, reducedMotion: prefersReducedMotion() }; },
+          cycleVisuals: cycleVisualEffects,
+          toggleReducedMotion: toggleReducedMotionSetting,
           relabel: function () { setLanguage(currentLang, false); }
         })
       : null;

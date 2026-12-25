@@ -13,7 +13,9 @@
   var SELECTED_KIT_KEY = 'ash_bogiron_kit_v1';
   var BESTIARY_STORAGE_KEY = 'ash_bogiron_bestiary_v1';
   var SOUND_STORAGE_KEY = 'ash_bogiron_sound_v1';
+  var VISUALS_STORAGE_KEY = 'ash_bogiron_visuals_v1';
   var soundFallback = { on: true, volume: 100, music: 60, fx: 60 };
+  var visualsFallback = null;
   var memoryFallback = null;
   var minimapFallback = true;
   var unlocksFallback = [];
@@ -81,6 +83,43 @@
     if (!store) return false;
     try {
       store.setItem(SOUND_STORAGE_KEY, JSON.stringify(soundFallback));
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function cleanVisuals(raw, isPhone) {
+    if (NS.Visuals && NS.Visuals.cleanSettings) return NS.Visuals.cleanSettings(raw, isPhone);
+    var r = raw && typeof raw === 'object' ? raw : {};
+    var defMode = isPhone ? 'light' : 'full';
+    var mode = r.mode === 'full' || r.mode === 'light' || r.mode === 'off' ? r.mode : defMode;
+    return { mode: mode, reducedMotion: !!r.reducedMotion };
+  }
+
+  function loadVisuals(isPhone, storageOverride) {
+    var hasOverride = storageOverride !== undefined;
+    var store = hasOverride ? storageOverride : safeGetLocalStorage();
+    if (!store) return cleanVisuals(hasOverride ? null : visualsFallback, isPhone);
+    try {
+      var raw = store.getItem(VISUALS_STORAGE_KEY);
+      var parsed = raw ? JSON.parse(raw) : null;
+      var clean = cleanVisuals(parsed, isPhone);
+      if (!hasOverride && parsed) visualsFallback = clean;
+      return clean;
+    } catch (err) {
+      return cleanVisuals(null, isPhone);
+    }
+  }
+
+  function saveVisuals(settings, storageOverride) {
+    var hasOverride = storageOverride !== undefined;
+    var clean = cleanVisuals(settings, false);
+    if (!hasOverride) visualsFallback = clean;
+    var store = hasOverride ? storageOverride : safeGetLocalStorage();
+    if (!store) return false;
+    try {
+      store.setItem(VISUALS_STORAGE_KEY, JSON.stringify(clean));
       return true;
     } catch (err) {
       return false;
@@ -519,8 +558,11 @@
     SELECTED_KIT_KEY: SELECTED_KIT_KEY,
     BESTIARY_STORAGE_KEY: BESTIARY_STORAGE_KEY,
     SOUND_STORAGE_KEY: SOUND_STORAGE_KEY,
+    VISUALS_STORAGE_KEY: VISUALS_STORAGE_KEY,
     loadSound: loadSound,
     saveSound: saveSound,
+    loadVisuals: loadVisuals,
+    saveVisuals: saveVisuals,
     rankRun: rankRun,
     loadBestRun: loadBestRun,
     hasStoredBestRun: hasStoredBestRun,

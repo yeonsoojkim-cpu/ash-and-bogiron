@@ -8,8 +8,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="assets/icons/icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=28" />
-  <link rel="stylesheet" href="phone.css?v=28" />
+  <link rel="stylesheet" href="style.css?v=29" />
+  <link rel="stylesheet" href="phone.css?v=29" />
 </head>
 <body>
   <div class="app-shell">
@@ -215,6 +215,14 @@
         <div class="hints-group">
           <span class="opt-label" data-i18n="title.hints_label">Hints:</span>
           <button id="title-hints-btn" class="btn opt-toggle active" type="button" aria-pressed="true" data-i18n="title.hints_on">On</button>
+        </div>
+        <div class="hints-group">
+          <span class="opt-label" data-i18n="title.effects_label">Effects:</span>
+          <button id="title-effects-btn" class="btn opt-toggle active" type="button" aria-pressed="true" data-i18n="title.effects_full">Full</button>
+        </div>
+        <div class="hints-group">
+          <span class="opt-label" data-i18n="title.motion_label">Reduced motion:</span>
+          <button id="title-motion-btn" class="btn opt-toggle" type="button" aria-pressed="false" data-i18n="title.hints_off">Off</button>
         </div>
       </div>
       <div id="diff-desc" class="diff-desc" data-i18n="title.diff_normal_desc">Standard rules: 42 starting HP, full enemy damage.</div>
@@ -500,6 +508,10 @@
         <div class="help-hints-row">
           <span class="opt-label" data-i18n="help.hints_setting">In-game Hints:</span>
           <button id="help-hints-btn" class="btn opt-toggle active" type="button" aria-pressed="true" data-i18n="title.hints_on">On</button>
+          <span class="opt-label" data-i18n="help.effects_setting">Visuals:</span>
+          <button id="help-effects-btn" class="btn opt-toggle active" type="button" aria-pressed="true" data-i18n="title.effects_full">Full</button>
+          <span class="opt-label" data-i18n="help.motion_setting">Reduced motion:</span>
+          <button id="help-motion-btn" class="btn opt-toggle" type="button" aria-pressed="false" data-i18n="title.hints_off">Off</button>
           <button id="help-bestiary-btn" class="btn" type="button" data-i18n="help.bestiary_btn">Bestiary</button>
           <label class="opt-label sound-slider"><span data-i18n="help.sound_music">Music:</span><input id="sound-music" type="range" min="0" max="100" step="5" /></label>
           <label class="opt-label sound-slider"><span data-i18n="help.sound_fx">Effects:</span><input id="sound-fx" type="range" min="0" max="100" step="5" /></label>
@@ -601,52 +613,53 @@
     </div>
   </div>
 
-  <script src="src/rng.js?v=28"></script>
-  <script src="src/i18n.js?v=28"></script>
-  <script src="src/input.js?v=28"></script>
-  <script src="src/content.js?v=28"></script>
-  <script src="src/curses.js?v=28"></script>
-  <script src="src/progress.js?v=28"></script>
-  <script src="src/passives.js?v=28"></script>
-  <script src="src/waypoint.js?v=28"></script>
-  <script src="src/bestiary.js?v=28"></script>
-  <script src="src/fov.js?v=28"></script>
-  <script src="src/mapgen.js?v=28"></script>
-  <script src="src/marsh.js?v=28"></script>
-  <script src="src/marsh-rules.js?v=28"></script>
-  <script src="src/ferryman.js?v=28"></script>
-  <script src="src/forest.js?v=28"></script>
-  <script src="src/forest-rules.js?v=28"></script>
-  <script src="src/smith.js?v=28"></script>
-  <script src="src/route.js?v=28"></script>
-  <script src="src/packs.js?v=28"></script>
-  <script src="src/skills.js?v=28"></script>
-  <script src="src/elites.js?v=28"></script>
-  <script src="src/shrine2.js?v=28"></script>
-  <script src="src/strongroom.js?v=28"></script>
-  <script src="src/cutscenes.js?v=28"></script>
-  <script src="src/cutscene-art.js?v=28"></script>
-  <script src="src/feel.js?v=28"></script>
-  <script src="src/engine.js?v=28"></script>
-  <script src="src/look.js?v=28"></script>
-  <script src="src/village.js?v=28"></script>
-  <script src="src/storage.js?v=28"></script>
-  <script src="src/save.js?v=28"></script>
-  <script src="src/records.js?v=28"></script>
-  <script src="src/hints.js?v=28"></script>
-  <script src="src/tutorial.js?v=28"></script>
-  <script src="src/sprite-data.js?v=28"></script>
-  <script src="src/sprite-looks.js?v=28"></script>
-  <script src="src/sprites.js?v=28"></script>
-  <script src="src/shoreline.js?v=28"></script>
-  <script src="src/decor.js?v=28"></script>
-  <script src="src/decor-draw.js?v=28"></script>
-  <script src="src/renderer.js?v=28"></script>
-  <script src="src/sound.js?v=28"></script>
-  <script src="src/touch.js?v=28"></script>
-  <script src="src/i18n-phone.js?v=28"></script>
-  <script src="src/offline.js?v=28"></script>
-  <script src="src/phone.js?v=28"></script>
-  <script src="src/app.js?v=28"></script>
+  <script src="src/rng.js?v=29"></script>
+  <script src="src/i18n.js?v=29"></script>
+  <script src="src/input.js?v=29"></script>
+  <script src="src/content.js?v=29"></script>
+  <script src="src/curses.js?v=29"></script>
+  <script src="src/progress.js?v=29"></script>
+  <script src="src/passives.js?v=29"></script>
+  <script src="src/waypoint.js?v=29"></script>
+  <script src="src/bestiary.js?v=29"></script>
+  <script src="src/fov.js?v=29"></script>
+  <script src="src/mapgen.js?v=29"></script>
+  <script src="src/marsh.js?v=29"></script>
+  <script src="src/marsh-rules.js?v=29"></script>
+  <script src="src/ferryman.js?v=29"></script>
+  <script src="src/forest.js?v=29"></script>
+  <script src="src/forest-rules.js?v=29"></script>
+  <script src="src/smith.js?v=29"></script>
+  <script src="src/route.js?v=29"></script>
+  <script src="src/packs.js?v=29"></script>
+  <script src="src/skills.js?v=29"></script>
+  <script src="src/elites.js?v=29"></script>
+  <script src="src/shrine2.js?v=29"></script>
+  <script src="src/strongroom.js?v=29"></script>
+  <script src="src/cutscenes.js?v=29"></script>
+  <script src="src/cutscene-art.js?v=29"></script>
+  <script src="src/feel.js?v=29"></script>
+  <script src="src/engine.js?v=29"></script>
+  <script src="src/look.js?v=29"></script>
+  <script src="src/village.js?v=29"></script>
+  <script src="src/storage.js?v=29"></script>
+  <script src="src/save.js?v=29"></script>
+  <script src="src/records.js?v=29"></script>
+  <script src="src/hints.js?v=29"></script>
+  <script src="src/tutorial.js?v=29"></script>
+  <script src="src/sprite-data.js?v=29"></script>
+  <script src="src/sprite-looks.js?v=29"></script>
+  <script src="src/sprites.js?v=29"></script>
+  <script src="src/shoreline.js?v=29"></script>
+  <script src="src/decor.js?v=29"></script>
+  <script src="src/decor-draw.js?v=29"></script>
+  <script src="src/visuals.js?v=29"></script>
+  <script src="src/renderer.js?v=29"></script>
+  <script src="src/sound.js?v=29"></script>
+  <script src="src/touch.js?v=29"></script>
+  <script src="src/i18n-phone.js?v=29"></script>
+  <script src="src/offline.js?v=29"></script>
+  <script src="src/phone.js?v=29"></script>
+  <script src="src/app.js?v=29"></script>
 </body>
 </html>

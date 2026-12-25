@@ -4,6 +4,7 @@
   var NS = (root.AshBogiron = root.AshBogiron || {});
   var Sprites = NS.Sprites || (typeof require === 'function' ? require('./sprites.js') : null);
   var DecorDraw = NS.DecorDraw || (typeof require === 'function' ? require('./decor-draw.js') : null);
+  var Visuals = NS.Visuals || (typeof require === 'function' ? require('./visuals.js') : null);
 
   var LOGICAL_W = 864;
   var LOGICAL_H = 528;
@@ -33,7 +34,7 @@
     };
   }
 
-  function prefersReducedMotion() {
+  function osPrefersReducedMotion() {
     try {
       return !!(
         typeof root !== 'undefined' &&
@@ -54,6 +55,10 @@
     return NS.DecorDraw || DecorDraw;
   }
 
+  function getVisualsApi() {
+    return NS.Visuals || Visuals;
+  }
+
   function getAreaId(map, floor) {
     if (map && map.areaId) return map.areaId;
     if (floor >= 10) return 'ash_forest';
@@ -64,6 +69,36 @@
   function createRenderer(canvas) {
     var ctx = canvas.getContext('2d');
     var backingScale = 2;
+    var V = getVisualsApi();
+    var visualSettings = V ? V.cleanSettings(null, false) : { mode: 'off', reducedMotion: false };
+    var visualLayer = V ? V.createLayer() : null;
+
+    function prefersReducedMotion() {
+      return !!(visualSettings && visualSettings.reducedMotion) || osPrefersReducedMotion();
+    }
+    var isReducedMotion = prefersReducedMotion;
+
+    function visualsOn() {
+      return !!(visualLayer && visualSettings && visualSettings.mode !== 'off');
+    }
+
+    function isLightMode() {
+      return !!(visualSettings && visualSettings.mode === 'light');
+    }
+
+    function setVisuals(next) {
+      var api = getVisualsApi();
+      var cleaned = api ? api.cleanSettings(next, false) : { mode: 'off', reducedMotion: !!(next && next.reducedMotion) };
+      if (cleaned.mode !== visualSettings.mode && groundLayer) {
+        groundLayer.map = null;
+      }
+      visualSettings = cleaned;
+      if (visualLayer) visualLayer.reset();
+    }
+
+    function getVisuals() {
+      return { mode: visualSettings.mode, reducedMotion: visualSettings.reducedMotion };
+    }
 
     var effects = {
       floats: [],
@@ -281,7 +316,7 @@
     }
 
     function spawnParticle(p) {
-      if (prefersReducedMotion()) return;
+      if (isReducedMotion()) return;
       var S = getSpritesApi();
       var maxP = S && S.MAX_PARTICLES ? S.MAX_PARTICLES : 150;
       if (effects.particles.length >= maxP) {
@@ -291,7 +326,7 @@
     }
 
     function spawnBurstParticles(worldX, worldY, count, now, cfg) {
-      if (prefersReducedMotion()) return;
+      if (isReducedMotion()) return;
       for (var i = 0; i < count; i++) {
         var angle = cfg.angleMin + Math.random() * (cfg.angleMax - cfg.angleMin);
         var speed = cfg.speedMin + Math.random() * (cfg.speedMax - cfg.speedMin);
@@ -375,7 +410,7 @@
       }
 
       var tileJump = Math.abs(state.player.x - cam.lastTileX) + Math.abs(state.player.y - cam.lastTileY);
-      if (!cam.initialized || cam.floor !== state.floor || prefersReducedMotion() || tileJump > 2) {
+      if (!cam.initialized || cam.floor !== state.floor || isReducedMotion() || tileJump > 2) {
         snapCamera(state);
         return {
           camX: cam.toX,
@@ -452,11 +487,14 @@
       var realNow = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
       var now = clock.read(realNow);
       var S = getSpritesApi();
-      var reduced = prefersReducedMotion();
+      var reduced = isReducedMotion();
+      var useVis = visualsOn();
+      var lightM = isLightMode();
 
       for (var i = 0; i < events.length; i++) {
         var ev = events[i];
         var sz = ev.size || 1;
+        if (useVis) visualLayer.onEvent(ev, now, state, reduced, lightM);
 
         if (ev.type === 'descend') {
           effects.cones = [];
@@ -852,6 +890,10 @@
           var dieDur = ev.isBoss
             ? S ? S.DEATH_MS.boss : 900
             : S ? S.DEATH_MS.normal : 350;
+          if (useVis && !reduced) {
+            var visApi = getVisualsApi();
+            dieDur = Math.max(dieDur, visApi ? visApi.DEATH_MS : 1100);
+          }
 
           effects.corpses.push({
             id: ev.monsterId || 'corpse_' + now + '_' + i,
@@ -870,7 +912,7 @@
             hurt: mvDie && mvDie.hurt ? mvDie.hurt : { start: now, duration: 180, color: '#f4e0b5', dx: dieKnock }
           });
 
-          if (!reduced) {
+          if (!reduced && !useVis) {
             if (ev.isBoss) {
               spawnBurstParticles(dieCenterX, dieCenterY, 46, now, {
                 angleMin: -Math.PI,
@@ -1233,7 +1275,7 @@
       next.shownAt = next.grew ? now : streak ? streak.shownAt : 0;
       streak = next;
       if (reduced) return;
-      var feel = Feel.forTurn(events, state.player.maxHp);
+      var feel = visualsOn() && getVisualsApi() ? getVisualsApi().feelForTurn(events, state) : Feel.forTurn(events, state.player.maxHp);
       if (feel.mag > 0 && !(effects.shake && effects.shake.mag > feel.mag)) {
         effects.shake = { start: now, duration: feel.shakeMs, mag: feel.mag };
       }
@@ -1244,7 +1286,7 @@
       if (!streak || streak.count < 2) return;
       var age = now - streak.shownAt;
       if (age < 0 || age > 1500) return;
-      var pop = prefersReducedMotion() ? 0 : Math.max(0, 1 - age / 160);
+      var pop = isReducedMotion() ? 0 : Math.max(0, 1 - age / 160);
       var size = Math.round(Math.min(34, 20 + streak.count * 2) * (1 + pop * 0.45));
       ctx.save();
       ctx.globalAlpha = Math.min(1, (1500 - age) / 400);
@@ -1287,6 +1329,7 @@
       playerAnim.cast = null;
       trackedFloor = -1;
       lastFrameTime = 0;
+      if (visualLayer) visualLayer.reset();
     }
 
     function drawSoftShadow(cx, cy, rx, ry, alpha) {
@@ -1321,6 +1364,7 @@
       var isMarsh = areaMode === true || areaMode === 'drowned_marsh';
       var isForest = areaMode === 'ash_forest';
       if (lightMaskOn && !isMarsh && !isForest) return;
+      if (visualsOn()) return;
       if (exploredOnly) {
         ctx.fillStyle = isMarsh
           ? 'rgba(9, 17, 15, 0.72)'
@@ -1547,30 +1591,38 @@
       var reduced = prefersReducedMotion();
       var pulse = reduced ? 0.85 : 0.55 + 0.45 * Math.sin(now * 0.012 + tx + ty);
       ctx.save();
-      // Glowing amber-orange edge + dashed perimeter + corner spark diamonds (non-color readable!)
-      ctx.strokeStyle = 'rgba(255, 166, 52, ' + (0.62 + 0.34 * pulse).toFixed(2) + ')';
-      ctx.lineWidth = 2.4;
+      // Dark backing stroke keeps the catching-grass warning crisp even beside bright firelight
+      ctx.strokeStyle = 'rgba(16, 8, 4, 0.78)';
+      ctx.lineWidth = 4.6;
       ctx.setLineDash([6, 4]);
+      ctx.strokeRect(px + 3, py + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+
+      // Glowing amber-orange edge + dashed perimeter + corner spark diamonds (non-color readable!)
+      ctx.strokeStyle = 'rgba(255, 166, 52, ' + (0.72 + 0.28 * pulse).toFixed(2) + ')';
+      ctx.lineWidth = 2.4;
       ctx.strokeRect(px + 3, py + 3, TILE_SIZE - 6, TILE_SIZE - 6);
       ctx.setLineDash([]);
 
       // Inner warm glow border
-      ctx.strokeStyle = 'rgba(255, 228, 128, ' + (0.35 + 0.3 * pulse).toFixed(2) + ')';
+      ctx.strokeStyle = 'rgba(255, 228, 128, ' + (0.4 + 0.3 * pulse).toFixed(2) + ')';
       ctx.lineWidth = 1.2;
       ctx.strokeRect(px + 5.5, py + 5.5, TILE_SIZE - 11, TILE_SIZE - 11);
 
       // Corner ember spark pips (shape cue independent of color)
-      ctx.fillStyle = 'rgba(255, 232, 138, ' + (0.72 + 0.25 * pulse).toFixed(2) + ')';
+      ctx.fillStyle = 'rgba(255, 232, 138, ' + (0.78 + 0.22 * pulse).toFixed(2) + ')';
+      ctx.strokeStyle = 'rgba(16, 8, 4, 0.85)';
+      ctx.lineWidth = 1.2;
       var corners = [[px + 7, py + 7], [px + TILE_SIZE - 7, py + 7], [px + 7, py + TILE_SIZE - 7], [px + TILE_SIZE - 7, py + TILE_SIZE - 7]];
       for (var c = 0; c < corners.length; c++) {
         var cx = corners[c][0];
         var cy = corners[c][1];
         ctx.beginPath();
-        ctx.moveTo(cx, cy - 3.2);
-        ctx.lineTo(cx + 3.2, cy);
-        ctx.lineTo(cx, cy + 3.2);
-        ctx.lineTo(cx - 3.2, cy);
+        ctx.moveTo(cx, cy - 3.4);
+        ctx.lineTo(cx + 3.4, cy);
+        ctx.lineTo(cx, cy + 3.4);
+        ctx.lineTo(cx - 3.4, cy);
         ctx.closePath();
+        ctx.stroke();
         ctx.fill();
       }
       ctx.restore();
@@ -4528,8 +4580,9 @@
           facingSign: opts.facingSign
         });
         if (!atkTr.done) {
-          dx += atkTr.dx;
-          dy += atkTr.dy;
+          var reach = visualsOn() && getVisualsApi() ? getVisualsApi().LUNGE : 1;
+          dx += atkTr.dx * reach;
+          dy += atkTr.dy * reach;
           sx *= atkTr.scaleX;
           sy *= atkTr.scaleY;
           rot += atkTr.rotation;
@@ -4984,10 +5037,11 @@
               hScratch.ctx.drawImage(ovCanvasesAfter[fa], 0, 0);
             }
             hScratch.ctx.globalCompositeOperation = 'source-atop';
-            hScratch.ctx.fillStyle = tr.flashColor;
+            var visApiP = visualsOn() ? getVisualsApi() : null;
+            hScratch.ctx.fillStyle = visApiP ? visApiP.flashColor(tr.flashAlpha, tr.flashColor) : tr.flashColor;
             hScratch.ctx.fillRect(0, 0, bodyCanvas.width, bodyCanvas.height);
             ctx.save();
-            ctx.globalAlpha *= Math.min(1, tr.flashAlpha * 0.72);
+            ctx.globalAlpha *= visApiP ? visApiP.flashAlpha(tr.flashAlpha) : Math.min(1, tr.flashAlpha * 0.72);
             ctx.drawImage(
               hScratch.canvas,
               0,
@@ -5155,6 +5209,13 @@
           var drawAlpha = isMist ? tr.alpha * 0.5 : tr.alpha;
           var baseTint = isMist ? '#9ed8ff' : null;
           var baseTintAlpha = isMist ? 0.48 : 0;
+          if (visualsOn() && !isMist) {
+            var shade = visualLayer.entityShade(item.footX, item.footY);
+            if (shade > 0.005) {
+              baseTint = '#0a1020';
+              baseTintAlpha = shade;
+            }
+          }
 
           var res = S.drawSingleSprite(ctx, selected.name, footX, footY, {
             backingScale: backingScale,
@@ -5173,6 +5234,7 @@
 
           // Sprite-shaped hit flash (source-atop)
           if (tr.flashAlpha > 0.02 && tr.flashColor) {
+            var visApiM = visualsOn() ? getVisualsApi() : null;
             S.drawSingleSprite(ctx, selected.name, footX, footY, {
               backingScale: backingScale,
               flipped: flipped,
@@ -5182,9 +5244,9 @@
                 scaleX: tr.scaleX,
                 scaleY: tr.scaleY,
                 rotation: tr.rotation,
-                alpha: Math.min(1, tr.flashAlpha * 0.72 * tr.alpha)
+                alpha: visApiM ? visApiM.flashAlpha(tr.flashAlpha) : Math.min(1, tr.flashAlpha * 0.72 * tr.alpha)
               },
-              tintColor: tr.flashColor,
+              tintColor: visApiM ? visApiM.flashColor(tr.flashAlpha, tr.flashColor) : tr.flashColor,
               tintMode: 'replace'
             });
           }
@@ -5412,6 +5474,8 @@
       var below = NS.Engine.monsterAt(state, p.x, p.y + 1);
       if (aimed) y -= below && NS.Engine.isMonsterVisible(state, below) ? 26 : 8;
       ctx.save();
+      ctx.fillStyle = 'rgba(8, 6, 4, 0.92)';
+      ctx.fillRect(x - 2, y - 2, barW + 4, 9);
       ctx.fillStyle = '#f4e6c4';
       ctx.fillRect(x - 1, y - 1, barW + 2, 7);
       ctx.fillStyle = '#140f0c';
@@ -6105,8 +6169,9 @@
       effects.slamBursts = active;
     }
 
-    function drawForestDuskEmbers(now) {
-      if (prefersReducedMotion()) return;
+    function drawForestDuskEmbers(state, camX, camY, now) {
+      if (isReducedMotion()) return;
+      var map = state && state.map;
       ctx.save();
       for (var i = 0; i < 16; i++) {
         var seed = i * 97 + 13;
@@ -6114,6 +6179,13 @@
         var u = ((now + seed * 313) % period) / period;
         var ex = ((seed * 53) % LOGICAL_W) + Math.sin(u * Math.PI * 2 + i) * 28;
         var ey = LOGICAL_H + 10 - u * (LOGICAL_H + 24);
+        if (map) {
+          var tx = Math.floor((ex + camX) / TILE_SIZE);
+          var ty = Math.floor((ey + camY) / TILE_SIZE);
+          if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) continue;
+          var tidx = ty * map.width + tx;
+          if (!state.visible[tidx] && !map.explored[tidx]) continue;
+        }
         var alpha = Math.sin(u * Math.PI) * 0.52;
         var sz = i % 3 === 0 ? 2.6 : 1.9;
         ctx.fillStyle = i % 2 === 0
@@ -7198,7 +7270,9 @@
       var h = map.height;
       var MapGen = NS.MapGen;
       var stats = NS.Engine.getStats(state.player);
-      var flicker = prefersReducedMotion()
+      var useVis = visualsOn();
+      var reduced = isReducedMotion();
+      var flicker = reduced
         ? 1
         : 0.96 + 0.04 * Math.sin(now * 0.008) + 0.02 * Math.sin(now * 0.021);
 
@@ -7210,7 +7284,7 @@
       var shakeY = 0;
       if (effects.shake) {
         var sAge = (now - effects.shake.start) / effects.shake.duration;
-        if (sAge >= 1 || sAge < 0 || prefersReducedMotion()) {
+        if (sAge >= 1 || sAge < 0 || reduced) {
           effects.shake = null;
         } else {
           var decay = (1 - sAge) * effects.shake.mag;
@@ -7392,18 +7466,44 @@
         ctx.imageSmoothingEnabled = true;
       }
 
-      if (mask) drawLightMask(mask, state, camX, camY, tileLight, areaId);
+      if (mask && !useVis) drawLightMask(mask, state, camX, camY, tileLight, areaId);
 
       // 1a. Scenery & additive glows (directly after ground & water, under gas, fire, items, warnings, creatures)
       if (DD && DD.drawSceneryAndGlows) {
         DD.drawSceneryAndGlows(ctx, state, startCol, endCol, startRow, endRow, camX, camY, now, {
-          reducedMotion: prefersReducedMotion(),
+          reducedMotion: reduced,
           backingScale: backingScale,
           isMarsh: isMarsh,
           areaId: areaId,
           flicker: flicker,
-          visionRadius: stats.visionRadius
+          visionRadius: stats.visionRadius,
+          newLook: useVis
         });
+      }
+      if (useVis) {
+        var grassShapeForVis =
+          isForest && map.grass
+            ? shapeCache('grass', map, state.visible, function (idx) { return map.grass[idx] === 1; }, 4)
+            : null;
+        var litOk = visualLayer.ground(ctx, {
+          state: state,
+          camX: camX,
+          camY: camY,
+          now: now,
+          areaId: areaId,
+          effects: effects,
+          fires: burningLights,
+          playerX: view.playerWorldX,
+          playerY: view.playerWorldY,
+          visionRadius: stats.visionRadius,
+          reduced: reduced,
+          lightMode: isLightMode(),
+          viewW: LOGICAL_W,
+          viewH: LOGICAL_H,
+          seenTiles: seenTiles,
+          grassShape: grassShapeForVis
+        });
+        if (!litOk && mask) drawLightMask(mask, state, camX, camY, tileLight, areaId);
       }
 
       // 1b. Bog gas clouds (marsh) & burning ground / catching edges / ash piles (forest)
@@ -7583,14 +7683,17 @@
           );
           if (guideTroughs && !(ent.trough.refillTurns > 0) && !ent.trough.exploredOnly) {
             // Boss guide step 1: show which troughs are full
-            var gPulse = prefersReducedMotion() ? 0.8 : 0.6 + 0.4 * Math.sin(now * 0.006);
+            var gPulse = reduced ? 0.8 : 0.6 + 0.4 * Math.sin(now * 0.006);
             ctx.save();
             ctx.strokeStyle = 'rgba(126, 212, 255, ' + gPulse.toFixed(2) + ')';
             ctx.lineWidth = 3;
             ctx.strokeRect(ent.trough.x * TILE_SIZE - camX + 2, ent.trough.y * TILE_SIZE - camY + 2, TILE_SIZE - 4, TILE_SIZE - 4);
             ctx.restore();
           }
+        } else if (useVis && ent.type === 'corpse' && visualLayer.drawAshDeath(ctx, ent, camX, camY, now, backingScale)) {
+          spriteRenderedIds[ent.id] = true;
         } else if (ent.type === 'player') {
+          if (useVis) visualLayer.castShadow(ctx, ent.footX, ent.footY, camX, camY, 1);
           playerOverlay = drawPlayerEntity(
             state,
             view.playerWorldX - camX,
@@ -7602,6 +7705,7 @@
           playerUsedSprite = playerOverlay.usedSprite;
         } else {
           if (ent.type === 'monster' && ent.monster.elite) drawEliteRing(ent.footX - camX, ent.footY - camY, ent.monster.elite);
+          if (useVis && ent.type === 'monster') visualLayer.castShadow(ctx, ent.footX, ent.footY, camX, camY, ent.size);
           var mInfo = drawMonsterEntity(ent, camX, camY, now, state);
           if (mInfo.usedSprite) {
             spriteRenderedIds[ent.id] = true;
@@ -7624,6 +7728,7 @@
 
       // 9. Particles (ash, embers, dust, sparks, sparkles)
       updateAndDrawParticles(camX, camY, now, dt);
+      if (useVis) visualLayer.air(ctx, camX, camY, now);
 
       // 10. Fallback square hit flashes (ONLY for entities drawn without sprites!)
       var activeFlashes = [];
@@ -7649,7 +7754,7 @@
       effects.flashes = activeFlashes;
 
       // 11. Unobstructed entity HUD pass: HP bars at feet, small badges above head, state tags
-      var reducedHud = prefersReducedMotion();
+      var reducedHud = reduced;
       // Before the monsters' tags, so every warning, aim mark and look bracket stays on top
       drawPlayerBar(state, view.playerWorldX - camX, view.playerWorldY - camY);
       for (var mo = 0; mo < monsterOverlays.length; mo++) {
@@ -7988,28 +8093,30 @@
       drawWispBurstWarningsOver(state, startCol, endCol, startRow, endRow, camX, camY, lang);
       drawFloodWarningsOver(state, startCol, endCol, startRow, endRow, camX, camY, lang);
 
-      // 13. Ambient dusk/torchlight vignette & drifting forest embers
-      var plx = playerScreenX + TILE_SIZE / 2;
-      var ply = playerScreenY + TILE_SIZE / 2;
-      var glowRadius = (stats.visionRadius + 1.5) * TILE_SIZE;
-      var grad = ctx.createRadialGradient(plx, ply, TILE_SIZE * 0.4, plx, ply, glowRadius);
-      if (isMarsh) {
-        grad.addColorStop(0, 'rgba(185, 232, 155, 0.11)');
-        grad.addColorStop(0.65, 'rgba(95, 165, 110, 0.045)');
-        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      } else if (isForest) {
-        grad.addColorStop(0, 'rgba(242, 204, 154, 0.095)');
-        grad.addColorStop(0.65, 'rgba(176, 146, 122, 0.04)');
-        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      } else {
-        grad.addColorStop(0, 'rgba(255, 200, 110, 0.09)');
-        grad.addColorStop(0.65, 'rgba(220, 145, 55, 0.035)');
-        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      // 13. Ambient dusk/torchlight vignette (classic mode only) & drifting forest embers
+      if (!useVis) {
+        var plx = playerScreenX + TILE_SIZE / 2;
+        var ply = playerScreenY + TILE_SIZE / 2;
+        var glowRadius = (stats.visionRadius + 1.5) * TILE_SIZE;
+        var grad = ctx.createRadialGradient(plx, ply, TILE_SIZE * 0.4, plx, ply, glowRadius);
+        if (isMarsh) {
+          grad.addColorStop(0, 'rgba(185, 232, 155, 0.11)');
+          grad.addColorStop(0.65, 'rgba(95, 165, 110, 0.045)');
+          grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        } else if (isForest) {
+          grad.addColorStop(0, 'rgba(242, 204, 154, 0.095)');
+          grad.addColorStop(0.65, 'rgba(176, 146, 122, 0.04)');
+          grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        } else {
+          grad.addColorStop(0, 'rgba(255, 200, 110, 0.09)');
+          grad.addColorStop(0.65, 'rgba(220, 145, 55, 0.035)');
+          grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        }
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
       }
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
       if (isForest) {
-        drawForestDuskEmbers(now);
+        drawForestDuskEmbers(state, camX, camY, now);
       }
 
       // 13b. The monster being looked at, then whoever the aimed shots would hit
@@ -8033,6 +8140,7 @@
         activeFloats.push(flt);
         if (tAge < 0) continue;
         var label = resolveFloatText(flt, lang);
+        if (useVis && visualLayer.drawNumber(ctx, flt, label, now, camX, camY, CANVAS_FONT, LOGICAL_W, LOGICAL_H, state)) continue;
         ctx.save();
         ctx.globalAlpha = Math.min(1, (1 - tAge) * 1.45);
         var big = flt.kind === 'monster_hit' || flt.kind === 'player_hit' ? Math.max(0, Math.min(9, (flt.amount - 8) * 0.6)) : 0;
@@ -8074,6 +8182,8 @@
       clearEffects: clearEffects,
       snapCamera: snapCamera,
       setView: setView,
+      setVisuals: setVisuals,
+      getVisuals: getVisuals,
       drawMapTo: drawMapTo,
       drawOver: drawOver
     };

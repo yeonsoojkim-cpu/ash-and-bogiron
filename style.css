@@ -927,6 +927,15 @@ html[lang='ko'] .summary-val {
   margin-bottom: 2px;
 }
 
+.help-hints-row {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.help-hints-row .opt-label {
+  white-space: nowrap;
+}
+
 .btn:focus-visible,
 .shop-item-btn:focus-visible,
 .perk-card:focus-visible {
@@ -3227,4 +3236,19 @@ html[lang='en'] .is-intro .cutscene-text.narration {
   .cutscene-text.beat-in {
     animation: none;
   }
+}
+
+html.reduced-motion .intro-layer,
+html.reduced-motion .intro-painting,
+html.reduced-motion .is-intro .cutscene-portrait-frame {
+  transition: none;
+}
+
+html.reduced-motion .intro-layer.active > svg,
+html.reduced-motion .intro-layer.active > .intro-painting,
+html.reduced-motion .intro-motion *,
+html.reduced-motion .intro-motion,
+html.reduced-motion .cutscene-text.beat-in,
+html.reduced-motion .title-embers i {
+  animation: none;
 }
