@@ -1626,7 +1626,8 @@
         }
 
         function stripLegacyLogParams(log) {
-          return log.map(function (entry) {
+          // The ledger only adds flavour lines; without them the old baseline still proves the rest
+          return log.filter(function (entry) { return entry.tone !== 'ledger'; }).map(function (entry) {
             if (entry.key !== 'log.contract_accepted' || !entry.params || entry.params.bossIndex === undefined) return entry;
             var p = {};
             for (var k in entry.params) if (k !== 'bossIndex') p[k] = entry.params[k];

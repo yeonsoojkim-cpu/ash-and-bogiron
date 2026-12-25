@@ -190,6 +190,7 @@
         size: 1,
         kind: 'cinder',
         bossIndex: null,
+        elite: pile.elite || null,
         isBoss: false,
         countKill: grant,
         fromX: state.player.x,

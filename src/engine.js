@@ -22,6 +22,7 @@
   var Elites = NS.Elites || (typeof require === 'function' ? require('./elites.js') : null);
   var Shrine2 = NS.Shrine2 || (typeof require === 'function' ? require('./shrine2.js') : null);
   var Strongroom = NS.Strongroom || (typeof require === 'function' ? require('./strongroom.js') : null);
+  var Ledger = NS.Ledger || (typeof require === 'function' ? require('./ledger.js') : null);
   var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
 
   var MAX_FLOOR = 5;
@@ -597,6 +598,7 @@
     } else if (state.curses.length > 1) {
       addLog(state, 'log.curse_omen_many', { count: state.curses.length, curses: state.curses.slice() }, 'warn');
     }
+    Ledger.onFloorEnter(state);
     return state;
   }
 
@@ -983,6 +985,8 @@
       size: MapGen.getMonsterSize(monster),
       kind: monster.kind,
       bossIndex: monster.bossIndex,
+      monsterName: monster.name,
+      elite: monster.elite || null,
       isBoss: !!monster.isBoss,
       pack: !!monster.pack,
       countKill: !!(countKill || monster.isBoss),
@@ -3401,6 +3405,13 @@
   }
 
   function stepTurn(state, action) {
+    var hpBefore = state.player.hp;
+    var result = runTurn(state, action);
+    if (result.acted) Ledger.afterTurn(state, action, result.events, hpBefore);
+    return result;
+  }
+
+  function runTurn(state, action) {
     var events = [];
     if (state.status !== 'playing') {
       return { acted: false, events: events };
@@ -3572,6 +3583,7 @@
           state.pendingBursts = [];
           player.rootedTurns = 0;
           addLog(state, 'log.marsh_victory', {}, 'victory');
+          Ledger.onFloorLeave(state);
           pushEvent(events, 'victory', { areaId: curArea.id, floor: state.floor });
           acted = true;
           descended = true;
@@ -3579,6 +3591,7 @@
           return { acted: false, events: events };
         }
       } else {
+        Ledger.onFloorLeave(state);
         state.floor += 1;
         state.pendingRoots = [];
         state.pendingAims = [];
@@ -3679,6 +3692,7 @@
       addLog(state, 'log.risky_forest_reward', { temper: reward.temper, oil: reward.oil, bolts: reward.fireBolts }, 'good');
     }
     if (state.map.strongroom) addLog(state, 'log.strongroom_here', {}, 'story');
+    Ledger.onFloorEnter(state);
     if (Shrine2.shouldOfferShrine2(state)) Shrine2.openShrine2(state);
   }
 

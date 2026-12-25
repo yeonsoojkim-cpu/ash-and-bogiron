@@ -11,6 +11,7 @@
   var Shrine2 = NS.Shrine2 || (typeof require === 'function' ? require('./shrine2.js') : null);
   var Strongroom = NS.Strongroom || (typeof require === 'function' ? require('./strongroom.js') : null);
   var Cutscenes = NS.Cutscenes || (typeof require === 'function' ? require('./cutscenes.js') : null);
+  var Ledger = NS.Ledger || (typeof require === 'function' ? require('./ledger.js') : null);
 
   var SAVE_STORAGE_KEY = 'ash_bogiron_save_v1';
   var SAVE_FORMAT = 'ash_bogiron_save';
@@ -498,6 +499,8 @@
       }
     };
 
+    var ledger = Ledger.sanitize(state.ledger);
+    if (ledger) payload.ledger = ledger;
     var curses = Curses.getActiveCurses(state);
     if (curses.length > 0) payload.curses = curses;
     if (state.shrine2Used) payload.shrine2Used = true;
@@ -1252,6 +1255,7 @@
             ? data.runStats.adjacentAtDeath
             : 0
       },
+      ledger: Ledger.sanitize(data.ledger),
       spawnedGearIds:
         data.spawnedGearIds && typeof data.spawnedGearIds === 'object'
           ? Object.assign({}, data.spawnedGearIds)

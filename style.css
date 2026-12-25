@@ -295,6 +295,18 @@ html[lang='ko'] .summary-val {
   font-weight: bold;
 }
 
+/* The bailiff's clerk notes: faded ink with a margin rule, apart from what the hunter sees */
+.tone-ledger {
+  color: #a9a7b8;
+  font-style: italic;
+  border-left: 2px solid #6d6a80;
+  padding-left: 6px;
+}
+
+:lang(ko) .tone-ledger {
+  font-style: normal;
+}
+
 .tone-level,
 .tone-victory {
   color: #ffe28a;
