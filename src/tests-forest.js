@@ -163,17 +163,26 @@
     {
       name: 'Renderer lowers its resolution only on a computer that stays slow',
       run: function () {
-        function widthAfter(frameMs) {
-          var canvas = makeMockCanvas();
-          var r = NS.Renderer.createRenderer(canvas);
-          var st = Engine.createGame('PACE-1');
-          var full = canvas.width;
-          for (var f = 1; f <= 200; f++) r.render(st, f * frameMs, 'en');
-          return canvas.width / full;
+        // The numbers below are a 1x screen's; a dense screen has its own floor (tests-visuals.js)
+        var had = Object.prototype.hasOwnProperty.call(root, 'devicePixelRatio');
+        var oldDpr = root.devicePixelRatio;
+        root.devicePixelRatio = 1;
+        try {
+          function widthAfter(frameMs) {
+            var canvas = makeMockCanvas();
+            var r = NS.Renderer.createRenderer(canvas);
+            var st = Engine.createGame('PACE-1');
+            var full = canvas.width;
+            for (var f = 1; f <= 200; f++) r.render(st, f * frameMs, 'en');
+            return canvas.width / full;
+          }
+          assertEqual(widthAfter(16), 1, 'steady 60 fps keeps full resolution');
+          assertEqual(widthAfter(400), 1, 'pauses and hidden tabs are ignored');
+          assertEqual(widthAfter(50), 0.5, '20 fps halves the resolution');
+        } finally {
+          if (had) root.devicePixelRatio = oldDpr;
+          else delete root.devicePixelRatio;
         }
-        assertEqual(widthAfter(16), 1, 'steady 60 fps keeps full resolution');
-        assertEqual(widthAfter(400), 1, 'pauses and hidden tabs are ignored');
-        assertEqual(widthAfter(50), 0.5, '20 fps halves the resolution');
       }
     },
     {
