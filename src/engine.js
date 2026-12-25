@@ -21,6 +21,7 @@
   var Passives = NS.Passives || (typeof require === 'function' ? require('./passives.js') : null);
   var Elites = NS.Elites || (typeof require === 'function' ? require('./elites.js') : null);
   var Shrine2 = NS.Shrine2 || (typeof require === 'function' ? require('./shrine2.js') : null);
+  var Strongroom = NS.Strongroom || (typeof require === 'function' ? require('./strongroom.js') : null);
   var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
 
   var MAX_FLOOR = 5;
@@ -466,6 +467,7 @@
     map.monsters.forEach(function (m) {
       if (m.isBoss) Curses.applyBossCurse(m, state);
     });
+    Strongroom.applyToFloor(state, map, floor);
     return map;
   }
 
@@ -3446,6 +3448,8 @@
           }
         }
       } else {
+        // Barred front of the strongroom: reading the tags takes no turn
+        if (Strongroom.isRoomTile(map, nx, ny)) Strongroom.open(state);
         return { acted: false, events: events };
       }
     } else if (action.type === 'wait') {
@@ -3652,7 +3656,17 @@
       state.smithIntroLogged = true;
       addLog(state, 'log.smith_intro.' + normalizeKitId(state.kit), {}, 'story');
     }
+    if (state.map.strongroom) addLog(state, 'log.strongroom_here', {}, 'story');
     if (Shrine2.shouldOfferShrine2(state)) Shrine2.openShrine2(state);
+  }
+
+  function chooseStrongroom(state, index) {
+    var res = Strongroom.choose(state, index);
+    if (!res.ok) return res;
+    addLog(state, 'log.strongroom_take', { gearId: res.relicId, oils: res.cost }, 'level');
+    addLog(state, 'log.strongroom_after', {}, 'story');
+    recomputeFov(state);
+    return res;
   }
 
   function chooseShrine2(state, index, subIndex) {
@@ -3710,6 +3724,7 @@
     chooseWaypoint: chooseWaypoint,
     enterFloor: enterFloor,
     chooseShrine2: chooseShrine2,
+    chooseStrongroom: chooseStrongroom,
     backFromShrine2Pact: backFromShrine2Pact,
     cycleBoltType: cycleBoltType,
     getBoltCount: getBoltCount,

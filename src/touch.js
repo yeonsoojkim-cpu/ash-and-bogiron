@@ -16,6 +16,7 @@
   var Skills = NS.Skills || (req ? req('./skills.js') : null);
   var MarshRules = NS.MarshRules || (req ? req('./marsh-rules.js') : null);
   var ForestRules = NS.ForestRules || (req ? req('./forest-rules.js') : null);
+  var Strongroom = NS.Strongroom || (req ? req('./strongroom.js') : null);
 
   var DIRS = [
     { dx: 0, dy: -1 },
@@ -225,6 +226,13 @@
         }
       }
       return { kind: 'inspect', id: foe.id };
+    }
+    if (Strongroom && Strongroom.isRoomTile(state.map, x, y)) {
+      if (Strongroom.isAtBars(state)) return { kind: 'step', dx: 0, dy: -1 };
+      var room = state.map.strongroom;
+      if (state.map.explored[MapGen.idx(x, room.y, state.map.width)] === 1) {
+        return planWalk(state, x, room.y + 1);
+      }
     }
     if (Math.abs(dx) + Math.abs(dy) !== 1) return planWalk(state, x, y);
 

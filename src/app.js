@@ -13,6 +13,7 @@
   function initApp() {
     var canvas = document.getElementById('game-canvas');
     var renderer = NS.Renderer.createRenderer(canvas);
+    var shelfRead = false; // the strongroom's empty shelf, looked at since the bars were reached
     var lookPoint = null; // pointer over the view, in view pixels
     var lookKeyId = null; // monster picked with [L]
     var lookId = null; // monster being looked at
@@ -1975,11 +1976,39 @@
       els.waypointTitle.textContent = t(prefix + '.title');
       els.waypointStory.textContent = t(prefix + '.story');
       if (els.waypointSub) {
-        els.waypointSub.textContent = t(isTwoCol ? 'shrine2.pact_pick.subtitle' : 'waypoint.subtitle');
+        var subKey = isTwoCol ? 'shrine2.pact_pick' : prefix === 'strongroom' ? prefix : 'waypoint';
+        els.waypointSub.textContent = t(subKey + '.subtitle');
       }
       els.waypointCards.classList.toggle('two-col', !!isTwoCol);
       els.waypointCards.innerHTML = cardsHtml;
       els.waypointOverlay.classList.remove('hidden');
+    }
+
+    function buildStrongroomCards() {
+      var offer = NS.Strongroom.getOffer(state);
+      var price = t(offer.canPay ? 'strongroom.price' : 'strongroom.no_oil', { cost: offer.cost, oils: offer.oils });
+      var cards = offer.relics.map(function (id, i) {
+        var text = I18n.resolveGear(currentLang, id);
+        var line = !offer.taken ? price : t(offer.taken === id ? 'strongroom.taken' : 'strongroom.locked');
+        return (
+          '<button class="perk-card" type="button" data-waypoint-index="' + i + '"' + (offer.canPay && !offer.taken ? '' : ' disabled') + '>' +
+          '<div class="perk-card-head"><span class="perk-key">[' + (i + 1) + ']</span><span class="perk-tag">' +
+          escapeHtml(t('slot.' + NS.Content.getGearById(id).slotKey)) + '</span></div>' +
+          '<div class="perk-card-title">' + escapeHtml(text.name) + '</div>' +
+          '<div class="waypoint-relic-box">' + escapeHtml(text.summary) + '</div>' +
+          '<div class="waypoint-card-preview">' + escapeHtml(line) + '</div></button>'
+        );
+      }).join('');
+      var kit = state.kit || 'prisoner';
+      return (
+        '<p class="strongroom-rule">' + escapeHtml(t('strongroom.rule')) + '</p>' + cards +
+        '<button class="perk-card strongroom-shelf" type="button" data-strongroom-shelf="1">' +
+        '<span class="perk-key">[4]</span><span>' +
+        escapeHtml(shelfRead ? t('strongroom.shelf_read', { name: t('kit.' + kit + '.name') }) : t('strongroom.shelf')) +
+        '</span></button>' +
+        '<div class="shrine-back-wrap"><button class="btn shrine-back-btn" type="button" data-strongroom-leave="1">' +
+        escapeHtml(t('strongroom.leave')) + '</button></div>'
+      );
     }
 
     function buildAltarCards() {
@@ -2616,7 +2645,7 @@
         els.perkOverlay.classList.add('hidden');
       }
 
-      // Wayside Shrine (Floor 3) and Ash Altar (Floor 10) share one modal
+      // Wayside Shrine (Floor 3), Ash Altar (Floor 10) and the strongroom share one modal
       if (els.waypointOverlay && els.waypointCards) {
         if (state.status === 'waypoint' && state.pendingWaypoint && NS.Waypoint) {
           var wpChoices = NS.Waypoint.getWaypointChoices(state);
@@ -2689,6 +2718,8 @@
               '</div></button>';
           }
           showShrine('waypoint', wpHtml, false);
+        } else if (state.status === 'strongroom') {
+          showShrine('strongroom', buildStrongroomCards(), false);
         } else if (state.status === 'shrine2') {
           if (state.pendingShrine2 && state.pendingShrine2.stage === 'pact_pick') {
             showShrine('shrine2.pact_pick', buildAltarPactPickCards(), true);
@@ -2697,6 +2728,7 @@
           }
         } else {
           els.waypointOverlay.classList.add('hidden');
+          shelfRead = false;
         }
       }
 
@@ -2912,13 +2944,30 @@
     function handleWaypointChoice(index) {
       if (!state || helpOpen || bestiaryOpen || activeCutscene) return;
       var atAltar = state.status === 'shrine2';
-      if (!atAltar && state.status !== 'waypoint') return;
-      var res = atAltar ? NS.Engine.chooseShrine2(state, index) : NS.Engine.chooseWaypoint(state, index);
+      var atBars = state.status === 'strongroom';
+      if (!atAltar && !atBars && state.status !== 'waypoint') return;
+      var res = atAltar
+        ? NS.Engine.chooseShrine2(state, index)
+        : atBars
+          ? NS.Engine.chooseStrongroom(state, index)
+          : NS.Engine.chooseWaypoint(state, index);
       if (res && res.ok) {
+        if (atBars) NS.Sound.sfx('relic');
         syncBestiary(state, []);
         persistCurrentRun();
         updateHud();
       }
+    }
+
+    function handleStrongroomLeave() {
+      if (!state || helpOpen || bestiaryOpen || activeCutscene) return;
+      if (NS.Strongroom.leave(state)) updateHud();
+    }
+
+    function handleShelfRead() {
+      if (!state || state.status !== 'strongroom' || helpOpen || bestiaryOpen || activeCutscene) return;
+      shelfRead = true;
+      updateHud();
     }
 
     function handleShrine2Back() {
@@ -3069,6 +3118,7 @@
       if (state.status === 'village') return getSkillOffer() ? 'levelup' : 'village';
       if (state.status === 'route') return 'route';
       if (state.status === 'waypoint' || state.status === 'shrine2') return 'waypoint';
+      if (state.status === 'strongroom') return 'strongroom';
       if (state.status === 'levelup') return 'levelup';
       return 'playing';
     }
@@ -3196,6 +3246,14 @@
       els.waypointCards.addEventListener('click', function (ev) {
         if (ev.target.closest('[data-shrine2-back]')) {
           handleShrine2Back();
+          return;
+        }
+        if (ev.target.closest('[data-strongroom-leave]')) {
+          handleStrongroomLeave();
+          return;
+        }
+        if (ev.target.closest('[data-strongroom-shelf]')) {
+          handleShelfRead();
           return;
         }
         var btn = ev.target.closest('[data-waypoint-index]');
@@ -3445,13 +3503,27 @@
       });
     }
 
-    canvas.addEventListener('pointermove', function (ev) {
-      if (phone && phone.isOn() && ev.pointerType !== 'mouse') return; // a finger looks by holding (phone.js)
+    function viewPoint(ev) {
       var box = canvas.getBoundingClientRect();
-      lookPoint = {
+      return {
         x: ((ev.clientX - box.left) * NS.Renderer.LOGICAL_W) / box.width,
         y: ((ev.clientY - box.top) * NS.Renderer.LOGICAL_H) / box.height
       };
+    }
+
+    canvas.addEventListener('pointermove', function (ev) {
+      if (phone && phone.isOn() && ev.pointerType !== 'mouse') return; // a finger looks by holding (phone.js)
+      lookPoint = viewPoint(ev);
+    });
+    // Tapping the strongroom while standing at its bars opens it (desktop; phone uses touch.js)
+    canvas.addEventListener('click', function (ev) {
+      if (phone && phone.isOn()) return;
+      if (!state || !NS.Strongroom.isAtBars(state)) return;
+      var at = viewPoint(ev);
+      var tile = renderer.tileAtPoint(at.x, at.y);
+      if (tile && NS.Strongroom.isRoomTile(state.map, tile.x, tile.y)) {
+        dispatchAction({ type: 'move', dx: 0, dy: -1 });
+      }
     });
     canvas.addEventListener('pointerleave', function () {
       lookPoint = null;
@@ -3602,6 +3674,10 @@
         handlePerkChoice(mapped.index);
       } else if (mapped.type === 'choose_waypoint') {
         handleWaypointChoice(mapped.index);
+      } else if (mapped.type === 'leave_strongroom') {
+        handleStrongroomLeave();
+      } else if (mapped.type === 'read_shelf') {
+        handleShelfRead();
       } else if (mapped.type === 'choose_route') {
         handleRouteChoice(mapped.index);
       } else if (mapped.type === 'cancel_route') {
@@ -3623,6 +3699,7 @@
         [getCurrentScreen() === 'tutorial_complete', function () { finishOrSkipTutorial(false); }],
         [leaveConfirmOpen, function () { els.villageLeaveConfirmNo.click(); }],
         [!!(state && state.status === 'shrine2' && state.pendingShrine2 && state.pendingShrine2.stage === 'pact_pick') && getCurrentScreen() === 'waypoint', handleShrine2Back],
+        [getCurrentScreen() === 'strongroom', handleStrongroomLeave],
         [getCurrentScreen() === 'route', handleRouteCancel]
       ];
       for (var i = 0; i < layers.length; i++) {

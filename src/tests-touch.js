@@ -341,6 +341,37 @@
           ok(fs.existsSync(__dirname + '/../' + url.split('?')[0]), 'missing ' + url);
         });
       }
+    },
+    {
+      name: 'Touch: Strongroom can be walked to and opened by tapping any of its bars',
+      run: function () {
+        var s = room();
+        // Put a 4x2 strongroom into the north wall (y=1 bars, y=0 back wall, floor at y=2)
+        for (var c = 0; c < 4; c++) {
+          setTile(s, 4 + c, 0, MapGen.TILE.WALL);
+          setTile(s, 4 + c, 1, MapGen.TILE.WALL);
+          setTile(s, 4 + c, 2, MapGen.TILE.FLOOR);
+        }
+        s.map.strongroom = { x: 4, y: 1, relics: ['ash_cloak', 'iron_charm', 'bone_ring'], taken: null };
+        s.player.x = 2;
+        s.player.y = 5;
+        Engine.recomputeFov(s);
+        // Far tap on either bars row or back row walks right in front of the bars
+        var walkBars = Touch.planTap(s, 5, 1);
+        eq(walkBars.kind, 'walk', 'far tap on bars walks');
+        eq(walkBars.path[walkBars.path.length - 1].x + ',' + walkBars.path[walkBars.path.length - 1].y, '5,2', 'arrives in front of bars');
+        var walkBack = Touch.planTap(s, 6, 0);
+        eq(walkBack.kind, 'walk', 'far tap on upper alcove walks');
+        eq(walkBack.path[walkBack.path.length - 1].x + ',' + walkBack.path[walkBack.path.length - 1].y, '6,2', 'arrives in front of column');
+        // Once standing in front of any column of the bars, tapping any strongroom tile steps north and opens it
+        s.player.x = 4;
+        s.player.y = 2;
+        var openTap = Touch.planTap(s, 7, 0);
+        eq(openTap.kind + openTap.dx + openTap.dy, 'step0-1', 'tap bars from in front steps north');
+        var res = Engine.stepTurn(s, { type: 'move', dx: openTap.dx, dy: openTap.dy });
+        eq(res.acted, false, 'opening takes no turn');
+        eq(s.status, 'strongroom', 'strongroom opened');
+      }
     }
   ];
 

@@ -738,7 +738,7 @@
           return;
         }
         var card = ev.target.closest('.perk-card, .shop-item-btn');
-        if (!card || card.disabled) {
+        if (!card || card.disabled || card.hasAttribute('data-strongroom-shelf')) {
           disarm();
           return;
         }
