@@ -3817,7 +3817,7 @@
     // Animation loop (non-blocking)
     function tick(now) {
       var onTitle = !els.titleOverlay.classList.contains('hidden');
-      NS.Sound.setTrack(NS.Sound.trackFor(state, onTitle, state ? NS.Engine.getCurrentArea(state) : null));
+      NS.Sound.setTrack(NS.Sound.trackFor(state, onTitle, state ? NS.Engine.getCurrentArea(state) : null), state ? state.floor : 0);
       if (state) {
         renderer.render(state, now, currentLang, {
           showMinimap: showMinimap && !(phone && phone.isOn()),

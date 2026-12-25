@@ -75,6 +75,20 @@
       }
     },
     {
+      name: 'Sound: footsteps, and a background for each place',
+      run: function () {
+        assert(names([], { type: 'move' }, true) === 'step', 'walking');
+        assert(names([], { type: 'move' }, false) === '', 'bumping a wall');
+        assert(names([{ type: 'player_attack', monsterId: 'a' }], { type: 'move' }, true) === 'clank', 'attack, no step');
+        assert(names([{ type: 'descend' }], { type: 'move' }, true) === 'stairs', 'stairs');
+        assert(Sound.placeFor('boss', 5) === 'dungeon' && Sound.placeFor('boss', 9) === 'marsh' && Sound.placeFor('boss', 12) === 'forest', 'boss floors');
+        assert(Sound.placeFor('village', 5) === 'village' && Sound.placeFor('title', 0) === null && Sound.placeFor(null, 3) === null, 'others');
+        ['dungeon', 'marsh', 'forest', 'village'].forEach(function (k) {
+          assert(Sound.AMBIENCE[k] && Sound.placeFor(k, 1) === k, k);
+        });
+      }
+    },
+    {
       name: 'Sound: N key, saved settings and both languages',
       run: function () {
         ['title', 'playing', 'village', 'end'].forEach(function (s) {

@@ -79,7 +79,7 @@ function create(ctx,dest){
   h:(t,d,f,v)=>voice(music,{type:'noise',t,d:.03,v:v*.18,pluck:1,cut:['highpass',6000]}),
   b:(t,d,f,v)=>voice(music,{type:'sine',f:190,f2:520,t,d:.09,v:v*.45,pluck:1})};
  const note=(e,t)=>INST[e.i](t,e.d,hz(e.n),e.v);
- let k=1;const BOOST={sword:1.8,crossbow:3.2,fire:1.7,hurt:2.8,kill:2.6,item:1.7,silver:2.2,stairs:2.2,clank:5,slash:1.6,chain:2.4,volley:2.6,ring:1.5,reload:1.6,swap:5,boom:1.5,aim:1.6,click:2.5};const V=o=>voice(fx,{...o,v:o.v*k});const hit=(n,t)=>{k=BOOST[n]||1;FX[n](t);};
+ let k=1;const BOOST={sword:1.8,crossbow:3.2,fire:1.7,hurt:2.8,kill:2.6,item:1.7,silver:2.2,stairs:2.2,clank:5,slash:1.6,chain:2.4,volley:2.6,ring:1.5,reload:1.6,swap:5,boom:1.5,aim:1.6,click:2.5,step:1.8,step_marsh:1.8};const V=o=>voice(fx,{...o,v:o.v*k});const hit=(n,t)=>{k=BOOST[n]||1;FX[n](t);};
  const FX={
   sword:t=>{V({type:'noise',t,d:.07,v:.35,pluck:1,cut:['bandpass',4500,900]});V({f:210,f2:70,t:t+.05,d:.08,v:.3,pluck:1});},
   crossbow:t=>{V({f:900,f2:160,t,d:.06,v:.25,pluck:1});V({type:'noise',t:t+.02,d:.16,v:.25,pluck:1,cut:['bandpass',2500,700]});},
@@ -105,13 +105,54 @@ function create(ctx,dest){
   levelup:t=>[67,71,74,79].forEach((n,i)=>V({f:hz(n),t:t+i*.07,d:i===3?.4:.07,v:.15,pluck:1,r:.2})),
   click:t=>V({f:700,f2:520,t,d:.025,v:.1,pluck:1}),
   relic:t=>[62,66,69,74,78,81].forEach((n,i)=>V({type:'triangle',f:hz(n),t:t+i*.08,d:i===5?.7:.15,v:.26,pluck:1,r:.3})),
-  death:t=>[62,61,58,50].forEach((n,i)=>V({type:'sawtooth',f:hz(n),t:t+i*.24,d:i===3?1:.22,v:.24,pluck:i===3,cut:['lowpass',1300]}))};
+  death:t=>[62,61,58,50].forEach((n,i)=>V({type:'sawtooth',f:hz(n),t:t+i*.24,d:i===3?1:.22,v:.24,pluck:i===3,cut:['lowpass',1300]})),
+  step:t=>{V({type:'noise',t,d:.05,v:.16,pluck:1,cut:['bandpass',700,350]});V({type:'sine',f:110,f2:60,t,d:.04,v:.1,pluck:1});},
+  step_marsh:t=>{V({type:'noise',t,d:.09,v:.14,a:.01,pluck:1,cut:['lowpass',1600,300]});V({type:'sine',f:180,f2:420,t:t+.02,d:.05,v:.07,pluck:1});},
+  step_forest:t=>[0,.035].forEach(x=>V({type:'noise',t:t+x,d:.03,v:.13,pluck:1,cut:['highpass',2200]})),
+  splash:t=>{V({type:'noise',t,d:.5,v:.4,a:.04,pluck:1,cut:['lowpass',3000,250]});V({type:'sine',f:140,f2:60,t,d:.25,v:.25,pluck:1});},
+  hiss:t=>V({type:'noise',t,d:.6,v:.22,a:.12,pluck:1,cut:['highpass',3500]}),
+  summon:t=>[45,51,57].forEach((n,i)=>V({type:'sawtooth',f:hz(n),f2:hz(n+1),t:t+i*.08,d:.3,v:.16,a:.05,pluck:1,cut:['lowpass',1200]}))};
+ // The bed under each place: a low drone, moving air, and now and then a crackle or a drip
+ let bed=null;
+ function makeBed(name,t){
+  const a=AMBIENCE[name],g=G(0),src=[];let s2=11,next=t+.5;const rnd=()=>(s2=(s2*16807)%2147483647)/2147483647;
+  g.connect(fxVol);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.4,t+1.2);
+  [-4,4].forEach(det=>{const o=ctx.createOscillator(),v=G(a.drone[1]);o.type='triangle';o.frequency.value=a.drone[0];o.detune.value=det;o.connect(v);v.connect(g);src.push(o);});
+  const n=ctx.createBufferSource(),q=ctx.createBiquadFilter(),v=G(a.air[1]);n.buffer=nb;n.loop=true;q.type='lowpass';q.frequency.value=a.air[0];n.connect(q);q.connect(v);v.connect(g);src.push(n);
+  src.forEach(o=>o.start(t));
+  const schedule=until=>{while(next<until){
+    if(a.pop==='crackle'){const c=1+Math.floor(rnd()*4);for(let i=0;i<c;i++)voice(g,{type:'noise',t:next+i*(.02+rnd()*.07),d:.012,v:.04+rnd()*.07,pluck:1,r:.02,cut:['highpass',1800+rnd()*2500]});}
+    else{const f=500+rnd()*500;voice(g,{type:'sine',f,f2:f*1.9,t:next,d:.07,v:.05+rnd()*.04,pluck:1,r:.12});}
+    next+=a.every*(.4+rnd()*1.2);}};
+  return {g,src,schedule};
+ }
+ let bedTimer=null;
+ function ambience(name){
+  clearInterval(bedTimer);bedTimer=null;
+  if(bed){const old=bed,t=ctx.currentTime;old.g.gain.cancelScheduledValues(t);old.g.gain.setTargetAtTime(0,t,.15);old.src.forEach(o=>o.stop(t+.8));setTimeout(()=>old.g.disconnect(),1000);bed=null;}
+  if(!AMBIENCE[name])return;
+  bed=makeBed(name,ctx.currentTime+.05);
+  const step=()=>bed.schedule(ctx.currentTime+.6);step();bedTimer=setInterval(step,150);
+ }
  let timer=null;
  function stop(){clearInterval(timer);timer=null;const t=ctx.currentTime;music.gain.cancelScheduledValues(t);music.gain.setTargetAtTime(0,t,.03);const old=[...live];setTimeout(()=>old.forEach(o=>{try{o.stop();}catch(e){}}),150);}
  function play(name){stop();const c=compile(TRACKS[name]);let i=0,base=ctx.currentTime+.3;music.gain.setValueAtTime(.42,base-.02);
   const step=()=>{while(base+c.ev[i].t<ctx.currentTime+.6){const at=base+c.ev[i].t;if(at>=ctx.currentTime)note(c.ev[i],at);if(++i===c.ev.length){i=0;base+=c.length;}}};
   step();timer=setInterval(step,120);}
- return {play,stop,sfx:(n,wait)=>hit(n,ctx.currentTime+.02+(wait||0)),setVolumes:(m,f)=>{musicVol.gain.value=m;fxVol.gain.value=f;},names:Object.keys(FX),out,renderAll:(n,t=0)=>{const c=compile(TRACKS[n]);c.ev.forEach(e=>note(e,t+e.t));},sfxAt:hit};
+ return {play,stop,ambience,renderAmbience:(n,dur)=>makeBed(n,0).schedule(dur),sfx:(n,wait)=>hit(n,ctx.currentTime+.02+(wait||0)),setVolumes:(m,f)=>{musicVol.gain.value=m;fxVol.gain.value=f;},names:Object.keys(FX),out,renderAll:(n,t=0)=>{const c=compile(TRACKS[n]);c.ev.forEach(e=>note(e,t+e.t));},sfxAt:hit};
+}
+
+// drone: [Hz, level]; air: [lowpass Hz, level]; pop: what breaks the quiet, about every N seconds
+const AMBIENCE = {
+ dungeon:{drone:[55,.07],air:[260,.05],pop:'crackle',every:1.1},
+ marsh:{drone:[49,.07],air:[500,.05],pop:'drip',every:1.8},
+ forest:{drone:[65,.045],air:[900,.06],pop:'crackle',every:.7},
+ village:{drone:[73,.025],air:[350,.03],pop:'crackle',every:.5}
+};
+// Which bed and which footstep a place has; a boss floor keeps its own area's
+function placeFor(track, floor) {
+ if (track === 'boss') return floor >= 10 ? 'forest' : floor >= 6 ? 'marsh' : 'dungeon';
+ return AMBIENCE[track] ? track : null;
 }
 
 // ---- Which sound goes with what happened in a turn (pure, no audio needed) ----
@@ -120,12 +161,13 @@ const EVENT_SFX = {
  slinger_aim:'aim', toad_aim:'aim', bounty_aim:'aim', wisp_mark:'aim',
  root_warn:'warning', ferry_hook_aim:'warning', flood_warn:'warning', smith_slam_warn:'warning', smith_shackle_aim:'warning',
  root_snap:'boom', gas_explode:'boom', wisp_burst:'boom', smith_slam:'boom', trough_burst:'boom',
- bell_ring:'bell', boss_phase2:'roar'
+ bell_ring:'bell', boss_phase2:'roar',
+ grass_ignite:'fire', flood_resolve:'splash', gas_rise:'hiss', summon:'summon'
 };
 // What the player did sounds at once; what the monsters answer comes a moment later.
 const DELAY = {hurt:.12, aim:.2, warning:.2, boom:.1, bell:.15, roar:.25, kill:.06, relic:.3, item:.05, levelup:.25, death:.2};
 // Quiet things give way when a lot happens in one turn.
-const ORDER = ['death','relic','warning','roar','hurt','boom','bell','levelup','kill','ring','slash','volley','chain','fire','crossbow','clank','sword','stairs','aim','potion','item','reload','swap'];
+const ORDER = ['death','relic','warning','roar','hurt','boom','splash','summon','hiss','bell','levelup','kill','ring','slash','volley','chain','fire','crossbow','clank','sword','stairs','aim','potion','item','reload','swap','step'];
 const MAX_PER_TURN = 5;
 function soundsForTurn(events, action, acted) {
  const got = new Set(), list = events || [];
@@ -141,6 +183,7 @@ function soundsForTurn(events, action, acted) {
   else if (e.type === 'pickup') got.add(e.itemType === 'gear' ? 'relic' : 'item');
  });
  if (acted && action) {
+  if (action.type === 'move' && !got.has('sword') && !got.has('clank') && !got.has('stairs')) got.add('step');
   if (action.type === 'potion') got.add('potion');
   if (action.type === 'oil') got.add('swap');
   if (action.type === 'crossbow' && !got.has('crossbow')) got.add('reload');
@@ -161,11 +204,13 @@ function trackFor(state, onTitle, area) {
 }
 
 // ---- The game's one player. Browsers allow sound only after a click or key press. ----
-let ctx = null, synth = null, want = null, playing = null, settings = {on:true, volume:100, music:60, fx:60};
+let ctx = null, synth = null, want = null, playing = null, place = null, bedded = null, settings = {on:true, volume:100, music:60, fx:60};
 const level = v => (v / 60) * (settings.volume / 100);
 function apply() {
  if (!synth) return;
  synth.setVolumes(settings.on ? level(settings.music) : 0, settings.on ? level(settings.fx) : 0);
+ const air = settings.on && settings.fx > 0 && settings.volume > 0 ? place : null;
+ if (air !== bedded) { bedded = air; synth.ambience(air); }
  const next = settings.on && settings.music > 0 && settings.volume > 0 ? want : null;
  if (next === playing) return;
  playing = next;
@@ -181,12 +226,15 @@ function unlock() {
  } catch (err) { ctx = synth = null; }
 }
 function setSettings(next) { settings = {on:!!next.on, volume:next.volume, music:next.music, fx:next.fx}; apply(); }
-function setTrack(name) { if (name !== want) { want = name; apply(); } }
+function setTrack(name, floor) {
+ const next = placeFor(name, floor);
+ if (name !== want || next !== place) { want = name; place = next; apply(); }
+}
 function sfx(name, wait) { if (synth && settings.on && settings.fx > 0 && ctx.state === 'running') synth.sfx(name, wait); }
-function playTurn(events, action, acted) { soundsForTurn(events, action, acted).forEach(x => sfx(x.name, x.wait)); }
+function playTurn(events, action, acted) { soundsForTurn(events, action, acted).forEach(x => sfx(x.name === 'step' && (place === 'marsh' || place === 'forest') ? 'step_' + place : x.name, x.wait)); }
 function onHidden(hidden) { if (!ctx) return; if (hidden) ctx.suspend(); else if (settings.on) ctx.resume(); }
 
-NS.Sound = {create, compile, TRACKS, EVENT_SFX, DELAY, ORDER, MAX_PER_TURN, soundsForTurn, trackFor, unlock, setSettings, setTrack, sfx, playTurn, onHidden,
- debug: () => ({want, playing, state: ctx ? ctx.state : 'none', settings})};
+NS.Sound = {create, compile, TRACKS, AMBIENCE, placeFor, EVENT_SFX, DELAY, ORDER, MAX_PER_TURN, soundsForTurn, trackFor, unlock, setSettings, setTrack, sfx, playTurn, onHidden,
+ debug: () => ({want, playing, place, bedded, state: ctx ? ctx.state : 'none', settings})};
 if (typeof module !== 'undefined' && module.exports) module.exports = NS.Sound;
 })(typeof globalThis !== 'undefined' ? globalThis : window);
