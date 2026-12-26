@@ -455,6 +455,26 @@
     };
   }
 
+  // ---- Which controls ----
+
+  var MODES = ['touch', 'stick', 'both'];
+
+  // From what is stored. `ask` until a choice has been made; players from before the choice keep what
+  // they had marked (the stick turned off meant touch) and their side.
+  function readControls(mode, side) {
+    var chosen = MODES.indexOf(mode) !== -1;
+    return {
+      mode: chosen ? mode : side === 'off' ? 'touch' : 'both',
+      side: side === 'right' ? 'right' : 'left',
+      ask: !chosen
+    };
+  }
+
+  // With the joystick alone a tap on the map never moves or strikes; looking at a monster stays
+  function tapAllowed(mode, kind) {
+    return mode !== 'stick' || kind === 'inspect';
+  }
+
   // ---- Buttons ----
 
   // 'act' now, 'aim' first, or 'arm' (tap again). Whatever spends an item or stamina takes two taps;
@@ -651,6 +671,9 @@
 
   NS.Touch = {
     CONFIG: CONFIG,
+    MODES: MODES,
+    readControls: readControls,
+    tapAllowed: tapAllowed,
     dangerAt: dangerAt,
     planTap: planTap,
     planStep: planStep,

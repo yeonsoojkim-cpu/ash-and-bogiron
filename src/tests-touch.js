@@ -590,6 +590,73 @@
         f.up(2, wait, 3000);
         eq(f.echo(wait, true, 3500), false, 'a much later click is a real one');
       }
+    },
+    {
+      name: 'Controls: asked until chosen, earlier stick settings carry over, the joystick alone never moves on a tap',
+      run: function () {
+        var c = Touch.readControls(null, null);
+        eq(c.ask + ' ' + c.mode + ' ' + c.side, 'true both left', 'first visit');
+        c = Touch.readControls(null, 'right');
+        eq(c.ask + ' ' + c.mode + ' ' + c.side, 'true both right', 'a player with the stick on the right');
+        c = Touch.readControls(null, 'off');
+        eq(c.ask + ' ' + c.mode + ' ' + c.side, 'true touch left', 'a player who had turned the stick off');
+        Touch.MODES.forEach(function (mode) {
+          c = Touch.readControls(mode, 'right');
+          eq(c.ask + ' ' + c.mode + ' ' + c.side, 'false ' + mode + ' right', 'chosen: ' + mode);
+          ['attack', 'step', 'walk', 'confirm', 'refuse'].forEach(function (kind) {
+            eq(Touch.tapAllowed(mode, kind), mode !== 'stick', mode + ' ' + kind);
+          });
+          eq(Touch.tapAllowed(mode, 'inspect'), true, mode + ' may always look');
+        });
+      }
+    },
+    {
+      name: 'Controls wording: each way of moving has its own lines in both languages, and no key names',
+      run: function () {
+        var byMode = PhoneText.BY_MODE;
+        Object.keys(byMode).forEach(function (mode) {
+          eq(Object.keys(byMode[mode].en).sort().join(), Object.keys(byMode[mode].ko).sort().join(), mode + ' keys');
+          Object.keys(byMode[mode].en).forEach(function (key) {
+            ['en', 'ko'].forEach(function (lang) {
+              ok(I18n.STRINGS[lang][key] !== undefined, mode + ' replaces a real line: ' + key);
+            });
+          });
+        });
+        try {
+          PhoneText.mode('stick');
+          ok(PhoneText.adapt('en', 'tut.step.0', 'x').indexOf('joystick') !== -1, 'joystick lesson');
+          PhoneText.mode('touch');
+          ok(!/stick/i.test(PhoneText.adapt('en', 'tut.step.0', 'x')), 'touch lesson names no stick');
+          PhoneText.mode('both');
+          eq(PhoneText.adapt('en', 'tut.step.0', 'x'), PhoneText.TOUCH.en['tut.step.0'], 'both');
+        } finally {
+          PhoneText.mode('both');
+        }
+      }
+    },
+    {
+      name: 'Phone drawing: no more pixels than the screen has; a computer keeps its sharpness',
+      run: function () {
+        var had = Object.prototype.hasOwnProperty.call(globalThis, 'devicePixelRatio');
+        var old = globalThis.devicePixelRatio;
+        try {
+          globalThis.devicePixelRatio = 2.625;
+          var canvas = { width: 0, height: 0, getContext: function () { return { setTransform: function () {} }; } };
+          var r = Renderer.createRenderer(canvas);
+          r.setView(451, 560, 0, 0, 2.4);
+          eq(canvas.width + 'x' + canvas.height, '1090x1353', 'folded phone');
+          eq((canvas.width / 451 * 48).toFixed(0), '116', 'a tile is a whole number of pixels');
+          r.setView(750, 500, 0, 0, 4);
+          eq(canvas.width, 2250, 'never finer than before');
+          r.setView(678, 608, 0, 0, 2.842);
+          eq(canvas.width, 2034, 'a saving too small to be worth an odd scale');
+          r.setView(864, 528, 0, 0);
+          eq(canvas.width, 2592, 'no limit given');
+        } finally {
+          if (had) globalThis.devicePixelRatio = old;
+          else delete globalThis.devicePixelRatio;
+        }
+      }
     }
   ];
 

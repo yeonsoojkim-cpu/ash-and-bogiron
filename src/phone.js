@@ -8,8 +8,8 @@
   var Touch = NS.Touch;
   var ZOOM_KEY = 'ash_bogiron_phone_zoom_v1';
   var ZOOMS = [0.82, 1, 1.22];
-  var STICK_KEY = 'ash_bogiron_phone_stick_v1';
-  var STICKS = ['left', 'right', 'off'];
+  var STICK_KEY = 'ash_bogiron_phone_stick_v1'; // which side the joystick sits on
+  var CONTROLS_KEY = 'ash_bogiron_phone_controls_v1'; // touch, stick or both; unset until the player chooses
   var BACK_DEPTH = 3; // spare history entries, so back works several times without a tap in between
   var SETTLE_MS = 450; // a screen that just appeared ignores the tap meant for the one before
   var TILE_PAD = 3;
@@ -40,7 +40,8 @@
     var zoom = 1;
     var gesture = Touch.createGesture();
     var stick = Touch.createStick();
-    var stickSide = 'left';
+    var controls = Touch.readControls(null, null); // { mode, side, ask }
+    var chooser = null;
     var stickLook = '';
     var second = Touch.createSecondFinger();
     var pressed = null; // map tile under the finger
@@ -62,8 +63,7 @@
     try {
       var savedZoom = parseInt(root.localStorage.getItem(ZOOM_KEY), 10);
       if (ZOOMS[savedZoom]) zoom = savedZoom;
-      var savedStick = root.localStorage.getItem(STICK_KEY);
-      if (STICKS.indexOf(savedStick) !== -1) stickSide = savedStick;
+      controls = Touch.readControls(root.localStorage.getItem(CONTROLS_KEY), root.localStorage.getItem(STICK_KEY));
     } catch (err) {
       // Storage may be blocked; the normal size is fine
     }
@@ -213,11 +213,77 @@
       move(document.querySelector('.scroll-card .scroll-inner'), b.pane.gear);
       move(byId('legend-bar').closest('.card'), b.pane.map);
       NS.PhoneText.use(true);
+      NS.PhoneText.mode(controls.mode);
       api.relabel();
       relabel();
       resize();
       refreshHud();
       fillBack();
+      if (controls.ask) askControls();
+    }
+
+    // ---- Choosing the controls ----
+
+    function save(key, value) {
+      try {
+        root.localStorage.setItem(key, value);
+      } catch (err) {
+        // Keeps for this visit only
+      }
+    }
+
+    function setMode(mode) {
+      controls.mode = mode;
+      controls.ask = false;
+      save(CONTROLS_KEY, mode);
+      walk = null;
+      stick.drop();
+      NS.PhoneText.mode(mode);
+      api.relabel();
+      fitView();
+    }
+
+    // Asked once: on a first visit, and once of players who were here before the choice existed
+    function askControls() {
+      var shown = now();
+      chooser = el(
+        'div',
+        'ph-choose',
+        '<div class="ph-choose-box" role="dialog" aria-modal="true" aria-labelledby="ph-choose-title">' +
+          '<h2 id="ph-choose-title" data-ph-text="choose_title"></h2>' +
+          Touch.MODES.map(function (mode) {
+            return (
+              '<button type="button" class="btn' + (mode === controls.mode ? ' btn-primary' : '') + '" data-mode="' + mode + '">' +
+              '<strong data-ph-text="ctl_' + mode + '"></strong><small data-ph-text="ctl_' + mode + '_desc"></small></button>'
+            );
+          }).join('') +
+          '<p data-ph-text="choose_note"></p>' +
+          '<button type="button" class="btn ph-choose-lang" data-lang></button></div>'
+      );
+      chooser.addEventListener('click', function (ev) {
+        var b = ev.target.closest('button');
+        if (!b || now() - shown < SETTLE_MS) return; // a tap meant for the screen underneath
+        if (b.hasAttribute('data-lang')) return byId('lang-toggle-top').click();
+        setMode(b.getAttribute('data-mode'));
+        closeChooser();
+        quietUntil = now() + 250;
+      });
+      document.body.appendChild(chooser);
+      labelChooser();
+    }
+
+    // Each language is shown by its own name
+    function labelChooser() {
+      if (!chooser) return;
+      Array.prototype.forEach.call(chooser.querySelectorAll('[data-ph-text]'), function (n) {
+        n.textContent = t(n.getAttribute('data-ph-text'));
+      });
+      chooser.querySelector('[data-lang]').textContent = api.getLang() === 'ko' ? 'English' : '한국어';
+    }
+
+    function closeChooser() {
+      if (chooser) chooser.remove();
+      chooser = null;
     }
 
     function turnOff() {
@@ -225,6 +291,7 @@
       stopAll();
       stick.drop();
       closeSheet();
+      closeChooser();
       moved.reverse().forEach(function (m) {
         m.mark.parentNode.replaceChild(m.node, m.mark);
       });
@@ -246,6 +313,7 @@
       Array.prototype.forEach.call(document.querySelectorAll('[data-ph-text]'), function (n) {
         n.textContent = t(n.getAttribute('data-ph-text'));
       });
+      labelChooser();
       if (sheet) openSheet(sheet);
     }
 
@@ -276,11 +344,12 @@
       // Notices lie over the top of the view: let the map slide down from under them
       var pad = Math.round(((state && state.isTutorial ? 128 : 50) * NS.Renderer.TILE_SIZE) / view.tile);
       // The same at the bottom for the stick, so the hunter never stands under it. The boss's bar goes below it.
-      var hasStick = stickSide !== 'off';
+      var hasStick = controls.mode !== 'touch';
       var size = Touch.stickSize(w, h, view.tile);
       var lift = bossHere(state) ? Math.round(view.tile) + 4 : 8;
       var padLow = hasStick ? Math.round(((size + lift + 4) * NS.Renderer.TILE_SIZE) / view.tile) : 0;
-      var fit = [view.w, view.h, pad, padLow, stickSide].join();
+      var pixels = (w * (root.devicePixelRatio || 1)) / view.w;
+      var fit = [view.w, view.h, pad, padLow, hasStick, controls.side, pixels].join();
       if (fit === lastFit) return;
       lastFit = fit;
       gesture.cancel();
@@ -288,11 +357,11 @@
       walk = null;
       stick.drop();
       built.stick.classList.toggle('hidden', !hasStick);
-      built.frame.classList.toggle('stick-left', stickSide === 'left');
-      built.frame.classList.toggle('stick-right', stickSide === 'right');
+      built.frame.classList.toggle('stick-left', controls.side === 'left');
+      built.frame.classList.toggle('stick-right', controls.side === 'right');
       built.frame.style.setProperty('--stick', size + 'px');
       built.frame.style.setProperty('--stick-lift', lift + 'px');
-      api.renderer.setView(view.w, view.h, pad, padLow);
+      api.renderer.setView(view.w, view.h, pad, padLow, pixels);
     }
 
     function bossHere(state) {
@@ -628,6 +697,10 @@
 
     function tapTile(tile) {
       var plan = Touch.planTap(api.getState(), tile.x, tile.y);
+      if (!Touch.tapAllowed(controls.mode, plan.kind)) {
+        if (plan.kind !== 'none') say(t('tap_off'));
+        return;
+      }
       if (plan.kind === 'confirm') {
         var text = plan.reason === 'long' ? t('long_walk', { turns: plan.turns }) : t('danger_' + plan.reason);
         if (!confirmTap('tile ' + tile.x + ',' + tile.y, text, { tiles: [tile] })) return;
@@ -811,7 +884,8 @@
         '<div class="ph-pair">' + menuRow('help', t('menu_help')) + menuRow('bestiary', t('menu_bestiary')) + '</div>' +
         '<div class="ph-pair">' + menuRow('sound', t('menu_sound', { state: t(soundOn ? 'on' : 'off') })) + menuRow('lang', otherLang) + '</div>' +
         '<div class="ph-pair">' + menuRow('effects', t('menu_effects', { mode: api.t('title.effects_' + vis.mode) })) + menuRow('motion', t('menu_motion', { state: t(vis.reducedMotion ? 'on' : 'off') })) + '</div>' +
-        '<div class="ph-pair">' + menuRow('zoom', t('menu_zoom', { size: t('zoom_' + zoom) })) + menuRow('stick', t('menu_stick', { side: t('stick_side_' + stickSide) })) + '</div>' +
+        '<div class="ph-pair">' + menuRow('zoom', t('menu_zoom', { size: t('zoom_' + zoom) })) + menuRow('controls', t('menu_controls', { mode: t('ctl_' + controls.mode) })) + '</div>' +
+        (controls.mode === 'touch' ? '' : menuRow('stick', t('menu_stick', { side: t('stick_side_' + controls.side) }))) +
         (canFull ? menuRow('full', t('menu_full')) : '') +
         menuRow('title', t(isTutorial ? 'menu_tut_btn' : 'menu_title_btn')) +
         (isTutorial ? '' : '<p class="ph-note">' + api.escapeHtml(t('menu_saved')) + '</p>');
@@ -851,13 +925,13 @@
         resize();
         fillMenu();
       },
+      controls: function () {
+        setMode(Touch.MODES[(Touch.MODES.indexOf(controls.mode) + 1) % Touch.MODES.length]);
+        fillMenu();
+      },
       stick: function () {
-        stickSide = STICKS[(STICKS.indexOf(stickSide) + 1) % STICKS.length];
-        try {
-          root.localStorage.setItem(STICK_KEY, stickSide);
-        } catch (err) {
-          // Keeps for this visit only
-        }
+        controls.side = controls.side === 'left' ? 'right' : 'left';
+        save(STICK_KEY, controls.side);
         fitView();
         fillMenu();
       },
