@@ -878,6 +878,10 @@
         assertEqual(st.areaIndex, 2, 'Area index is 2');
         assertEqual(st.status, 'shrine2', 'The Ash Altar opens on arrival');
         assertEqual(Engine.chooseShrine2(st, 2).ok, true, 'Altar choice');
+        // XP owed from the boss is paid out here, one level after another
+        assertEqual(st.status, 'levelup', 'The levels owed come after the altar');
+        while (st.status === 'levelup') Engine.choosePerk(st, 0);
+        assertEqual(st.player.xp < st.player.nextXp, true, 'No level left owing');
         assertEqual(st.status, 'playing', 'Play goes on after the altar');
 
         // Jump to Floor 12, slay Smith -> final victory & 3-boss merit

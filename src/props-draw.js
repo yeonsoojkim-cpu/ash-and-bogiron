@@ -139,8 +139,16 @@
     });
   }
 
+  // A piece of the camp's own picture, if it has loaded
+  function campPiece(ctx, name, x, y, scale, lit) {
+    var S = NS.Sprites;
+    if (!S || !S.isReady(name)) return false;
+    S.drawSingleSprite(ctx, name, x, y, { backingScale: scale, alpha: lit ? 1 : 0.4 });
+    return true;
+  }
+
   // Trodden ground, a fire fed with wanted posters, and bedrolls around it
-  function drawCamp(ctx, state, camX, camY, now) {
+  function drawCamp(ctx, state, camX, camY, now, scale) {
     var r = state.map.camp;
     var mx = r.x + (r.w >> 1);
     var my = r.y + (r.h >> 1);
@@ -154,7 +162,9 @@
       g.addColorStop(1, 'rgba(96,72,48,0)');
       ctx.fillStyle = g;
       ctx.fillRect(px - 16, py - 16, 80, 80);
-      if (x === mx && y === my) {
+      if (x === mx && y === my && campPiece(ctx, 'p_campfire', px + 24, py + 42, scale, lit)) {
+        if (lit) glow(ctx, px + 24, py + 24, 70, '255,140,54', 0.26 + 0.05 * Math.sin(now * 0.011));
+      } else if (x === mx && y === my) {
         ctx.fillStyle = '#1b1512';
         ctx.beginPath();
         ctx.ellipse(px + 24, py + 27, 17, 11, 0, 0, Math.PI * 2);
@@ -181,6 +191,10 @@
             ctx.fill();
           });
         }
+      } else if ((spot === 1 || spot === 6) && campPiece(ctx, 'p_bedroll', px + 24, py + 40, scale, lit)) {
+        // painted
+      } else if (spot === 4 && campPiece(ctx, 'p_poster', px + 22, py + 36, scale, lit)) {
+        // painted
       } else if (spot === 1 || spot === 6) {
         ctx.translate(px + 24, py + 26);
         ctx.rotate(spot === 1 ? 0.2 : -0.25);
@@ -244,7 +258,7 @@
     if (state.map.office) drawOffice(ctx, state, camX, camY, now, scale);
     if (state.map.house) drawHouse(ctx, state, camX, camY);
     if (state.map.chapel) drawChapel(ctx, state, camX, camY);
-    if (state.map.camp) drawCamp(ctx, state, camX, camY, now);
+    if (state.map.camp) drawCamp(ctx, state, camX, camY, now, scale);
   }
 
   // Everything standing: for the renderer's depth sorting
@@ -520,6 +534,8 @@
       ctx.ellipse(fx, fy - 2, 20, 8, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
+    if (name && lit && item.kind === 'candle') glow(ctx, fx, fy - 30, 58, '255,190,96', 0.36);
+    if (name && lit && item.kind === 'trapdoor') glow(ctx, fx, fy - 14, 70, '255,140,54', reduced ? 0.3 : 0.27 + 0.08 * Math.sin(now * 0.003));
     if (name) {
       NS.Sprites.drawSingleSprite(ctx, name, fx, fy, {
         backingScale: backingScale,

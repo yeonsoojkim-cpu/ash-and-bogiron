@@ -2301,7 +2301,7 @@
 
       els.xpText.textContent = t(state.isTutorial ? 'hud.level_only' : 'hud.xp_value', {
         level: p.level,
-        xp: p.xp,
+        xp: Math.min(p.xp, p.nextXp),
         nextXp: p.nextXp
       });
       els.xpFill.style.width = Math.max(0, Math.min(100, (p.xp / p.nextXp) * 100)) + '%';

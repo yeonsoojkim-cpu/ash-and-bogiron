@@ -684,7 +684,7 @@
       return {
         lines: [{ key: 'prop.trapdoor.rule', params: {} }],
         choices: [
-          { id: 'open', result: { key: 'prop.trapdoor.open.result', params: { hp: restHeal(state) } } },
+          { id: 'open', result: { key: restHeal(state) > 0 ? 'prop.trapdoor.open.result' : 'prop.trapdoor.open.result_full', params: { hp: restHeal(state) } } },
           { id: 'walk', result: { key: 'prop.trapdoor.walk.result', params: {} } }
         ]
       };

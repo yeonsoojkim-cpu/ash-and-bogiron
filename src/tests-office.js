@@ -86,6 +86,19 @@
       }
     },
     {
+      name: 'A boss owes every level it paid for, and they are taken on the next floor',
+      run: function () {
+        var s = killSmith({ trapdoor: true }).s;
+        s.player.xp = s.player.nextXp * 4;
+        Engine.stepTurn(s, { type: 'prop', index: 0 }); // down to floor 13
+        eq(s.status, 'levelup', 'owed on arriving');
+        var level = s.player.level;
+        while (s.status === 'levelup') Engine.choosePerk(s, 0);
+        ok(s.player.level > level, 'more than one level');
+        ok(s.player.xp < s.player.nextXp, 'nothing left over');
+      }
+    },
+    {
       name: 'Act IV: the trapdoor offers the way out with the same win, or a rest and floor 13',
       run: function () {
         var k = killSmith({ trapdoor: true });
@@ -96,7 +109,7 @@
         var lv = killSmith({ trapdoor: true }).s;
         lv.status = 'levelup';
         lv.pendingPerks = [NS.Content.PERKS[0]];
-        Engine.choosePerk(lv, 0);
+        while (lv.status === 'levelup') Engine.choosePerk(lv, 0); // the Smith's XP is owed too
         eq(lv.status, 'prop', 'and after a level-up');
         eq(k.s.status, 'prop', 'still there after a reload');
         Engine.stepTurn(k.s, { type: 'prop', index: 1 });
@@ -111,6 +124,7 @@
         d.player.hp = 20;
         d.player.toxicity = 60;
         d.player.stamina = 0;
+        d.player.xp = 0; // levels owed are tested above
         var gear = d.player.gear.slice().join();
         var res = Engine.stepTurn(d, { type: 'prop', index: 0 });
         ok(res.acted, 'opened');

@@ -1221,6 +1221,7 @@
       player.hp = Math.min(player.maxHp, player.hp + 6);
       addLog(state, 'log.level_no_perks', { level: player.level }, 'level');
       pushEvent(events, 'levelup', { level: player.level, perks: [], x: player.x, y: player.y });
+      checkLevelUp(state, events);
       return;
     }
     var picks = state.rng.shuffle(pool).slice(0, Math.min(3, pool.length));
@@ -1250,6 +1251,8 @@
     state.status = 'playing';
     addLog(state, 'log.perk_learned', { perkId: perk.id }, 'level');
     recomputeFov(state);
+    // A boss can owe several levels at once
+    checkLevelUp(state, []);
     Props.reopen(state);
     return { ok: true, perk: perk };
   }
@@ -3833,6 +3836,8 @@
     Office.onEnter(state, addLog);
     Ledger.onFloorEnter(state);
     if (Shrine2.shouldOfferShrine2(state)) Shrine2.openShrine2(state);
+    // Boss XP is earned on the way to a village; the level is taken on arriving (after the altar, if one is open)
+    checkLevelUp(state, []);
   }
 
   function chooseStrongroom(state, index) {
@@ -3864,6 +3869,7 @@
       }, 'good');
     }
     recomputeFov(state);
+    checkLevelUp(state, []);
     return res;
   }
 
