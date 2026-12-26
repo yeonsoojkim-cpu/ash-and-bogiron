@@ -224,7 +224,7 @@ function unlock() {
  if (!AC || !settings.on || (root.document && root.document.hidden)) return;
  try {
   if (!ctx) { ctx = new AC(); synth = create(ctx); }
-  if (ctx.state === 'suspended') { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); }
+  if (ctx.state !== 'running') { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); }
   apply();
  } catch (err) { ctx = synth = null; }
 }

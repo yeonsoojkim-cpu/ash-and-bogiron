@@ -180,23 +180,31 @@
     var paceLast = 0;
     var paceSum = 0;
     var paceCount = 0;
+    var paceMin = Infinity;
     var paceMap = null;
+    var appleTouch = !!(root && root.navigator && /iP(hone|ad|od)/.test(root.navigator.userAgent));
 
     function watchPace(now, map) {
       if (map !== paceMap) {
         paceMap = map;
         scaleDrop = paceSum = paceCount = 0;
+        paceMin = Infinity;
       }
       var gap = now - paceLast;
       paceLast = now;
       // Ignore pauses such as a hidden tab
       if (!(gap > 0 && gap < 250)) return;
       paceSum += gap;
+      paceMin = Math.min(paceMin, gap);
       paceCount++;
       if (paceCount < SLOW_FRAME_COUNT) return;
-      if (paceSum / paceCount > SLOW_FRAME_MS && backingScale > 1) scaleDrop++;
+      var mean = paceSum / paceCount;
+      // An iPhone in Low Power Mode shows every frame 1/30 s apart, however little there is to draw
+      var capped = appleTouch && paceMin > 29 && mean < 37;
+      if (mean > SLOW_FRAME_MS && !capped && backingScale > 1) scaleDrop++;
       paceSum = 0;
       paceCount = 0;
+      paceMin = Infinity;
     }
 
     // Offscreen copy of the marsh and forest ground; null where the browser can't make one

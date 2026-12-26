@@ -21,6 +21,30 @@
     return root.matchMedia('(pointer: coarse)').matches || (small && root.matchMedia('(any-pointer: coarse)').matches);
   }
 
+  // iPhone and iPad (an iPad asks as a Mac with a touch screen)
+  function isApple() {
+    var nav = root.navigator;
+    return /iP(hone|ad|od)/.test(nav.userAgent) || (/Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1);
+  }
+
+  function isInstalled() {
+    return root.navigator.standalone === true || root.matchMedia('(display-mode: standalone)').matches;
+  }
+
+  // Is there anything between the finger and the page that can really scroll or slide?
+  function canScroll(node) {
+    for (; node && node.nodeType === 1 && node !== document.body; node = node.parentNode) {
+      if (node.tagName === 'INPUT' && node.type === 'range') return true;
+      var tall = node.scrollHeight > node.clientHeight + 1;
+      var wide = node.scrollWidth > node.clientWidth + 1;
+      if (!tall && !wide) continue;
+      var style = root.getComputedStyle(node);
+      if (tall && /auto|scroll/.test(style.overflowY)) return true;
+      if (wide && /auto|scroll/.test(style.overflowX)) return true;
+    }
+    return false;
+  }
+
   function el(tag, cls, html) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -59,6 +83,7 @@
     var ignorePop = false;
     var newsShown = false;
     var offlineNews = false; // told once, during play, when nothing more urgent is on screen
+    var iosTip = null;
 
     try {
       var savedZoom = parseInt(root.localStorage.getItem(ZOOM_KEY), 10);
@@ -212,6 +237,12 @@
       move(byId('message-log'), b.pane.log);
       move(document.querySelector('.scroll-card .scroll-inner'), b.pane.gear);
       move(byId('legend-bar').closest('.card'), b.pane.map);
+      // In a Safari tab the player should know where the save lives before getting attached to it
+      if (isApple() && !isInstalled()) {
+        iosTip = iosTip || el('p', 'ph-note ph-ios-tip');
+        iosTip.setAttribute('data-ph-text', 'ios_home');
+        document.querySelector('#title-overlay .modal-box').appendChild(iosTip);
+      }
       NS.PhoneText.use(true);
       NS.PhoneText.mode(controls.mode);
       api.relabel();
@@ -297,6 +328,7 @@
       });
       moved = [];
       var b = built;
+      if (iosTip) iosTip.remove();
       [b.floor, b.top, b.prompt, b.stick, b.toast, b.sheet, b.info, b.util, b.wait].forEach(function (n) {
         n.remove();
       });
@@ -905,7 +937,8 @@
         (controls.mode === 'touch' ? '' : menuRow('stick', t('menu_stick', { side: t('stick_side_' + controls.side) }))) +
         (canFull ? menuRow('full', t('menu_full')) : '') +
         menuRow('title', t(isTutorial ? 'menu_tut_btn' : 'menu_title_btn')) +
-        (isTutorial ? '' : '<p class="ph-note">' + api.escapeHtml(t('menu_saved')) + '</p>');
+        (isTutorial ? '' : '<p class="ph-note">' + api.escapeHtml(t('menu_saved')) + '</p>') +
+        (isApple() ? '<p class="ph-note">' + api.escapeHtml(t('ios_sound') + (isInstalled() ? '' : ' ' + t('ios_home'))) + '</p>' : '');
     }
 
     var MENU = {
@@ -1026,6 +1059,30 @@
     document.addEventListener('contextmenu', function (ev) {
       if (on && !ev.target.closest('input')) ev.preventDefault();
     });
+
+    // ---- iOS Safari ----
+
+    // Safari ignores user-scalable=no, and still drags the whole page about where nothing can scroll
+    if (isApple()) {
+      ['gesturestart', 'gesturechange'].forEach(function (type) {
+        document.addEventListener(type, function (ev) {
+          if (on) ev.preventDefault();
+        });
+      });
+      document.addEventListener(
+        'touchmove',
+        function (ev) {
+          if (on && ev.cancelable && (ev.touches.length > 1 || !canScroll(ev.target))) ev.preventDefault();
+        },
+        { passive: false }
+      );
+      // Without a listener Safari never shows a button as pressed
+      document.addEventListener('touchstart', function () {}, { passive: true });
+      // The keyboard can leave the page pushed up after it closes
+      document.addEventListener('focusout', function () {
+        if (on) root.scrollTo(0, 0);
+      });
+    }
 
     // ---- Back button ----
 

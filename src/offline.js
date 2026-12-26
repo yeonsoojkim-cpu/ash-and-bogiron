@@ -31,7 +31,7 @@
   // Everything the open page is made of, so the worker can also drop files that are no longer used
   function listAll(doc) {
     var own = Array.prototype.map
-      .call(doc.querySelectorAll('script[src], link[rel="stylesheet"], link[rel="manifest"], link[rel="icon"]'), function (el) {
+      .call(doc.querySelectorAll('script[src], link[rel="stylesheet"], link[rel="manifest"], link[rel="icon"], link[rel="apple-touch-icon"]'), function (el) {
         return el.getAttribute('src') || el.getAttribute('href');
       })
       .concat(['index.html', 'assets/icons/icon-192.png', 'assets/icons/icon-512.png']);

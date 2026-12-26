@@ -944,6 +944,25 @@ html.phone #title-overlay .modal-box {
   padding: 10px 12px;
 }
 
+/* The computer styles pad this screen by its id, which outranks .overlay: add the safe areas here too */
+html.phone #title-overlay {
+  --title-x: 28px;
+  --title-y: 14px;
+  padding: calc(var(--title-y) + var(--sat)) max(var(--title-x), var(--sar) + 8px) calc(var(--title-y) + var(--sab))
+    max(var(--title-x), var(--sal) + 8px);
+}
+
+@media (max-height: 760px) {
+  html.phone #title-overlay {
+    --title-x: 24px;
+    --title-y: 8px;
+  }
+}
+
+.ph-ios-tip {
+  font-family: inherit;
+}
+
 /* Playing comes first on a phone; the notice and settings follow */
 html.phone #title-overlay .modal-box > * {
   order: 5;
@@ -961,6 +980,7 @@ html.phone #title-overlay .title-top-row { order: 6; justify-content: space-betw
 html.phone #title-overlay .contract-notice { order: 6; margin: 6px 0; }
 html.phone #title-overlay .seed-row { order: 7; }
 html.phone #title-overlay .best-line { order: 8; font-size: 12px; font-family: inherit; }
+html.phone #title-overlay .ph-ios-tip { order: 9; margin: 8px 0 0; }
 
 html.phone #title-overlay .title-actions {
   flex-direction: column-reverse;
@@ -1488,6 +1508,7 @@ html.phone.ph-roomy .overlay-cutscene:not(.is-intro) .cutscene-box {
 
 html.phone.ph-roomy .overlay-cutscene:not(.is-intro) .cutscene-portrait-frame {
   width: min(30vw, calc((100vh - 60px) * 0.75));
+  width: min(30vw, calc((100dvh - 60px) * 0.75)); /* Safari: 100vh ignores its own toolbar */
 }
 
 html.phone.ph-square .overlay-cutscene:not(.is-intro) .cutscene-box {

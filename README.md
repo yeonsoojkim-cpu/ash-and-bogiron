@@ -130,6 +130,7 @@ The same page switches to a phone layout when the main pointer is a finger. `?ph
 - **Menu**: help, bestiary, sound, language, tile size, full screen, back to the title.
 - **Back button**: closes what is open, then opens the menu. It never ends a run.
 - **Offline and install**: from an `https` address (or `localhost`) the game keeps a copy on the phone after the first visit and can be added to the home screen. The network always wins over the copy. Keep raising the `?v=` number in `index.html` at each release: browsers may hold an unchanged address for a few minutes.
+- **iPhone**: add it from Safari's Share button with *Add to Home Screen*. That copy has its own save, separate from Safari's, and iOS may erase a Safari tab's save after about a week without a visit. The ring/silent switch mutes the game. iPhone has no vibration or full-screen button in the browser. A plain `http` address on the home network has no offline copy.
 
 ## Running Tests
 

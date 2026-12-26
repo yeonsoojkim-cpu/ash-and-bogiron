@@ -3917,6 +3917,8 @@
       if (ev.pointerType !== 'touch') NS.Sound.unlock();
     }, true);
     window.addEventListener('pointerup', NS.Sound.unlock, true); // a finger may start sound only once it lifts
+    window.addEventListener('touchend', NS.Sound.unlock, true); // older iOS counts only these as the player's own tap
+    window.addEventListener('click', NS.Sound.unlock, true);
     window.addEventListener('keydown', NS.Sound.unlock, true);
     document.addEventListener('visibilitychange', function () {
       NS.Sound.onHidden(document.hidden);

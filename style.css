@@ -2810,6 +2810,7 @@ html[lang='ko'] .summary-val {
 .overlay-cutscene {
   z-index: 65;
   background: rgba(7, 5, 4, 0.84);
+  -webkit-backdrop-filter: blur(2px);
   backdrop-filter: blur(2px);
 }
 
