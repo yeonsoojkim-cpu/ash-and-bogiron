@@ -22,6 +22,8 @@
   var Elites = NS.Elites || (typeof require === 'function' ? require('./elites.js') : null);
   var Shrine2 = NS.Shrine2 || (typeof require === 'function' ? require('./shrine2.js') : null);
   var Strongroom = NS.Strongroom || (typeof require === 'function' ? require('./strongroom.js') : null);
+  var Props = NS.Props || (typeof require === 'function' ? require('./props.js') : null);
+  var Sites = NS.Sites || (typeof require === 'function' ? require('./sites.js') : null);
   var Ledger = NS.Ledger || (typeof require === 'function' ? require('./ledger.js') : null);
   var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
 
@@ -469,6 +471,7 @@
       if (m.isBoss) Curses.applyBossCurse(m, state);
     });
     Strongroom.applyToFloor(state, map, floor);
+    Props.applyToFloor(state, map, floor);
     return map;
   }
 
@@ -837,6 +840,7 @@
     if (
       MapGen.inBounds(startX, startY, w, h) &&
       MapGen.isDryTile(map.tiles[MapGen.idx(startX, startY, w)]) &&
+      !Props.solidAt(map, startX, startY) &&
       !itemAt(state, startX, startY) &&
       !(Ferryman && Ferryman.isTilePendingFlood(state, startX, startY))
     ) {
@@ -874,6 +878,7 @@
         if (!MapGen.isWalkableTile(map.tiles[ni])) continue;
         if (
           MapGen.isDryTile(map.tiles[ni]) &&
+          !Props.solidAt(map, nx, ny) &&
           !itemAt(state, nx, ny) &&
           !(Ferryman && Ferryman.isTilePendingFlood(state, nx, ny))
         ) {
@@ -2278,7 +2283,7 @@
         ? 'death.smith_melee'
         : monster.kind === 'ferryman'
           ? 'death.ferryman_melee'
-          : monster.kind === 'drowned' && monster.summoned
+          : monster.kind === 'drowned' && monster.summoned && state.map.ferrymanMeta
             ? 'death.ferryman_drowned'
             : 'death.monster';
     var rawAtk = typeof damageOverride === 'number' ? damageOverride : monster.atk;
@@ -2334,6 +2339,7 @@
         if (!canStepTileForMonster(monster, map.tiles[MapGen.idx(tx, ty, map.width)])) {
           return false;
         }
+        if (!monster.phaseWalls && Props.solidAt(map, tx, ty)) return false;
         if (ForestRules && !ForestRules.canMonsterEnterFire(monster, map, tx, ty)) {
           return false;
         }
@@ -3370,7 +3376,7 @@
     // First resolve any pending roots, bell ripples, and floods warned on prior turns
     resolvePendingRoots(state, events);
     if (state.status !== 'playing') return;
-    if (Ferryman) {
+    if (!Sites.beforeMonsters(state, events, getMarshHooks()) && Ferryman) {
       Ferryman.resolvePendingBells(state, events, getMarshHooks());
       Ferryman.resolvePendingFloods(state, events, getMarshHooks());
     }
@@ -3413,7 +3419,9 @@
 
   function runTurn(state, action) {
     var events = [];
-    if (state.status !== 'playing') {
+    // The card of a thing on the floor is open: choosing is the turn
+    var choosing = state.status === 'prop' && action.type === 'prop';
+    if (state.status !== 'playing' && !choosing) {
       return { acted: false, events: events };
     }
 
@@ -3424,7 +3432,10 @@
     var turnCost = 1;
     var wasBurning = ForestRules ? ForestRules.snapshotBurningTiles(map) : null;
 
-    if (action.type === 'move') {
+    if (choosing) {
+      if (!Props.choose(state, action.index, events, getMarshHooks())) return { acted: false, events: events };
+      acted = true;
+    } else if (action.type === 'move') {
       var dx = action.dx || 0;
       var dy = action.dy || 0;
       if (dx !== 0 || dy !== 0) {
@@ -3442,7 +3453,8 @@
         return { acted: false, events: events };
       } else if (
         MapGen.inBounds(nx, ny, map.width, map.height) &&
-        MapGen.isWalkableTile(map.tiles[MapGen.idx(nx, ny, map.width)])
+        MapGen.isWalkableTile(map.tiles[MapGen.idx(nx, ny, map.width)]) &&
+        !Props.solidAt(map, nx, ny)
       ) {
         if (MarshRules && MarshRules.tryBreakLatchesOnPlayerStep(state, events, getMarshHooks())) {
           acted = true;
@@ -3478,6 +3490,7 @@
       } else {
         // Barred front of the strongroom: reading the tags takes no turn
         if (Strongroom.isRoomTile(map, nx, ny)) Strongroom.open(state);
+        else Props.open(state, Props.solidAt(map, nx, ny));
         return { acted: false, events: events };
       }
     } else if (action.type === 'wait') {
@@ -3692,6 +3705,7 @@
       addLog(state, 'log.risky_forest_reward', { temper: reward.temper, oil: reward.oil, bolts: reward.fireBolts }, 'good');
     }
     if (state.map.strongroom) addLog(state, 'log.strongroom_here', {}, 'story');
+    Sites.onEnter(state, addLog);
     Ledger.onFloorEnter(state);
     if (Shrine2.shouldOfferShrine2(state)) Shrine2.openShrine2(state);
   }

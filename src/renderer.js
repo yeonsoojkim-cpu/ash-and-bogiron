@@ -6,6 +6,8 @@
   var DecorDraw = NS.DecorDraw || (typeof require === 'function' ? require('./decor-draw.js') : null);
   var Walk = NS.Walk || (typeof require === 'function' ? require('./walk.js') : null);
   var Visuals = NS.Visuals || (typeof require === 'function' ? require('./visuals.js') : null);
+  if (!NS.PropsDraw && typeof require === 'function') require('./props-draw.js');
+  if (!NS.Props && typeof require === 'function') require('./props.js');
 
   var LOGICAL_W = 864;
   var LOGICAL_H = 528;
@@ -7088,6 +7090,12 @@
         ctx.fillRect(ox + it.x * MINIMAP_TILE + 1, oy + it.y * MINIMAP_TILE + 1, 2, 2);
       }
 
+      NS.Props.list(map).forEach(function (thing) {
+        if (thing.used || !map.explored[thing.y * map.width + thing.x]) return;
+        ctx.fillStyle = '#f5d06b';
+        ctx.fillRect(ox + thing.x * MINIMAP_TILE, oy + thing.y * MINIMAP_TILE, MINIMAP_TILE, MINIMAP_TILE);
+      });
+
       for (var mi = 0; mi < map.monsters.length; mi++) {
         var m = map.monsters[mi];
         if (m.hp <= 0) continue;
@@ -7500,6 +7508,7 @@
       if (isForest) drawForestFireAndAshPiles(state, seenTiles, camX, camY, now);
 
       drawStrongroom(state, camX, camY);
+      NS.PropsDraw.drawGround(ctx, state, camX, camY, now);
 
       // 2. Items in view
       for (var ii = 0; ii < map.items.length; ii++) {
@@ -7635,6 +7644,18 @@
         });
       }
 
+      NS.PropsDraw.listStanding(state).forEach(function (thing) {
+        renderables.push({
+          type: 'prop',
+          id: 'prop_' + thing.x + '_' + thing.y,
+          sortKey: 'z_prop_' + thing.y + '_' + thing.x,
+          layerBias: -0.5,
+          thing: thing,
+          footX: thing.x * TILE_SIZE + TILE_SIZE * 0.5,
+          footY: (thing.y + 1) * TILE_SIZE - FOOT_OFFSET_Y
+        });
+      });
+
       var playerScreenX = Math.round(view.playerWorldX - camX);
       var playerScreenY = Math.round(view.playerWorldY - camY);
       renderables.push({
@@ -7661,6 +7682,9 @@
             ent.post.light,
             ent.post.exploredOnly
           );
+        } else if (ent.type === 'prop') {
+          var shown = NS.PropsDraw.drawStanding(ctx, state, ent.thing, camX, camY, now, backingScale, reduced);
+          if (shown) drawItem({ type: 'gear', gearId: shown.gearId, glyph: '?', x: 0, y: 0 }, shown.x, shown.y, now, false);
         } else if (ent.type === 'trough') {
           drawWaterTrough(
             ent.trough.x * TILE_SIZE - camX,

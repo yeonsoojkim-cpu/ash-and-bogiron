@@ -212,10 +212,11 @@
       run: function () {
         function build(seed, floor, on, road, diff) {
           Packs.CONFIG.enabled = on;
+          NS.Props.CONFIG.enabled = false; // the stages move some of the floor's monsters about
           var g = Engine.createGame(seed, { difficulty: diff });
           g.routes = { drowned_marsh: road, ash_forest: road };
           var m = Engine.buildFloorForState(g, floor);
-          Packs.CONFIG.enabled = true;
+          Packs.CONFIG.enabled = NS.Props.CONFIG.enabled = true;
           return { g: g, m: m };
         }
         var full = 0;

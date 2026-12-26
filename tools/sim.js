@@ -32,11 +32,16 @@ const avg = (list) => (list.length ? (list.reduce((a, b) => a + b, 0) / list.len
 (async () => {
   let wins = 0;
   let total = 0;
+  const by = {};
   // Two classes at a time: 8 processes
   for (let i = 0; i < KITS.length; i += 2) {
     const pair = KITS.slice(i, i + 2);
     const done = await Promise.all(pair.map((kit) => Promise.all(Array.from({ length: PARTS }, (_, k) => part(kit, k)))));
     done.forEach((parts, j) => {
+      parts.forEach((p) => Object.entries(p.by).forEach(([f, v]) => {
+        by[f] = by[f] || {};
+        for (const k in v) by[f][k] = (by[f][k] || 0) + v[k];
+      }));
       const all = (key) => parts.flatMap((p) => p[key]);
       const win = parts.reduce((a, p) => a + p.win, 0);
       const n = parts.reduce((a, p) => a + p.runs, 0);
@@ -50,6 +55,10 @@ const avg = (list) => (list.length ? (list.reduce((a, b) => a + b, 0) / list.len
       );
     });
   }
+  // Deaths per floor (share of all runs) and what was picked at the things on the floor
+  const rows = (v) => Object.entries(v).sort().map(([k, n]) => k + ' ' + n).join(' | ');
+  console.log('deaths by floor ', Object.keys(by).filter((f) => +f).map((f) => f + ': ' + ((100 * (by[f].dead || 0)) / total).toFixed(1) + '%').join(' '));
+  if (by.prop) console.log('things touched  ', rows(by.prop).replace('n 0 | ', ''));
   console.log('all classes  win', wins + '/' + total, ((100 * wins) / total).toFixed(1) + '%');
 })().catch((e) => {
   console.error(e.message);

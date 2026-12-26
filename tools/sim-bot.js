@@ -10,8 +10,13 @@ const vis=(s,m)=>E.isMonsterVisible?E.isMonsterVisible(s,m):E.isVisible(s,m.x,m.
 const BF=s=>s.floor===5||s.floor===9||s.floor===12;let rs=1;const rnd=()=>(rs=(rs*48271)%2147483647)/2147483647;
 function path(s,goal,avoid,thru){const DD=rnd()<.5?D:D.slice().reverse();if(rnd()<.3)DD===D||DD.push(DD.shift());const p=s.player,mp=s.map,w=mp.width,prev=new Map([[p.y*w+p.x,null]]),q=[[p.x,p.y]];
  while(q.length){const [x,y]=q.shift();if((x!==p.x||y!==p.y)&&goal(x,y)){let k=y*w+x,l=k;while(prev.get(k)!==null){l=k;k=prev.get(k)}return[l%w-p.x,(l/w|0)-p.y]}
- for(const[a,b]of DD){const nx=x+a,ny=y+b,k=ny*w+nx;if(prev.has(k)||(s.floor>5&&s.floor<10&&!thru&&mp.tiles[k]===M.TILE.WATER&&!p.gear.includes('waders'))||!M.isWalkableTile(mp.tiles[k])||(!thru&&E.monsterAt(s,nx,ny))||(avoid&&avoid(nx,ny)))continue;prev.set(k,y*w+x);q.push([nx,ny])}}return null}
+ for(const[a,b]of DD){const nx=x+a,ny=y+b,k=ny*w+nx;if(prev.has(k)||(NS.Props&&NS.Props.solidAt(mp,nx,ny))||(s.floor>5&&s.floor<10&&!thru&&mp.tiles[k]===M.TILE.WATER&&!p.gear.includes('waders'))||!M.isWalkableTile(mp.tiles[k])||(!thru&&E.monsterAt(s,nx,ny))||(avoid&&avoid(nx,ny)))continue;prev.set(k,y*w+x);q.push([nx,ny])}}return null}
 let LK='',SAME=0,WIN=[],COM=0,COMS=0;function stalled(s){const k=s.floor+'|'+s.map.items.length+'|'+s.map.monsters.length+'|'+s.map.monsters.reduce((a,m)=>a+m.hp,0)+'|'+s.player.level;WIN.push([k,s.player.x+','+s.player.y]);if(WIN.length>40)WIN.shift();if(k!==LK){LK=k;SAME=0}else SAME++;if(SAME>=150){SAME=0;return true}return WIN.length===40&&WIN.every(q=>q[0]===k)&&new Set(WIN.map(q=>q[1])).size<=12}
+// Which things on the floor the bot walks up to, and what it picks there. SKIP=kind,kind leaves some alone
+const SKIP=(process.env.SKIP||'').split(',');const tried={};
+function wantProp(s,ms){if(ms.length)return null;return NS.Props.list(s.map).find(q=>!q.used&&!SKIP.includes(q.kind)&&!tried[s.seed+s.floor+q.id]&&BOTWANT(s,q))||null}
+function BOTWANT(s,q){const p=s.player,h=p.hp/p.maxHp;if(q.kind==='scale')return h>+(process.env.SCALEHP||.7);return false}
+function BOTPICK(s,o){return 0}
 function act(s){if(COM>0)COM--;else if(stalled(s)){COM=60;COMS++;WIN=[]}const p=s.player,st=E.getStats(p),ms=s.map.monsters.filter(m=>m.hp>0&&vis(s,m));
  const tr=new Set();for(const r of s.pendingRoots)for(const t of (r.tiles||[r]))tr.add(t.x+','+t.y);
  if(DODGE)for(const a of s.pendingAims||[])for(const t of a.tiles)tr.add(t.x+','+t.y);for(const b of s.pendingBursts||[])for(const t of b.tiles)tr.add(t.x+','+t.y);const FR=NS.ForestRules,mp0=s.map;if(FR&&mp0.fire)for(let y=p.y-7;y<=p.y+7;y++)for(let x=p.x-9;x<=p.x+9;x++)if(FR.hasFireAt(mp0,x,y)||FR.willGrassCatchAt(mp0,x,y))tr.add(x+','+y);
@@ -33,6 +38,7 @@ function act(s){if(COM>0)COM--;else if(stalled(s)){COM=60;COMS++;WIN=[]}const p=
  if(t&&!(t.fleeing)){if(mdist(t,p.x,p.y)===2&&!t.isBoss&&t.kind!=='slinger'&&t.kind!=='wisp'&&t.kind!=='toad'&&t.kind!=='bounty')return{type:'wait'};if(t.isBoss||mdist(t,p.x,p.y)<=6){const d=path(s,(x,y)=>mdist(t,x,y)===1,bad);if(d)return{type:'move',dx:d[0],dy:d[1]}}}
  if(!ms.length&&(p.stamina<st.maxStamina&&BF(s)&&p.toxicity>0))return{type:'wait'};
  const R=mp0.strongroom;if(R&&!R.taken&&p.oils>0){if(p.y===R.y+1&&p.x>=R.x&&p.x<R.x+4)return{type:'move',dx:0,dy:-1};const g=path(s,(x,y)=>y===R.y+1&&x>=R.x&&x<R.x+4,bad);if(g)return{type:'move',dx:g[0],dy:g[1]}}
+ const P=NS.Props&&wantProp(s,ms);if(P){if(mdist(P,p.x,p.y)===1)return{type:'move',dx:P.x-p.x,dy:P.y-p.y};const g=path(s,(x,y)=>Math.abs(x-P.x)+Math.abs(y-P.y)===1,bad);if(g)return{type:'move',dx:g[0],dy:g[1]}}
  const it=s.map.items.filter(i=>i.type!=='bolts'||(BOW&&(i.boltType&&i.boltType!=='normal'?p[i.boltType==='fire'?'boltsFire':'boltsBarbed']<9:p.bolts<10)));let d=it.length&&path(s,(x,y)=>it.some(i=>i.x===x&&i.y===y),bad);if(d)return{type:'move',dx:d[0],dy:d[1]};
  if(!BF(s)){if(s.map.tiles[p.y*s.map.width+p.x]===M.TILE.STAIRS)return{type:'stairs'};d=path(s,(x,y)=>s.map.tiles[y*s.map.width+x]===M.TILE.STAIRS)}
  else{const b=s.map.monsters.find(m=>m.isBoss);d=b&&path(s,(x,y)=>mdist(b,x,y)===1,bad)}
@@ -44,6 +50,7 @@ for(let i=+(process.env.FROM||0);i<N;i++){WIN=[];COM=0;COMS=0;LK='';SAME=0;/*see
 for(let k=0;k<4500&&!['dead','victory'].includes(s.status);k++){
 if(s.status==='shrine2'){for(const c of [i%3,2,0])if(E.chooseShrine2(s,c,0).ok&&s.status!=='shrine2')break;if(s.status==='shrine2')E.chooseShrine2(s,0);continue}
 if(s.status==='strongroom'){const o=s.map.strongroom.relics,best='whetstone_gloves,boarhide_vest,bog_lantern,ash_cloak,charcoal_ward,flint_ring,salt_charm,silver_medallion,bog_boots,quenched_tongs,beaked_mask,waders'.split(',');const c=process.env.CHOICE==='best'?o.map((x,k)=>[best.indexOf(x),k]).sort((a,b)=>a[0]-b[0])[0][1]:i%o.length;const q=E.chooseStrongroom(s,c);if(!q.ok)throw Error(q.reason);rooms[s.floor]=(rooms[s.floor]||0)+1;continue}
+if(s.status==='prop'){const o=NS.Props.getOffer(s);tried[s.seed+s.floor+o.id]=1;const c=BOTPICK(s,o);add('prop',o.kind+(c<0?' left':' '+o.choices[c].id),1);if(c<0||!E.stepTurn(s,{type:'prop',index:c}).acted)NS.Props.leave(s);continue}
 if(s.status==='waypoint'){E.chooseWaypoint(s,i%3);continue}
 if(s.status==='levelup'){const L=s.pendingPerks.length;if(!L)perkEmpty++;E.choosePerk(s,0);continue}
 if(s.status==='village'){add('village','n',1);add('village','coins',s.player.coins);const V=NS.Village;if(process.env.UP&&NS.Skills.getOffer)NS.Skills.chooseUpgrade(s,+process.env.UP[NS.Skills.getOffer(s).tier]);V.buyShopItem(s,'inn_rest');for(const id of 'steel_edge,armour_plate,shop_potion,shop_potion,shop_barbed_bolts'.split(','))V.buyShopItem(s,id);add('village','left',s.player.coins);V.leaveVillage(s,{route:(process.env.ROUTE||'ss')[s.floor===5?0:1]==='r'?'risky':'safe'});continue}

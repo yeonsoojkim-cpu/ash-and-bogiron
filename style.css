@@ -2711,6 +2711,34 @@ html[lang='ko'] .summary-val {
   opacity: 0.75;
 }
 
+.prop-line {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid #5c4b35;
+  background: #14100c;
+  text-align: center;
+  font-size: 13px;
+  color: #f0d79a;
+}
+
+.prop-odds + .prop-odds {
+  margin-top: 3px;
+}
+
+.prop-good {
+  color: #9fd98a;
+}
+
+.prop-bad {
+  color: #ef8d7c;
+}
+
+.perk-card.prop-leave {
+  border-style: dashed;
+  opacity: 0.85;
+}
+
 [data-strongroom-leave] {
   min-height: 44px;
 }

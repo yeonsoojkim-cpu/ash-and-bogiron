@@ -180,6 +180,7 @@
     WIDTH: WIDTH,
     applyToFloor: applyToFloor,
     findSites: findSites,
+    pickRelics: pickRelics,
     isRoomTile: isRoomTile,
     isAtBars: isAtBars,
     open: open,

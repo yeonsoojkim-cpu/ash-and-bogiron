@@ -88,13 +88,15 @@
       name: 'In play: floors come with elites, and turning them off leaves everything else identical',
       run: function () {
         ELITE_FLOORS.forEach(function (floor) {
-          var on = realFloor('PLAY', floor);
-          Elites.CONFIG.enabled = false;
+          var on;
           var off;
+          NS.Props.CONFIG.enabled = false; // the stages move some of the floor's monsters about
           try {
+            on = realFloor('PLAY', floor);
+            Elites.CONFIG.enabled = false;
             off = realFloor('PLAY', floor);
           } finally {
-            Elites.CONFIG.enabled = true;
+            Elites.CONFIG.enabled = NS.Props.CONFIG.enabled = true;
           }
           assertEqual(elitesOf(on, false).length, floor <= 4 ? 1 : 2, 'floor ' + floor);
           assertEqual(elitesOf(off, false).length, 0, 'off');

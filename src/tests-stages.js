@@ -1,0 +1,246 @@
+(function (root) {
+  'use strict';
+
+  // The stages and walk-up objects: props.js, sites.js, camp.js, curios.js
+  var NS = (root.AshBogiron = root.AshBogiron || {});
+  var req = typeof require === 'function' ? require : null;
+  var Engine = NS.Engine || (req ? req('./engine.js') : null);
+  var MapGen = NS.MapGen || (req ? req('./mapgen.js') : null);
+  var Content = NS.Content || (req ? req('./content.js') : null);
+  var Save = NS.Save || (req ? req('./save.js') : null);
+  var I18n = NS.I18n || (req ? req('./i18n.js') : null);
+  var Input = NS.Input || (req ? req('./input.js') : null);
+  var Touch = NS.Touch || (req ? req('./touch.js') : null);
+  var Props = NS.Props || (req ? req('./props.js') : null);
+  var Sites = NS.Sites || (req ? req('./sites.js') : null);
+  if (!NS.StageText && req) req('./i18n-stages.js');
+  var T = MapGen.TILE;
+
+  function eq(a, b, msg) {
+    if (a !== b) throw new Error((msg || '') + ': expected ' + JSON.stringify(b) + ', got ' + JSON.stringify(a));
+  }
+
+  function ok(v, msg) {
+    if (!v) throw new Error(msg);
+  }
+
+  function onFloor(seed, floor, opts) {
+    var s = Engine.createGame(seed, opts);
+    s.floor = floor;
+    s.areaIndex = floor < 6 ? 0 : floor < 10 ? 1 : 2;
+    s.waypointDone = true;
+    s.map = Engine.buildFloorForState(s, floor);
+    s.player.x = s.map.startPos.x;
+    s.player.y = s.map.startPos.y;
+    s.player.hp = s.player.maxHp = 500;
+    Engine.recomputeFov(s);
+    return s;
+  }
+
+  // Standing beside the object with nobody else about
+  function beside(s, prop) {
+    s.map.monsters = s.map.monsters.filter(function (m) { return m.isBoss; });
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].some(function (d) {
+      var x = prop.x + d[0];
+      var y = prop.y + d[1];
+      if (!MapGen.isWalkableTile(s.map.tiles[y * s.map.width + x]) || Props.solidAt(s.map, x, y)) return false;
+      s.player.x = x;
+      s.player.y = y;
+      return true;
+    });
+    Engine.recomputeFov(s);
+    return { type: 'move', dx: prop.x - s.player.x, dy: prop.y - s.player.y };
+  }
+
+  function reload(s) {
+    var back = Save.deserializeState(JSON.stringify(Save.serializeState(s)));
+    ok(back, 'save loads');
+    return back;
+  }
+
+  function wait(s, turns) {
+    for (var i = 0; i < turns; i++) Engine.stepTurn(s, { type: 'wait' });
+  }
+
+  function logged(s, key) {
+    return s.log.some(function (l) { return l.key === key; });
+  }
+
+  // Everything that could be reached still can, with every object standing where it is
+  function checkOpen(s, tag) {
+    var m = s.map;
+    var tiles = m.tiles.slice();
+    Props.list(m).forEach(function (p) {
+      ok(MapGen.isDryTile(tiles[p.y * m.width + p.x]), tag + ' ' + p.kind + ' stands on dry ground');
+      if (!p.used) tiles[p.y * m.width + p.x] = T.WALL;
+    });
+    var before = MapGen.bfsDistances(m.tiles, m.width, m.height, m.startPos.x, m.startPos.y);
+    var after = MapGen.bfsDistances(tiles, m.width, m.height, m.startPos.x, m.startPos.y);
+    for (var i = 0; i < tiles.length; i++) {
+      if (before[i] >= 0 && tiles[i] !== T.WALL) ok(after[i] >= 0, tag + ' tile ' + i + ' cut off');
+    }
+  }
+
+  var TESTS = [
+    {
+      name: 'Props: walking into one opens its card for free, leaving is free, and a reload closes it',
+      run: function () {
+        var s = onFloor('PROP-1', 8);
+        var step = beside(s, Props.find(s.map, 'scale'));
+        var turns = s.turns;
+        eq(Engine.stepTurn(s, step).acted, false, 'no turn');
+        eq(s.status, 'prop', 'open');
+        eq(s.turns, turns, 'turns');
+        eq(reload(s).status, 'playing', 'reload');
+        ok(Props.leave(s), 'leave');
+        eq(s.status, 'playing', 'left');
+        eq(Engine.stepTurn(s, { type: 'prop', index: 0 }).acted, false, 'no choice without a card');
+        Engine.stepTurn(s, step);
+        eq(Engine.stepTurn(s, { type: 'wait' }).acted, false, 'nothing else while the card is open');
+        eq(Engine.stepTurn(s, { type: 'prop', index: 9 }).acted, false, 'no such choice');
+        eq(s.status, 'prop', 'still open');
+        eq(Engine.stepTurn(s, { type: 'prop', index: 0 }).acted, true, 'choosing is the turn');
+        eq(s.turns, turns + 1, 'one turn');
+        var ctx = { screen: 'prop' };
+        eq(Input.mapKeyEvent({ code: 'Escape', key: 'Escape' }, ctx).type, 'leave_strongroom', 'Esc');
+        eq(Input.mapKeyEvent({ code: 'Digit2', key: '2' }, ctx).index, 1, 'key 2');
+      }
+    },
+    {
+      name: 'Props: fingers walk up to one, never through it, and a held stick stops',
+      run: function () {
+        var s = onFloor('PROP-2', 8);
+        var p = Props.find(s.map, 'scale');
+        var step = beside(s, p);
+        s.map.explored.fill(1);
+        eq(Touch.planTap(s, p.x, p.y).kind, 'step', 'tap beside');
+        eq(Touch.canHold(s, step.dx, step.dy), false, 'held stick');
+        s.player.x -= step.dx * 2;
+        Engine.recomputeFov(s);
+        var plan = Touch.planTap(s, p.x, p.y);
+        ok(plan.path && !plan.path.some(function (t) { return t.x === p.x && t.y === p.y; }), 'path stops next to it');
+      }
+    },
+    {
+      name: 'Props: odd save data is dropped and the rest survives',
+      run: function () {
+        var s = onFloor('PROP-3', 8);
+        var raw = JSON.parse(JSON.stringify(Save.serializeState(s)));
+        raw.map.props.push({ id: 'x', kind: 'constructor', x: 2, y: 2 }, { id: 'y', kind: 'scale', x: 900, y: 2 }, null, { id: 'z', kind: 'scale', x: 3, y: 3, relic: 'nope' });
+        raw.map.sites.house.w = 9999;
+        var back = Save.deserializeState(JSON.stringify(raw));
+        ok(back, 'loads');
+        eq(Props.list(back.map).length, Props.list(s.map).length, 'props');
+        ok(!back.map.house, 'broken house');
+      }
+    },
+    {
+      name: 'Weighing House: one on every floor 8, one unowned relic, slingers outside, nothing cut off (120 seeds)',
+      run: function () {
+        var c = Sites.CONFIG.house;
+        for (var i = 0; i < 120; i++) {
+          var tag = 'HOUSE-' + i;
+          var s = onFloor(tag, 8);
+          var p = Props.find(s.map, 'scale');
+          ok(p && s.map.house, tag + ' built');
+          ok(Content.getGearById(p.relic) && s.player.gear.indexOf(p.relic) < 0, tag + ' relic');
+          eq(p.x, s.map.house.x + (c.w >> 1), tag + ' middle');
+          ok(s.map.monsters.filter(function (m) { return m.kind === 'slinger'; }).length >= 1, tag + ' slingers');
+          eq(s.map.monsters.some(function (m) { return m.x === p.x && m.y === p.y; }), false, tag + ' free pan');
+          checkOpen(s, tag);
+          eq(JSON.stringify(Engine.buildFloorForState(onFloor(tag, 8), 8).props), JSON.stringify(s.map.props), tag + ' same seed');
+        }
+        eq(!!onFloor('HOUSE-1', 7).map.house, false, 'only floor 8');
+      }
+    },
+    {
+      name: 'Weighing House: lifting the relic floods the boards in two waves on the turns the card names, and the Drowned rise',
+      run: function () {
+        var c = Sites.CONFIG.house;
+        for (var i = 0; i < 25; i++) {
+          var s = onFloor('TIP-' + i, 8);
+          var p = Props.find(s.map, 'scale');
+          var h = s.map.house;
+          Engine.stepTurn(s, beside(s, p));
+          var id = p.relic;
+          Engine.stepTurn(s, { type: 'prop', index: 0 });
+          ok(s.player.gear.indexOf(id) >= 0, 'relic taken');
+          eq(s.map.tiles[h.y * s.map.width + h.x], T.FLOOR, 'dry at first');
+          wait(s, c.rimTurns - 1);
+          eq(h.wave, 0, 'not yet');
+          s = reload(s);
+          h = s.map.house;
+          wait(s, 1);
+          eq(h.wave, 1, 'rim');
+          var drowned = s.map.monsters.filter(function (m) { return m.kind === 'drowned'; });
+          eq(drowned.length, c.rising[0], 'first Drowned');
+          ok(drowned.every(function (m) { return m.xp === 0 && m.noCoin; }), 'worth nothing');
+          wait(s, c.middleTurns - c.rimTurns);
+          eq(h.wave, 2, 'all');
+          eq(s.pendingFloods.length, 0, 'over');
+          var dry = 0;
+          for (var y = h.y; y < h.y + h.h; y++) for (var x = h.x; x < h.x + h.w; x++) if (s.map.tiles[y * s.map.width + x] === T.FLOOR) dry++;
+          ok(dry < 14, 'boards under water, dry left ' + dry);
+          var way = Touch && NS.Marsh.bfsGrid(s.map.tiles, s.map.width, s.map.height, s.map.startPos.x, s.map.startPos.y, MapGen.isDryTile);
+          var was = onFloor('TIP-' + i, 8);
+          var before = NS.Marsh.bfsGrid(was.map.tiles, was.map.width, was.map.height, was.map.startPos.x, was.map.startPos.y, MapGen.isDryTile);
+          var st = s.map.stairsPos.y * s.map.width + s.map.stairsPos.x;
+          if (before[st] >= 0) ok(way[st] >= 0, 'dry way to the stairs kept');
+        }
+      }
+    },
+    {
+      name: 'Weighing House: leaving the relic leaves the house dry',
+      run: function () {
+        var s = onFloor('LEAVE-1', 8);
+        Engine.stepTurn(s, beside(s, Props.find(s.map, 'scale')));
+        Props.leave(s);
+        wait(s, 8);
+        eq(s.map.house.wave, 0, 'no flood');
+        eq(s.player.gear.length, 0, 'no relic');
+      }
+    },
+    {
+      name: 'Stages: every card, choice and log line has text in both languages',
+      run: function () {
+        Object.keys(NS.Props.kinds()).forEach(function (kind) {
+          ['title', 'story', 'leave'].forEach(function (k) {
+            ['en', 'ko'].forEach(function (lang) {
+              var key = 'prop.' + kind + '.' + k;
+              ok(I18n.STRINGS[lang][key], lang + ' ' + key);
+            });
+          });
+        });
+        ['en', 'ko'].forEach(function (lang) {
+          ok(NS.StageText.PHONE[lang]['prop.subtitle'], 'phone ' + lang);
+        });
+      }
+    }
+  ];
+
+  function runAllTests() {
+    var out = { total: 0, passed: 0, failed: 0, results: [] };
+    TESTS.forEach(function (t) {
+      var start = Date.now();
+      var r = { name: t.name, ok: true };
+      try {
+        t.run();
+        out.passed++;
+      } catch (err) {
+        r.ok = false;
+        r.error = err && err.message ? err.message : String(err);
+        out.failed++;
+      }
+      r.ms = Date.now() - start;
+      out.total++;
+      out.results.push(r);
+    });
+    return out;
+  }
+
+  NS.TestsStages = { TESTS: TESTS, runAllTests: runAllTests, onFloor: onFloor, beside: beside, reload: reload, wait: wait, logged: logged, eq: eq, ok: ok, checkOpen: checkOpen };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = NS.TestsStages;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : window);

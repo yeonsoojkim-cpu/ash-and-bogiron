@@ -16,6 +16,7 @@
   var Skills = NS.Skills || (req ? req('./skills.js') : null);
   var MarshRules = NS.MarshRules || (req ? req('./marsh-rules.js') : null);
   var ForestRules = NS.ForestRules || (req ? req('./forest-rules.js') : null);
+  var Props = NS.Props || (req ? req('./props.js') : null);
   var Strongroom = NS.Strongroom || (req ? req('./strongroom.js') : null);
   var Passives = NS.Passives || (req ? req('./passives.js') : null);
 
@@ -107,7 +108,7 @@
     var map = state.map;
     if (!MapGen.inBounds(x, y, map.width, map.height)) return false;
     var i = MapGen.idx(x, y, map.width);
-    return map.explored[i] === 1 && MapGen.isWalkableTile(map.tiles[i]);
+    return map.explored[i] === 1 && MapGen.isWalkableTile(map.tiles[i]) && !Props.solidAt(map, x, y);
   }
 
   function waterTurns(state, x, y) {
@@ -243,6 +244,7 @@
         return planWalk(state, x, room.y + 1);
       }
     }
+    // A thing on the floor: walk up to it, then into it
     if (Math.abs(dx) + Math.abs(dy) !== 1) return planWalk(state, x, y);
 
     return planStep(state, dx, dy);

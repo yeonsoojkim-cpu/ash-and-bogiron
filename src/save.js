@@ -10,6 +10,8 @@
   var Elites = NS.Elites || (typeof require === 'function' ? require('./elites.js') : null);
   var Shrine2 = NS.Shrine2 || (typeof require === 'function' ? require('./shrine2.js') : null);
   var Strongroom = NS.Strongroom || (typeof require === 'function' ? require('./strongroom.js') : null);
+  var Props = NS.Props || (typeof require === 'function' ? require('./props.js') : null);
+  var Sites = NS.Sites || (typeof require === 'function' ? require('./sites.js') : null);
   var Cutscenes = NS.Cutscenes || (typeof require === 'function' ? require('./cutscenes.js') : null);
   var Ledger = NS.Ledger || (typeof require === 'function' ? require('./ledger.js') : null);
 
@@ -152,7 +154,8 @@
 
   function serializeState(state) {
     // Reading the strongroom's tags is not a saved state: a reload puts the hunter back at the bars
-    var status = state && state.status === 'strongroom' ? 'playing' : state && state.status;
+    // (the same goes for the card of anything else on the floor)
+    var status = state && (state.status === 'strongroom' || state.status === 'prop') ? 'playing' : state && state.status;
     if (!state || !VALID_STATUSES[status] || !state.map || !state.player || !state.rng) {
       return null;
     }
@@ -579,6 +582,9 @@
         taken: map.strongroom.taken
       };
     }
+    if (Props.list(map).length > 0) payload.map.props = Props.pack(map);
+    var sites = Sites.pack(map);
+    if (Object.keys(sites).length > 0) payload.map.sites = sites;
     if (isFiniteInt(upg.lantern_glass) && upg.lantern_glass > 0) {
       payload.player.upgrades.lantern_glass = upg.lantern_glass;
     }
@@ -1333,6 +1339,9 @@
     }
     var strongroom = Strongroom.restoreRoom(m.strongroom, m.width, m.height);
     if (strongroom) restored.map.strongroom = strongroom;
+    var props = Props.restore(m.props, m.width, m.height);
+    if (props && props.length > 0) restored.map.props = props;
+    Sites.restore(m.sites, restored.map);
     if (gas) {
       restored.map.gas = gas;
     }

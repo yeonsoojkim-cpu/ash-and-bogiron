@@ -2039,12 +2039,52 @@
       els.waypointTitle.textContent = t(prefix + '.title');
       els.waypointStory.textContent = t(prefix + '.story');
       if (els.waypointSub) {
-        var subKey = isTwoCol ? 'shrine2.pact_pick' : prefix === 'strongroom' ? prefix : 'waypoint';
+        var subKey = prefix.indexOf('prop.') === 0 ? 'prop' : isTwoCol ? 'shrine2.pact_pick' : prefix === 'strongroom' ? prefix : 'waypoint';
         els.waypointSub.textContent = t(subKey + '.subtitle');
       }
       els.waypointCards.classList.toggle('two-col', !!isTwoCol);
       els.waypointCards.innerHTML = cardsHtml;
       els.waypointOverlay.classList.remove('hidden');
+    }
+
+    // The card of a thing on the floor (props.js): what it says, what each choice does, and the odds
+    function showPropCard() {
+      var offer = NS.Props.getOffer(state);
+      if (!offer) {
+        NS.Props.leave(state);
+        els.waypointOverlay.classList.add('hidden');
+        return;
+      }
+      var base = 'prop.' + offer.kind;
+      function line(l) {
+        return escapeHtml(I18n.resolveLogEntry(currentLang, { key: l.key, params: l.params }));
+      }
+      var cards = (offer.lines || []).map(function (l) {
+        return '<p class="prop-line">' + line(l) + '</p>';
+      }).join('');
+      cards += offer.choices.map(function (c, i) {
+        var pct = NS.Props.odds(c);
+        var gear = c.gearId ? I18n.resolveGear(currentLang, c.gearId) : null;
+        var result = c.blocked
+          ? line(c.blocked)
+          : pct === null
+            ? c.result ? line(c.result) : ''
+            : '<div class="prop-odds"><b class="prop-good">' + pct + '%</b> ' + line(c.good) + '</div>' +
+              '<div class="prop-odds"><b class="prop-bad">' + (100 - pct) + '%</b> ' + line(c.bad) + '</div>';
+        return (
+          '<button class="perk-card" type="button" data-waypoint-index="' + i + '"' + (c.disabled ? ' disabled' : '') + '>' +
+          '<div class="perk-card-head"><span class="perk-key">[' + (i + 1) + ']</span>' +
+          (c.tag ? '<span class="perk-tag">' + escapeHtml(t(c.tag)) + '</span>' : '') + '</div>' +
+          '<div class="perk-card-title">' + escapeHtml(t(base + '.' + c.id, Object.assign({ gear: gear ? gear.name : '' }, c.params))) + '</div>' +
+          (gear ? '<div class="waypoint-relic-box">' + escapeHtml(gear.summary) + '</div>' : '') +
+          (result ? '<div class="waypoint-card-preview">' + result + '</div>' : '') + '</button>'
+        );
+      }).join('');
+      cards += '<button class="perk-card prop-leave" type="button" data-prop-leave="1">' +
+        '<div class="perk-card-head"><span class="perk-key">[' + (offer.choices.length + 1) + ']</span></div>' +
+        '<div class="perk-card-title">' + escapeHtml(t(base + '.leave')) + '</div></button>';
+      showShrine(base, cards, offer.choices.length === 1);
+      if (offer.story) els.waypointStory.textContent = t(offer.story, offer.params);
     }
 
     function buildStrongroomCards() {
@@ -2784,6 +2824,8 @@
           showShrine('waypoint', wpHtml, false);
         } else if (state.status === 'strongroom') {
           showShrine('strongroom', buildStrongroomCards(), false);
+        } else if (state.status === 'prop') {
+          showPropCard();
         } else if (state.status === 'shrine2') {
           if (state.pendingShrine2 && state.pendingShrine2.stage === 'pact_pick') {
             showShrine('shrine2.pact_pick', buildAltarPactPickCards(), true);
@@ -2952,7 +2994,8 @@
     }
 
     function dispatchAction(action) {
-      if (!state || state.status !== 'playing' || helpOpen || bestiaryOpen || villageTransitionPending || activeCutscene) return;
+      if (!state || (state.status !== 'playing' && !(state.status === 'prop' && action.type === 'prop'))) return;
+      if (helpOpen || bestiaryOpen || villageTransitionPending || activeCutscene) return;
       if (state.isTutorial && NS.Tutorial) {
         if (tutSkipConfirmOpen) {
           tutSkipConfirmOpen = false;
@@ -3007,6 +3050,12 @@
 
     function handleWaypointChoice(index) {
       if (!state || helpOpen || bestiaryOpen || activeCutscene) return;
+      if (state.status === 'prop') {
+        // The card after the last choice walks away
+        if (index === NS.Props.getOffer(state).choices.length) handleStrongroomLeave();
+        else dispatchAction({ type: 'prop', index: index });
+        return;
+      }
       var atAltar = state.status === 'shrine2';
       var atBars = state.status === 'strongroom';
       if (!atAltar && !atBars && state.status !== 'waypoint') return;
@@ -3025,7 +3074,7 @@
 
     function handleStrongroomLeave() {
       if (!state || helpOpen || bestiaryOpen || activeCutscene) return;
-      if (NS.Strongroom.leave(state)) updateHud();
+      if (NS.Strongroom.leave(state) || NS.Props.leave(state)) updateHud();
     }
 
     function handleShelfRead() {
@@ -3183,6 +3232,7 @@
       if (state.status === 'route') return 'route';
       if (state.status === 'waypoint' || state.status === 'shrine2') return 'waypoint';
       if (state.status === 'strongroom') return 'strongroom';
+      if (state.status === 'prop') return 'prop';
       if (state.status === 'levelup') return 'levelup';
       return 'playing';
     }
@@ -3324,7 +3374,7 @@
           handleShrine2Back();
           return;
         }
-        if (ev.target.closest('[data-strongroom-leave]')) {
+        if (ev.target.closest('[data-strongroom-leave], [data-prop-leave]')) {
           handleStrongroomLeave();
           return;
         }
@@ -3594,9 +3644,15 @@
     // Tapping the strongroom while standing at its bars opens it (desktop; phone uses touch.js)
     canvas.addEventListener('click', function (ev) {
       if (phone && phone.isOn()) return;
-      if (!state || !NS.Strongroom.isAtBars(state)) return;
+      if (!state || state.status !== 'playing') return;
       var at = viewPoint(ev);
       var tile = renderer.tileAtPoint(at.x, at.y);
+      var beside = tile && Math.abs(tile.x - state.player.x) + Math.abs(tile.y - state.player.y) === 1;
+      if (beside && NS.Props.solidAt(state.map, tile.x, tile.y)) {
+        dispatchAction({ type: 'move', dx: tile.x - state.player.x, dy: tile.y - state.player.y });
+        return;
+      }
+      if (!NS.Strongroom.isAtBars(state)) return;
       if (tile && NS.Strongroom.isRoomTile(state.map, tile.x, tile.y)) {
         dispatchAction({ type: 'move', dx: 0, dy: -1 });
       }
@@ -3775,7 +3831,7 @@
         [getCurrentScreen() === 'tutorial_complete', function () { finishOrSkipTutorial(false); }],
         [leaveConfirmOpen, function () { els.villageLeaveConfirmNo.click(); }],
         [!!(state && state.status === 'shrine2' && state.pendingShrine2 && state.pendingShrine2.stage === 'pact_pick') && getCurrentScreen() === 'waypoint', handleShrine2Back],
-        [getCurrentScreen() === 'strongroom', handleStrongroomLeave],
+        [getCurrentScreen() === 'strongroom' || getCurrentScreen() === 'prop', handleStrongroomLeave],
         [getCurrentScreen() === 'route', handleRouteCancel]
       ];
       for (var i = 0; i < layers.length; i++) {

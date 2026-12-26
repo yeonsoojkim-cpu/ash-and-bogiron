@@ -157,7 +157,7 @@
       return scroll ? { type: 'noop', preventDefault: true } : null;
     }
 
-    if (ctx.screen === 'strongroom' && (code === 'Escape' || key === 'Escape')) {
+    if ((ctx.screen === 'strongroom' || ctx.screen === 'prop') && (code === 'Escape' || key === 'Escape')) {
       return { type: 'leave_strongroom', preventDefault: true };
     }
 
@@ -165,7 +165,7 @@
       return { type: 'read_shelf', preventDefault: true };
     }
 
-    if (ctx.screen === 'waypoint' || ctx.screen === 'strongroom') {
+    if (ctx.screen === 'waypoint' || ctx.screen === 'strongroom' || ctx.screen === 'prop') {
       if (code === 'Digit1' || code === 'Numpad1' || (!code && key === '1')) {
         return { type: 'choose_waypoint', index: 0, preventDefault: true };
       }
@@ -174,6 +174,9 @@
       }
       if (code === 'Digit3' || code === 'Numpad3' || (!code && key === '3')) {
         return { type: 'choose_waypoint', index: 2, preventDefault: true };
+      }
+      if (ctx.screen === 'prop' && (code === 'Digit4' || code === 'Numpad4' || (!code && key === '4'))) {
+        return { type: 'choose_waypoint', index: 3, preventDefault: true };
       }
       return scroll ? { type: 'noop', preventDefault: true } : null;
     }

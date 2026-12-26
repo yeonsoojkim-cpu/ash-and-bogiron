@@ -5,6 +5,7 @@
   // that name keys, and only while the phone layout is on. Key caps such as " [2]" are simply dropped.
   var NS = (root.AshBogiron = root.AshBogiron || {});
   var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
+  var StageText = NS.StageText || (typeof require === 'function' ? require('./i18n-stages.js') : null);
 
   var LABELS = {
     en: {
@@ -324,6 +325,10 @@
       'hud.pill_smith_cooled': '대장장이: 식음 {turns}턴 · 강철검으로'
     }
   };
+
+  ['en', 'ko'].forEach(function (lang) {
+    Object.assign(TOUCH[lang], StageText.PHONE[lang]);
+  });
 
   // " [2]", "[Q] ", " [Esc]" and so on. Slot names such as "[Cloak]" are longer and stay.
   var KEY_CAP = / ?\[(?:[0-9A-Z?]|Esc|Enter)\]/g;

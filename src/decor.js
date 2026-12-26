@@ -1246,6 +1246,15 @@
       }
     }
 
+    // Nothing on or around the walk-up objects, nor on the ground of their stages
+    (map.props || []).forEach(function (p) {
+      for (var py = -1; py <= 1; py++) for (var px = -1; px <= 1; px++) itemSet[(p.x + px) + ',' + (p.y + py)] = true;
+    });
+    [map.house, map.chapel, map.camp].forEach(function (r) {
+      if (!r) return;
+      for (var ry = r.y; ry < r.y + r.h; ry++) for (var rx = r.x; rx < r.x + r.w; rx++) itemSet[rx + ',' + ry] = true;
+    });
+
     if (areaId === 'ash_forest') {
       return placeForestDecor(map, fl, rng, itemSet);
     }
