@@ -1656,36 +1656,6 @@
         for (var k = 0; k < kinds.length; k++) {
           var kind = kinds[k];
 
-          // Move animation: starts & ends at rest, bounded hop/scale
-          var moveDur = Sprites.MOVE_MS[kind] || 120;
-          var mStart = Sprites.computeMoveTransform(kind, 0);
-          assertEqual(mStart.progress, 0, kind + ' move start progress');
-          assertEqual(mStart.hopY, 0, kind + ' move start hopY');
-          assertEqual(mStart.scaleX, 1, kind + ' move start scaleX');
-          assertEqual(mStart.scaleY, 1, kind + ' move start scaleY');
-
-          var mEnd = Sprites.computeMoveTransform(kind, moveDur);
-          assertEqual(mEnd.progress, 1, kind + ' move end progress');
-          assertEqual(mEnd.hopY, 0, kind + ' move end hopY');
-          assertEqual(mEnd.scaleX, 1, kind + ' move end scaleX');
-          assertEqual(mEnd.scaleY, 1, kind + ' move end scaleY');
-          assertEqual(mEnd.done, true, kind + ' move end done');
-
-          for (var ms = 0; ms <= moveDur; ms += 10) {
-            var mMid = Sprites.computeMoveTransform(kind, ms);
-            assert(mMid.progress >= 0 && mMid.progress <= 1, kind + ' move progress out of bounds');
-            assert(mMid.hopY <= 0 && mMid.hopY >= -8, kind + ' move hopY out of bounds: ' + mMid.hopY);
-            assert(mMid.scaleX >= 0.9 && mMid.scaleX <= 1.1, kind + ' move scaleX out of bounds');
-            assert(mMid.scaleY >= 0.9 && mMid.scaleY <= 1.1, kind + ' move scaleY out of bounds');
-            if (kind === 'wraith') {
-              assertEqual(mMid.hopY, 0, 'Wraith must glide with 0 hop');
-            }
-          }
-
-          var mRed = Sprites.computeMoveTransform(kind, moveDur * 0.5, { reducedMotion: true });
-          assertEqual(mRed.progress, 1, kind + ' reduced motion move snaps');
-          assertEqual(mRed.hopY, 0, kind + ' reduced motion move has 0 hop');
-
           // Attack animation: starts & ends at rest, lunge bounded, pose = 'atk' mid-swing
           var atkDur = Sprites.ATTACK_MS;
           var aStart = Sprites.computeAttackTransform(kind, 0, { dx: 1, dy: 0 });
@@ -1771,9 +1741,6 @@
           assertEqual(idlRed.scaleY, 1, kind + ' reduced motion idle scaleY');
           assertEqual(idlRed.rotation, 0, kind + ' reduced motion idle rotation');
         }
-
-        // Wolf moves faster than drowned
-        assert(Sprites.MOVE_MS.wolf < Sprites.MOVE_MS.drowned, 'Wolf slide should be faster than drowned');
 
         // Cast animation: starts & ends at rest, raises slightly mid-cast
         var cStart = Sprites.computeCastTransform(0);

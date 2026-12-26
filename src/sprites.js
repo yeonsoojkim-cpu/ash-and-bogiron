@@ -2,24 +2,9 @@
   'use strict';
 
   var NS = (root.AshBogiron = root.AshBogiron || {});
+  var Walk = NS.Walk || (typeof require === 'function' ? require('./walk.js') : null);
 
   var MAX_PARTICLES = 150;
-  var MOVE_MS = {
-    hunter: 120,
-    drowned: 130,
-    wolf: 90,
-    wraith: 120,
-    slinger: 115,
-    boss: 145,
-    ferryman: 145,
-    leech: 95,
-    toad: 135,
-    wisp: 110,
-    hound: 92,
-    bounty: 115,
-    cinder: 120,
-    smith: 145
-  };
   var ATTACK_MS = 180;
   var SHOOT_MS = 220;
   var HURT_MS = 200;
@@ -534,92 +519,6 @@
     };
   }
 
-  function computeMoveTransform(kind, elapsedMs, opts) {
-    opts = opts || {};
-    var durationMs = opts.durationMs > 0 ? opts.durationMs : MOVE_MS[kind] || 120;
-    if (opts.reducedMotion) {
-      return {
-        progress: 1,
-        dx: 0,
-        dy: 0,
-        hopY: 0,
-        scaleX: 1,
-        scaleY: 1,
-        rotation: 0,
-        alpha: 1,
-        pose: 'idle',
-        done: true
-      };
-    }
-
-    var elapsed = typeof elapsedMs === 'number' && isFinite(elapsedMs) ? elapsedMs : 0;
-    if (elapsed <= 0) {
-      return {
-        progress: 0,
-        dx: 0,
-        dy: 0,
-        hopY: 0,
-        scaleX: 1,
-        scaleY: 1,
-        rotation: 0,
-        alpha: 1,
-        pose: 'idle',
-        done: false
-      };
-    }
-    if (elapsed >= durationMs) {
-      return {
-        progress: 1,
-        dx: 0,
-        dy: 0,
-        hopY: 0,
-        scaleX: 1,
-        scaleY: 1,
-        rotation: 0,
-        alpha: 1,
-        pose: 'idle',
-        done: true
-      };
-    }
-
-    var u = elapsed / durationMs;
-    var progress = 1 - (1 - u) * (1 - u);
-    var arc = Math.sin(u * Math.PI);
-    var hopY = 0;
-    var scaleX = 1;
-    var scaleY = 1;
-
-    if (kind === 'wraith' || kind === 'wisp' || kind === 'cinder') {
-      hopY = 0;
-    } else if (kind === 'wolf' || kind === 'hound') {
-      hopY = -arc * 3.8;
-      scaleX = 1 + arc * 0.05;
-      scaleY = 1 - arc * 0.03;
-    } else if (kind === 'boss' || kind === 'ferryman' || kind === 'smith') {
-      hopY = -arc * 3.2;
-      var thump = Math.sin(u * Math.PI * 2);
-      scaleY = 1 - thump * 0.025;
-      scaleX = 1 + thump * 0.015;
-    } else {
-      hopY = -arc * 5.5;
-      scaleY = 1 + arc * 0.035;
-      scaleX = 1 - arc * 0.018;
-    }
-
-    return {
-      progress: progress,
-      dx: 0,
-      dy: hopY,
-      hopY: hopY,
-      scaleX: scaleX,
-      scaleY: scaleY,
-      rotation: 0,
-      alpha: 1,
-      pose: 'move',
-      done: false
-    };
-  }
-
   function computeAttackTransform(kind, elapsedMs, dir, opts) {
     opts = opts || {};
     var durationMs = opts.durationMs > 0 ? opts.durationMs : ATTACK_MS;
@@ -992,7 +891,6 @@
 
   function computeAnimation(animKind, entityKind, elapsedMs, dir, opts) {
     if (animKind === 'idle') return computeIdleTransform(entityKind, elapsedMs, opts);
-    if (animKind === 'move') return computeMoveTransform(entityKind, elapsedMs, opts);
     if (animKind === 'attack') return computeAttackTransform(entityKind, elapsedMs, dir, opts);
     if (animKind === 'shoot') return computeShootTransform(elapsedMs, dir, opts);
     if (animKind === 'hurt') return computeHurtTransform(entityKind, elapsedMs, dir, opts);
@@ -1071,6 +969,9 @@
     ctx.translate(footX + dx, footY + dy);
     if (rot) ctx.rotate(rot);
     if (sx !== 1 || sy !== 1) ctx.scale(sx, sy);
+    function paint(img) {
+      Walk.drawFigure(ctx, img, cached.width, cached.height, pivotX, pivotY, metrics.drawW, metrics.drawH, name, opts.walk);
+    }
 
     if (opts.tintColor && opts.tintMode === 'replace') {
       var scratch = getScratchCanvas(cached.width, cached.height);
@@ -1079,22 +980,12 @@
         scratch.ctx.globalCompositeOperation = 'source-atop';
         scratch.ctx.fillStyle = opts.tintColor;
         scratch.ctx.fillRect(0, 0, cached.width, cached.height);
-        ctx.drawImage(
-          scratch.canvas,
-          0,
-          0,
-          cached.width,
-          cached.height,
-          -pivotX,
-          -pivotY,
-          metrics.drawW,
-          metrics.drawH
-        );
+        paint(scratch.canvas);
       } else {
-        ctx.drawImage(cached, -pivotX, -pivotY, metrics.drawW, metrics.drawH);
+        paint(cached);
       }
     } else {
-      ctx.drawImage(cached, -pivotX, -pivotY, metrics.drawW, metrics.drawH);
+      paint(cached);
       if (opts.tintColor && opts.tintAlpha > 0) {
         var tintScratch = getScratchCanvas(cached.width, cached.height);
         if (tintScratch) {
@@ -1104,17 +995,7 @@
           tintScratch.ctx.fillRect(0, 0, cached.width, cached.height);
           ctx.save();
           ctx.globalAlpha *= clamp(opts.tintAlpha, 0, 1);
-          ctx.drawImage(
-            tintScratch.canvas,
-            0,
-            0,
-            cached.width,
-            cached.height,
-            -pivotX,
-            -pivotY,
-            metrics.drawW,
-            metrics.drawH
-          );
+          paint(tintScratch.canvas);
           ctx.restore();
         }
       }
@@ -1135,7 +1016,6 @@
 
   NS.Sprites = {
     MAX_PARTICLES: MAX_PARTICLES,
-    MOVE_MS: MOVE_MS,
     ATTACK_MS: ATTACK_MS,
     SHOOT_MS: SHOOT_MS,
     HURT_MS: HURT_MS,
@@ -1168,7 +1048,6 @@
     selectCrossbowSprite: selectCrossbowSprite,
     selectItemSprite: selectItemSprite,
     computeIdleTransform: computeIdleTransform,
-    computeMoveTransform: computeMoveTransform,
     computeAttackTransform: computeAttackTransform,
     computeShootTransform: computeShootTransform,
     computeHurtTransform: computeHurtTransform,

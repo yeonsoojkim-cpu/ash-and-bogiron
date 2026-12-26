@@ -4,6 +4,7 @@
   var NS = (root.AshBogiron = root.AshBogiron || {});
   var Sprites = NS.Sprites || (typeof require === 'function' ? require('./sprites.js') : null);
   var DecorDraw = NS.DecorDraw || (typeof require === 'function' ? require('./decor-draw.js') : null);
+  var Walk = NS.Walk || (typeof require === 'function' ? require('./walk.js') : null);
   var Visuals = NS.Visuals || (typeof require === 'function' ? require('./visuals.js') : null);
 
   var LOGICAL_W = 864;
@@ -11,27 +12,29 @@
   var TILE_SIZE = 48;
   var MINIMAP_TILE = 4;
   var TILE_TEXTURE_SPAN = 4;
-  var SLIDE_MS = 120;
+  var PUSH_MS = 110;
+  var CAMERA_MS = 60; // the view trails the hunter by about this much, so it starts and stops softly
   var FOOT_OFFSET_Y = 5;
   var ITEM_ICON_H = 34;
   var SWORD_REST_RAD = (38 * Math.PI) / 180;
   var CANVAS_FONT = '"Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", Consolas, monospace';
 
   // padTop / padBottom: how far the view may slide past the map edge, for notices that cover part of it
-  function computeCamera(playerX, playerY, mapW, mapH, viewW, viewH, tile, padTop, padBottom) {
-    var worldW = mapW * tile;
-    var worldH = mapH * tile;
+  function cameraTarget(playerX, playerY, mapW, mapH, viewW, viewH, tile, padTop, padBottom) {
     var targetX = (playerX + 0.5) * tile - viewW / 2;
     var targetY = (playerY + 0.5) * tile - viewH / 2;
-    var maxX = Math.max(0, worldW - viewW);
+    var maxX = Math.max(0, mapW * tile - viewW);
     var minY = 0 - (padTop || 0);
-    var maxY = Math.max(0, worldH - viewH + (padBottom || 0));
-    var x = Math.max(0, Math.min(maxX, targetX));
-    var y = Math.max(minY, Math.min(maxY, targetY));
+    var maxY = Math.max(0, mapH * tile - viewH + (padBottom || 0));
     return {
-      x: Math.round(x),
-      y: Math.round(y)
+      x: Math.max(0, Math.min(maxX, targetX)),
+      y: Math.max(minY, Math.min(maxY, targetY))
     };
+  }
+
+  function computeCamera(playerX, playerY, mapW, mapH, viewW, viewH, tile, padTop, padBottom) {
+    var target = cameraTarget(playerX, playerY, mapW, mapH, viewW, viewH, tile, padTop, padBottom);
+    return { x: Math.round(target.x), y: Math.round(target.y) };
   }
 
   function osPrefersReducedMotion() {
@@ -136,20 +139,13 @@
     var cam = {
       initialized: false,
       floor: -1,
-      fromX: 0,
-      fromY: 0,
-      toX: 0,
-      toY: 0,
-      pFromX: 0,
-      pFromY: 0,
-      pToX: 0,
-      pToY: 0,
-      lastTileX: 0,
-      lastTileY: 0,
-      start: 0,
-      duration: SLIDE_MS,
+      x: 0,
+      y: 0,
+      at: 0,
       lastHoriz: 1
     };
+    var hunterWalk = Walk.createWalker(0, 0);
+    var stride = Walk.createStride();
 
     var GROUND_MARGIN = 32;
     var GROUND_REFRESH_MS = 100;
@@ -352,16 +348,11 @@
       }
     }
 
-    function snapCamera(state) {
-      if (!state || !state.map) {
-        cam.initialized = false;
-        trackedFloor = -1;
-        monsterVisuals = {};
-        return;
-      }
-      var target = computeCamera(
-        state.player.x,
-        state.player.y,
+    // Where the view wants to be for a hunter drawn at this point of the map (in pixels)
+    function cameraFor(state, worldX, worldY) {
+      return cameraTarget(
+        worldX / TILE_SIZE,
+        worldY / TILE_SIZE,
         state.map.width,
         state.map.height,
         LOGICAL_W,
@@ -370,20 +361,23 @@
         padTop,
         padBottom
       );
+    }
+
+    function snapCamera(state) {
+      if (!state || !state.map) {
+        cam.initialized = false;
+        trackedFloor = -1;
+        monsterVisuals = {};
+        return;
+      }
+      Walk.place(hunterWalk, state.player.x * TILE_SIZE, state.player.y * TILE_SIZE);
+      stride.key = null; // arriving somewhere is not a step
+      var target = cameraFor(state, hunterWalk.worldX, hunterWalk.worldY);
       cam.initialized = true;
       cam.floor = state.floor;
       trackedFloor = state.floor;
-      cam.fromX = target.x;
-      cam.fromY = target.y;
-      cam.toX = target.x;
-      cam.toY = target.y;
-      cam.pFromX = state.player.x * TILE_SIZE;
-      cam.pFromY = state.player.y * TILE_SIZE;
-      cam.pToX = state.player.x * TILE_SIZE;
-      cam.pToY = state.player.y * TILE_SIZE;
-      cam.lastTileX = state.player.x;
-      cam.lastTileY = state.player.y;
-      cam.start = 0;
+      cam.x = target.x;
+      cam.y = target.y;
       if (state.player.facing && state.player.facing.dx !== 0) {
         cam.lastHoriz = state.player.facing.dx > 0 ? 1 : -1;
       } else {
@@ -396,95 +390,54 @@
       playerAnim.cast = null;
     }
 
+    // Whole screen pixels keep the tiles free of seams, and are finer than map pixels
+    function toScreenPixel(v) {
+      return Math.round(v * backingScale) / backingScale;
+    }
+
+    // Moves the drawn hunter and the view on to this moment
     function sampleCamera(state, now) {
-      var target = computeCamera(
-        state.player.x,
-        state.player.y,
-        state.map.width,
-        state.map.height,
-        LOGICAL_W,
-        LOGICAL_H,
-        TILE_SIZE,
-        padTop,
-        padBottom
-      );
-      var targetPx = state.player.x * TILE_SIZE;
-      var targetPy = state.player.y * TILE_SIZE;
+      var toX = state.player.x * TILE_SIZE;
+      var toY = state.player.y * TILE_SIZE;
 
       if (state.player.facing && state.player.facing.dx !== 0) {
         cam.lastHoriz = state.player.facing.dx > 0 ? 1 : -1;
       }
 
-      var tileJump = Math.abs(state.player.x - cam.lastTileX) + Math.abs(state.player.y - cam.lastTileY);
-      if (!cam.initialized || cam.floor !== state.floor || isReducedMotion() || tileJump > 2) {
+      Walk.noteTurn(stride, [state.floor, state.turns, state.player.x, state.player.y].join(), now);
+      var jump = Math.abs(toX - hunterWalk.toX) + Math.abs(toY - hunterWalk.toY);
+      if (!cam.initialized || cam.floor !== state.floor || isReducedMotion() || jump > 2 * TILE_SIZE) {
         snapCamera(state);
-        return {
-          camX: cam.toX,
-          camY: cam.toY,
-          playerWorldX: cam.pToX,
-          playerWorldY: cam.pToY,
-          moveElapsed: SLIDE_MS
-        };
+      } else if (jump > 0) {
+        Walk.walkTo(hunterWalk, toX, toY, now, stride);
       }
+      Walk.advance(hunterWalk, now);
 
-      var elapsed = Math.max(0, now - cam.start);
-      var rawProgress = cam.duration > 0 ? Math.min(1, elapsed / cam.duration) : 1;
-      var ease = 1 - (1 - rawProgress) * (1 - rawProgress);
-      var curCamX = cam.fromX + (cam.toX - cam.fromX) * ease;
-      var curCamY = cam.fromY + (cam.toY - cam.fromY) * ease;
-      var curPx = cam.pFromX + (cam.pToX - cam.pFromX) * ease;
-      var curPy = cam.pFromY + (cam.pToY - cam.pFromY) * ease;
-
-      if (target.x !== cam.toX || target.y !== cam.toY || targetPx !== cam.pToX || targetPy !== cam.pToY) {
-        cam.fromX = curCamX;
-        cam.fromY = curCamY;
-        cam.toX = target.x;
-        cam.toY = target.y;
-        cam.pFromX = curPx;
-        cam.pFromY = curPy;
-        cam.pToX = targetPx;
-        cam.pToY = targetPy;
-        cam.lastTileX = state.player.x;
-        cam.lastTileY = state.player.y;
-        cam.start = now;
-        cam.duration = SLIDE_MS;
-      }
-
-      var curElapsed = cam.start > 0 ? Math.max(0, now - cam.start) : SLIDE_MS;
-      var p = cam.duration > 0 ? Math.min(1, curElapsed / cam.duration) : 1;
-      var e = 1 - (1 - p) * (1 - p);
+      var want = cameraFor(state, hunterWalk.worldX, hunterWalk.worldY);
+      var follow = 1 - Math.exp(-Math.max(0, now - cam.at) / CAMERA_MS);
+      cam.at = now;
+      cam.x = Math.abs(want.x - cam.x) < 0.2 ? want.x : cam.x + (want.x - cam.x) * follow;
+      cam.y = Math.abs(want.y - cam.y) < 0.2 ? want.y : cam.y + (want.y - cam.y) * follow;
 
       return {
-        camX: Math.round(cam.fromX + (cam.toX - cam.fromX) * e),
-        camY: Math.round(cam.fromY + (cam.toY - cam.fromY) * e),
-        playerWorldX: cam.pFromX + (cam.pToX - cam.pFromX) * e,
-        playerWorldY: cam.pFromY + (cam.pToY - cam.pFromY) * e,
-        moveElapsed: curElapsed
+        camX: toScreenPixel(cam.x),
+        camY: toScreenPixel(cam.y),
+        playerWorldX: toScreenPixel(hunterWalk.worldX),
+        playerWorldY: toScreenPixel(hunterWalk.worldY)
       };
     }
 
     function ensureMonsterVisual(id, x, y, facing) {
       if (!id) return null;
       if (!monsterVisuals[id]) {
-        monsterVisuals[id] = {
-          worldX: x * TILE_SIZE,
-          worldY: y * TILE_SIZE,
-          fromX: x * TILE_SIZE,
-          fromY: y * TILE_SIZE,
-          toX: x * TILE_SIZE,
-          toY: y * TILE_SIZE,
-          tileX: x,
-          tileY: y,
-          moveStart: 0,
-          moveDuration: 0,
-          facing: facing || 1,
-          seenLastFrame: false,
-          attack: null,
-          hurt: null,
-          moveTransform: null,
-          dustSpawned: true,
-          lastEmberAt: 0
-        };
+        var v = Walk.createWalker(x * TILE_SIZE, y * TILE_SIZE);
+        v.facing = facing || 1;
+        v.seenLastFrame = false;
+        v.attack = null;
+        v.hurt = null;
+        v.dustSpawned = true;
+        v.lastEmberAt = 0;
+        monsterVisuals[id] = v;
       }
       return monsterVisuals[id];
     }
@@ -521,49 +474,27 @@
         } else if (ev.type === 'entity_slide') {
           if (!reduced && state && state.map) {
             if (ev.entity === 'player') {
-              var slideTarget = computeCamera(
-                ev.toX,
-                ev.toY,
-                state.map.width,
-                state.map.height,
-                LOGICAL_W,
-                LOGICAL_H,
-                TILE_SIZE
+              Walk.slideTo(
+                hunterWalk,
+                ev.fromX * TILE_SIZE,
+                ev.fromY * TILE_SIZE,
+                ev.toX * TILE_SIZE,
+                ev.toY * TILE_SIZE,
+                now,
+                PUSH_MS
               );
-              var fromCam = computeCamera(
-                ev.fromX,
-                ev.fromY,
-                state.map.width,
-                state.map.height,
-                LOGICAL_W,
-                LOGICAL_H,
-                TILE_SIZE
-              );
-              cam.fromX = fromCam.x;
-              cam.fromY = fromCam.y;
-              cam.toX = slideTarget.x;
-              cam.toY = slideTarget.y;
-              cam.pFromX = ev.fromX * TILE_SIZE;
-              cam.pFromY = ev.fromY * TILE_SIZE;
-              cam.pToX = ev.toX * TILE_SIZE;
-              cam.pToY = ev.toY * TILE_SIZE;
-              cam.lastTileX = ev.toX;
-              cam.lastTileY = ev.toY;
-              cam.start = now;
-              cam.duration = 110;
             } else if (ev.entity === 'monster' && ev.monsterId) {
               var mvSl = ensureMonsterVisual(ev.monsterId, ev.fromX, ev.fromY, 1);
               if (mvSl) {
-                mvSl.fromX = ev.fromX * TILE_SIZE;
-                mvSl.fromY = ev.fromY * TILE_SIZE;
-                mvSl.worldX = ev.fromX * TILE_SIZE;
-                mvSl.worldY = ev.fromY * TILE_SIZE;
-                mvSl.toX = ev.toX * TILE_SIZE;
-                mvSl.toY = ev.toY * TILE_SIZE;
-                mvSl.tileX = ev.toX;
-                mvSl.tileY = ev.toY;
-                mvSl.moveStart = now;
-                mvSl.moveDuration = 110;
+                Walk.slideTo(
+                  mvSl,
+                  ev.fromX * TILE_SIZE,
+                  ev.fromY * TILE_SIZE,
+                  ev.toX * TILE_SIZE,
+                  ev.toY * TILE_SIZE,
+                  now,
+                  PUSH_MS
+                );
                 mvSl.seenLastFrame = true;
               }
             }
@@ -4572,11 +4503,12 @@
       var hopY = 0;
       var showCrossbow = false;
 
-      if (opts.moveTransform && !opts.moveTransform.done) {
-        hopY = opts.moveTransform.hopY || 0;
+      if (opts.walk) {
+        hopY = opts.walk.hopY;
         dy += hopY;
-        sx *= opts.moveTransform.scaleX;
-        sy *= opts.moveTransform.scaleY;
+        sx *= opts.walk.scaleX;
+        sy *= opts.walk.scaleY;
+        rot += opts.walk.rotation;
       }
 
       if (opts.attack && S) {
@@ -4676,7 +4608,19 @@
       };
     }
 
-    function drawPlayerEntity(state, px, py, moveElapsed, now, lang) {
+    // By where a figure is drawn, so nobody sinks before reaching the water
+    function isWaterAt(state, worldX, worldY) {
+      var map = state && state.map;
+      var x = Math.round(worldX / TILE_SIZE);
+      var y = Math.round(worldY / TILE_SIZE);
+      return (
+        !!map &&
+        NS.MapGen.inBounds(x, y, map.width, map.height) &&
+        map.tiles[NS.MapGen.idx(x, y, map.width)] === NS.MapGen.TILE.WATER
+      );
+    }
+
+    function drawPlayerEntity(state, px, py, now, lang) {
       var p = state.player;
       var S = getSpritesApi();
       var reduced = prefersReducedMotion();
@@ -4694,28 +4638,18 @@
         playerAnim.cast = null;
       }
 
-      var moveTr =
-        S && moveElapsed < SLIDE_MS
-          ? S.computeMoveTransform('hunter', moveElapsed, {
-              durationMs: SLIDE_MS,
-              reducedMotion: reduced
-            })
-          : null;
-
+      var walk = reduced ? null : Walk.pose('hunter', hunterWalk);
       var tr = computeCombinedTransform('hunter', now, {
         reducedMotion: reduced,
         facingSign: cam.lastHoriz,
-        moveTransform: moveTr,
+        walk: walk,
         attack: playerAnim.attack,
         shoot: playerAnim.shoot,
         hurt: playerAnim.hurt,
         cast: playerAnim.cast
       });
 
-      var inWater =
-        state.map &&
-        NS.MapGen.inBounds(p.x, p.y, state.map.width, state.map.height) &&
-        state.map.tiles[NS.MapGen.idx(p.x, p.y, state.map.width)] === NS.MapGen.TILE.WATER;
+      var inWater = isWaterAt(state, hunterWalk.worldX, hunterWalk.worldY);
       var waterSinkY = inWater ? 4 : 0;
 
       var footX = px + TILE_SIZE * 0.5;
@@ -4929,6 +4863,11 @@
         if (tr.rotation) ctx.rotate(tr.rotation);
         if (tr.scaleX !== 1 || tr.scaleY !== 1) ctx.scale(tr.scaleX, tr.scaleY);
 
+        // Body, clothes and hit flash all swing the same legs
+        var paintLayer = function (img, name) {
+          Walk.drawFigure(ctx, img, bodyCanvas.width, bodyCanvas.height, pivotX, pivotY, metrics.drawW, metrics.drawH, name, walk);
+        };
+
         // When facing up, weapon (sword or upward shot) is drawn BEHIND the body
         if (isUp) {
           drawActiveWeapon();
@@ -4936,7 +4875,7 @@
         }
 
         // 1. Body
-        ctx.drawImage(bodyCanvas, -pivotX, -pivotY, metrics.drawW, metrics.drawH);
+        paintLayer(bodyCanvas, hunterName);
 
         // 2. Overlays before sword (same layer order in every direction; missing overlays skipped silently)
         var ovCanvasesBefore = [];
@@ -4950,7 +4889,7 @@
           );
           if (bc) {
             ovCanvasesBefore.push(bc);
-            ctx.drawImage(bc, -pivotX, -pivotY, metrics.drawW, metrics.drawH);
+            paintLayer(bc, hunterName);
           }
         }
 
@@ -4971,7 +4910,7 @@
           );
           if (ac) {
             ovCanvasesAfter.push(ac);
-            ctx.drawImage(ac, -pivotX, -pivotY, metrics.drawW, metrics.drawH);
+            paintLayer(ac, hunterName);
           }
         }
 
@@ -5048,17 +4987,7 @@
             hScratch.ctx.fillRect(0, 0, bodyCanvas.width, bodyCanvas.height);
             ctx.save();
             ctx.globalAlpha *= visApiP ? visApiP.flashAlpha(tr.flashAlpha) : Math.min(1, tr.flashAlpha * 0.72);
-            ctx.drawImage(
-              hScratch.canvas,
-              0,
-              0,
-              bodyCanvas.width,
-              bodyCanvas.height,
-              -pivotX,
-              -pivotY,
-              metrics.drawW,
-              metrics.drawH
-            );
+            paintLayer(hScratch.canvas, hunterName);
             ctx.restore();
           }
         }
@@ -5119,10 +5048,7 @@
         sz === 1 &&
         m.kind !== 'wisp' &&
         m.kind !== 'wraith' &&
-        state &&
-        state.map &&
-        NS.MapGen.inBounds(m.x, m.y, state.map.width, state.map.height) &&
-        state.map.tiles[NS.MapGen.idx(m.x, m.y, state.map.width)] === NS.MapGen.TILE.WATER;
+        isWaterAt(state, item.worldX, item.worldY);
       var waterSinkY = inWater ? 4 : 0;
       var footX = px + (sz * TILE_SIZE) * 0.5;
       var footY = py + sz * TILE_SIZE - FOOT_OFFSET_Y + waterSinkY;
@@ -5139,13 +5065,14 @@
       var phaseOffset = S ? (S.hashString(item.id) % 628) / 100 : 0;
       var enraged = !!(m.isBoss && m.phase === 2);
 
+      var walk = mv && !reduced ? Walk.pose(m.kind, mv) : null;
       var tr = computeCombinedTransform(m.kind, now, {
         phaseOffset: phaseOffset,
         sleeping: !corpse && !m.awake,
         enraged: enraged,
         reducedMotion: reduced,
         facingSign: facing,
-        moveTransform: mv ? mv.moveTransform : null,
+        walk: walk,
         attack: mv ? mv.attack : null,
         hurt: corpse ? corpse.hurt : mv ? mv.hurt : null,
         death: corpse
@@ -5235,7 +5162,8 @@
               alpha: drawAlpha
             },
             tintColor: baseTint,
-            tintAlpha: baseTintAlpha
+            tintAlpha: baseTintAlpha,
+            walk: walk
           });
 
           // Sprite-shaped hit flash (source-atop)
@@ -5253,7 +5181,8 @@
                 alpha: visApiM ? visApiM.flashAlpha(tr.flashAlpha) : Math.min(1, tr.flashAlpha * 0.72 * tr.alpha)
               },
               tintColor: visApiM ? visApiM.flashColor(tr.flashAlpha, tr.flashColor) : tr.flashColor,
-              tintMode: 'replace'
+              tintMode: 'replace',
+              walk: walk
             });
           }
 
@@ -5345,7 +5274,8 @@
         var existing = monsterVisuals[m.id];
 
         var facing = existing ? existing.facing : 1;
-        if ((m.kind === 'slinger' || m.kind === 'toad' || m.kind === 'ferryman' || m.kind === 'bounty' || m.kind === 'smith') && m.aim && m.aim.dx !== 0) {
+        var aiming = !!m.aim && (m.kind === 'slinger' || m.kind === 'toad' || m.kind === 'ferryman' || m.kind === 'bounty' || m.kind === 'smith');
+        if (aiming && m.aim.dx !== 0) {
           facing = m.aim.dx > 0 ? 1 : -1;
         } else if (m.kind === 'ferryman' && m.stuckPost && m.stuckPost.x !== mcx) {
           facing = m.stuckPost.x > mcx ? 1 : -1;
@@ -5359,73 +5289,42 @@
           existing = ensureMonsterVisual(m.id, m.x, m.y, facing);
           existing.seenLastFrame = vis;
         } else {
-          var jumpDist = Math.abs(m.x - existing.tileX) + Math.abs(m.y - existing.tileY);
-          if (!existing.seenLastFrame || reduced || jumpDist > 2) {
-            existing.worldX = targetWx;
-            existing.worldY = targetWy;
-            existing.fromX = targetWx;
-            existing.fromY = targetWy;
-            existing.toX = targetWx;
-            existing.toY = targetWy;
-            existing.tileX = m.x;
-            existing.tileY = m.y;
-            existing.moveStart = 0;
-            existing.moveDuration = 0;
-            existing.moveTransform = null;
-          } else if (m.x !== existing.tileX || m.y !== existing.tileY) {
-            existing.fromX = existing.worldX;
-            existing.fromY = existing.worldY;
-            existing.toX = targetWx;
-            existing.toY = targetWy;
-            existing.tileX = m.x;
-            existing.tileY = m.y;
-            existing.moveStart = now;
-            existing.moveDuration = S && S.MOVE_MS[m.kind] ? S.MOVE_MS[m.kind] : SLIDE_MS;
+          var jump = Math.abs(targetWx - existing.toX) + Math.abs(targetWy - existing.toY);
+          // Out of sight nothing is animated, but whoever steps into view walks in
+          if (reduced || jump > 2 * TILE_SIZE || !(existing.seenLastFrame || vis)) {
+            Walk.place(existing, targetWx, targetWy);
+          } else if (jump > 0) {
+            Walk.walkTo(existing, targetWx, targetWy, now, stride);
             existing.dustSpawned = false;
           }
-
-          if (existing.moveDuration > 0 && S) {
-            var mt = S.computeMoveTransform(m.kind, now - existing.moveStart, {
-              durationMs: existing.moveDuration,
-              reducedMotion: reduced
-            });
-            existing.worldX = existing.fromX + (existing.toX - existing.fromX) * mt.progress;
-            existing.worldY = existing.fromY + (existing.toY - existing.fromY) * mt.progress;
-            existing.moveTransform = mt;
-            if (mt.done) {
-              existing.worldX = existing.toX;
-              existing.worldY = existing.toY;
-              existing.moveDuration = 0;
-              existing.moveTransform = null;
-              if (m.isBoss && !existing.dustSpawned && vis && !reduced) {
-                existing.dustSpawned = true;
-                spawnBurstParticles(
-                  existing.worldX + TILE_SIZE,
-                  existing.worldY + TILE_SIZE * 2 - FOOT_OFFSET_Y,
-                  6,
-                  now,
-                  {
-                    angleMin: -Math.PI * 0.95,
-                    angleMax: -Math.PI * 0.05,
-                    speedMin: 14,
-                    speedMax: 42,
-                    gravity: 16,
-                    sizeMin: 2.5,
-                    sizeMax: 5,
-                    durMin: 200,
-                    durMax: 360,
-                    spreadX: 36,
-                    spreadY: 4,
-                    colors: ['#8a7962', '#615444', '#b09e82'],
-                    shape: 'circle'
-                  }
-                );
-              }
+          var wasMoving = existing.moveDuration > 0;
+          Walk.advance(existing, now);
+          if (!aiming && !existing.attack && existing.moveDuration > 0 && existing.dirX) facing = existing.dirX;
+          if (wasMoving && existing.moveDuration === 0) {
+            if (m.isBoss && !existing.dustSpawned && vis && !reduced) {
+              existing.dustSpawned = true;
+              spawnBurstParticles(
+                existing.worldX + TILE_SIZE,
+                existing.worldY + TILE_SIZE * 2 - FOOT_OFFSET_Y,
+                6,
+                now,
+                {
+                  angleMin: -Math.PI * 0.95,
+                  angleMax: -Math.PI * 0.05,
+                  speedMin: 14,
+                  speedMax: 42,
+                  gravity: 16,
+                  sizeMin: 2.5,
+                  sizeMax: 5,
+                  durMin: 200,
+                  durMax: 360,
+                  spreadX: 36,
+                  spreadY: 4,
+                  colors: ['#8a7962', '#615444', '#b09e82'],
+                  shape: 'circle'
+                }
+              );
             }
-          } else {
-            existing.worldX = targetWx;
-            existing.worldY = targetWy;
-            existing.moveTransform = null;
           }
 
           existing.facing = facing;
@@ -7145,7 +7044,8 @@
       var scale = size / MINIMAP_TILE;
       ctx = target;
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
-      drawMinimap(state, cam.toX, cam.toY, 0, 0, { x: 0, y: 0 });
+      var view = cameraFor(state, state.player.x * TILE_SIZE, state.player.y * TILE_SIZE);
+      drawMinimap(state, view.x, view.y, 0, 0, { x: 0, y: 0 });
       ctx = keep;
     }
 
@@ -7704,7 +7604,6 @@
             state,
             view.playerWorldX - camX,
             view.playerWorldY - camY,
-            view.moveElapsed,
             now,
             lang
           );

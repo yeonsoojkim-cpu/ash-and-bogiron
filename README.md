@@ -162,6 +162,7 @@ The same page switches to a phone layout when the main pointer is a finger. `?ph
 - `src/tutorial.js` — Pure DOM-free 7-room "The Escape" playable tutorial map, step rules, and start logic.
 - `src/visuals.js` — Wall-blocked coloured lighting, cold remembered rooms, cast shadows, ash deaths, hit effects, marsh fog, and visual/reduced-motion settings (display only; never touches rules or RNG).
 - `src/renderer.js` — Canvas tile/silhouette renderer with lighting integration, hit flashes, and floating numbers.
+- `src/walk.js` — How figures walk between tiles: one shared stride per turn, steps that blend while walking on, and legs swung from the standing picture. Display only.
 - `src/app.js` — Browser UI, keyboard/button input wiring, and non-blocking animation loop.
 - `phone.css` — Phone layouts and panels; every rule applies only while the page is in phone mode.
 - `src/touch.js` — Pure DOM-free touch rules: what a tap means, when a walk stops, aiming, two-tap guards, back button, layout choice.
