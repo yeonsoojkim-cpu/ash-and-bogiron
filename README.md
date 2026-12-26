@@ -100,6 +100,8 @@ On the way down you pass the village's own notice—honest work, paying silver f
 | Key | Action |
 | --- | --- |
 | `Arrow Keys` / `W A S D` | Move or bump-attack adjacent foe |
+| Click a known tile | Walk there (computer). Stops when anything appears or happens; a click never strikes |
+| `Shift` + Arrows / `WASD` | Keep walking that way until something appears or happens; any key or click stops |
 | `.` or `Space` | Wait 1 turn (restores extra stamina) |
 | `1` / `2` | Draw Steel / Silver blade (costs 1 turn) |
 | `X` | Shoot loaded Crossbow or reload (costs 1 turn) |
@@ -113,6 +115,8 @@ On the way down you pass the village's own notice—honest work, paying silver f
 | `L` or hover | Look at a visible monster; `L` again for the next (costs no turn) |
 | `R` | Start a new run after death or victory |
 | `?` | Toggle help overlay |
+
+**The Village Heard**: after a finished run one villager repeats a rumor about how it ended, and a line about the village moves on a step with each death (10 steps). Both show on the village screen.
 
 ## Playing on a Phone (touch)
 

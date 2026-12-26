@@ -263,6 +263,14 @@
     var pendingNewSeed = null;
     var pendingTitleSeed = null;
     var tutSkipConfirmOpen = false;
+    var walkOn = null; // the walk under way on a computer
+    var walkAsk = null; // the tile waiting for its second click
+    var walkNoteTimer = null;
+    var walkStoppedByPress = false;
+
+    function nowMs() {
+      return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+    }
     var activeCutscene = null;
     var cutsceneOpenedAt = 0;
     var shownIntroScene = '';
@@ -1328,6 +1336,24 @@
       els.endOverlay.classList.remove('hidden');
     }
 
+    // One rumor about the last run under one keeper, and the village's own story line
+    function renderVillageHeard() {
+      var data = NS.VillageHeard.load();
+      var rumor = NS.VillageHeard.rumor(data);
+      NS.VillageHeard.SPEAKERS.forEach(function (who) {
+        var el = document.getElementById('village-heard-' + who);
+        if (!el) return;
+        var mine = !!rumor && rumor.who === who;
+        el.textContent = mine ? t('heard.line', { line: t(rumor.key) }) : '';
+        el.classList.toggle('hidden', !mine);
+      });
+      var storyEl = document.getElementById('village-story');
+      if (!storyEl) return;
+      var key = NS.VillageHeard.storyKey(data);
+      storyEl.textContent = key ? t(key) : '';
+      storyEl.classList.toggle('hidden', !key);
+    }
+
     function renderVillageScreen() {
       if (!state || state.status !== 'village' || !els.villageOverlay) return;
       var p = state.player;
@@ -1491,6 +1517,8 @@
           sayEl.textContent = t('village.say.' + who + '.' + (isSecondVillage ? 2 : 1));
         }
       });
+
+      renderVillageHeard();
 
       renderPlace(els.villageItemsInn, 'inn');
       renderPlace(els.villageItemsSmith, 'smith');
@@ -2980,6 +3008,7 @@
         syncBestiary(state, []);
         lastMeritSummary = NS.Progress ? NS.Progress.awardRunMerit(state) : null;
         lastScore = NS.Records.recordScore(state, Date.now());
+        NS.VillageHeard.recordRun(state);
         // With a checkpoint the saved run becomes the village again, so Continue works too
         retryReady = NS.Records.prepareRetry(state);
         if (!retryReady) {
@@ -3256,6 +3285,79 @@
       if (state.floor !== prevFloor || state.floor >= 12) {
         maybeOpenCutscene();
       }
+    }
+
+    // ---- Walk On (computers) ----
+
+    function walkNote(text) {
+      var el = document.getElementById('walk-note');
+      if (!el) return;
+      clearTimeout(walkNoteTimer);
+      el.textContent = text || '';
+      el.classList.toggle('hidden', !text);
+      if (text) walkNoteTimer = setTimeout(function () { walkNote(''); }, NS.Touch.CONFIG.armMs);
+    }
+
+    function canWalkOn() {
+      return !!state && state.status === 'playing' && !(phone && phone.isOn()) && !helpOpen && !bestiaryOpen &&
+        !scoresOpen && !villageTransitionPending && !activeCutscene && !tutSkipConfirmOpen;
+    }
+
+    function startWalkOn(walk) {
+      walk.state = state;
+      walk.floor = state.floor;
+      walk.i = 0;
+      walk.at = 0;
+      walkOn = walk;
+      stepWalkOn(nowMs());
+    }
+
+    function stepWalkOn(at) {
+      var walk = walkOn;
+      if (!walk || at < walk.at) return;
+      if (!canWalkOn() || walk.state !== state || walk.floor !== state.floor) {
+        walkOn = null;
+        return;
+      }
+      var next = NS.WalkOn.nextStep(state, walk);
+      if (!next) {
+        walkOn = null;
+        return;
+      }
+      var before = NS.WalkOn.snapshot(state);
+      dispatchAction({ type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y });
+      var stop = NS.WalkOn.stopReason(before, NS.WalkOn.snapshot(state), next);
+      walk.i++;
+      walk.at = at + NS.Touch.CONFIG.walkMs;
+      if (stop || (walk.path && walk.i >= walk.path.length)) walkOn = null;
+    }
+
+    function runOn(dx, dy) {
+      if (!canWalkOn()) return;
+      var walk = { dir: { dx: dx, dy: dy } };
+      walkNote(NS.WalkOn.nextStep(state, walk) ? '' : t('walk.refuse_run'));
+      startWalkOn(walk);
+    }
+
+    function clickTile(tile) {
+      var plan = NS.WalkOn.planClick(state, tile.x, tile.y);
+      var key = tile.x + ',' + tile.y;
+      var sure = !!walkAsk && walkAsk.key === key && walkAsk.turns === state.turns &&
+        nowMs() - walkAsk.at <= NS.Touch.CONFIG.armMs;
+      walkAsk = null;
+      walkNote('');
+      if (plan.kind === 'confirm') {
+        if (!sure) {
+          walkAsk = { key: key, turns: state.turns, at: nowMs() };
+          walkNote(t('walk.confirm_' + plan.reason, { turns: plan.turns }));
+          return;
+        }
+        plan = plan.then;
+      }
+      if (plan.kind === 'move') dispatchAction({ type: 'move', dx: plan.dx, dy: plan.dy });
+      else if (plan.kind === 'walk') startWalkOn({ path: plan.path });
+      else if (plan.kind === 'look') { lookPoint = null; lookKeyId = plan.id; }
+      else if (plan.kind === 'refuse') walkNote(t('walk.refuse_' + plan.reason));
     }
 
     function handleWaypointChoice(index) {
@@ -3862,6 +3964,15 @@
       });
     }
 
+    // Any click while walking only stops the walk
+    window.addEventListener('pointerdown', function () {
+      walkStoppedByPress = !!walkOn;
+      walkOn = null;
+    }, true);
+    window.addEventListener('blur', function () {
+      walkOn = null;
+    });
+
     function viewPoint(ev) {
       var box = canvas.getBoundingClientRect();
       return {
@@ -3877,7 +3988,11 @@
     // Tapping the strongroom while standing at its bars opens it (desktop; phone uses touch.js)
     canvas.addEventListener('click', function (ev) {
       if (phone && phone.isOn()) return;
-      if (!state || state.status !== 'playing') return;
+      if (walkStoppedByPress) {
+        walkStoppedByPress = false;
+        return;
+      }
+      if (!canWalkOn()) return;
       var at = viewPoint(ev);
       var tile = renderer.tileAtPoint(at.x, at.y);
       var beside = tile && Math.abs(tile.x - state.player.x) + Math.abs(tile.y - state.player.y) === 1;
@@ -3885,16 +4000,23 @@
         dispatchAction({ type: 'move', dx: tile.x - state.player.x, dy: tile.y - state.player.y });
         return;
       }
-      if (!NS.Strongroom.isAtBars(state)) return;
-      if (tile && NS.Strongroom.isRoomTile(state.map, tile.x, tile.y)) {
+      if (tile && NS.Strongroom.isAtBars(state) && NS.Strongroom.isRoomTile(state.map, tile.x, tile.y)) {
         dispatchAction({ type: 'move', dx: 0, dy: -1 });
+        return;
       }
+      if (tile) clickTile(tile);
     });
     canvas.addEventListener('pointerleave', function () {
       lookPoint = null;
     });
 
     window.addEventListener('keydown', function (ev) {
+      // A key pressed while walking stops the walk and does nothing else in the dungeon
+      var stoppedWalk = false;
+      if (walkOn && !ev.repeat && ['Shift', 'Control', 'Alt', 'Meta'].indexOf(ev.key) === -1) {
+        walkOn = null;
+        stoppedWalk = true;
+      }
       if (scoresOpen) {
         // Typing a name must never reach the game
         if (ev.code === 'Escape' && !ev.isComposing) closeScores();
@@ -4003,6 +4125,7 @@
       if (mapped.preventDefault) {
         ev.preventDefault();
       }
+      if (stoppedWalk && (mapped.type === 'action' || mapped.type === 'cycle_bolt')) return;
       if (mapped.type === 'close_bestiary') {
         closeBestiary();
       } else if (mapped.type === 'bestiary_move') {
@@ -4063,9 +4186,11 @@
         if (mapped.action.type === 'potion') {
           if (keyPacer) keyPacer.halt();
           requestPotionAction();
+        } else if (mapped.action.type === 'move' && ev.shiftKey && !(phone && phone.isOn())) {
+          if (keyPacer) keyPacer.halt();
+          if (!ev.repeat) runOn(mapped.action.dx, mapped.action.dy);
         } else if (mapped.action.type === 'move' && keyPacer && !(phone && phone.isOn())) {
-          var nowMs = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
-          if (keyPacer.onKeyDown(ev.code || ev.key || '', mapped.action, !!ev.repeat, nowMs)) {
+          if (keyPacer.onKeyDown(ev.code || ev.key || '', mapped.action, !!ev.repeat, nowMs())) {
             var moveFloor = state ? state.floor : -1;
             var moveX = state && state.player ? state.player.x : -1;
             var moveY = state && state.player ? state.player.y : -1;
@@ -4174,6 +4299,7 @@
           }
         }
       }
+      stepWalkOn(now);
       var onTitle = !els.titleOverlay.classList.contains('hidden');
       NS.Sound.setTrack(NS.Sound.trackFor(state, onTitle, state ? NS.Engine.getCurrentArea(state) : null), state ? state.floor : 0);
       if (state) {

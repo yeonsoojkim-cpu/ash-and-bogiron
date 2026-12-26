@@ -3354,3 +3354,38 @@ html.reduced-motion .title-embers i {
   text-wrap: pretty;
   line-height: 1.5;
 }
+
+/* Walk On: the question or refusal over the map */
+.walk-note {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  max-width: 92%;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: rgba(19, 17, 14, 0.94);
+  color: #e6dbc7;
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* The Village Heard */
+.village-story {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #b9a888;
+}
+
+.npc-heard {
+  margin: 4px 0 0;
+  padding-left: 8px;
+  border-left: 2px solid #8a7452;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #e0cfa8;
+}

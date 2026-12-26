@@ -8,8 +8,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="assets/icons/icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=35" />
-  <link rel="stylesheet" href="phone.css?v=35" />
+  <link rel="stylesheet" href="style.css?v=36" />
+  <link rel="stylesheet" href="phone.css?v=36" />
 </head>
 <body>
   <div class="app-shell">
@@ -36,6 +36,7 @@
         <div class="canvas-frame">
           <canvas id="game-canvas" width="864" height="528" data-i18n-aria="ui.canvas_aria" aria-label="Dungeon view"></canvas>
           <div id="boss-guide" class="boss-guide hidden" role="status" aria-live="polite"></div>
+          <div id="walk-note" class="walk-note hidden" role="status" aria-live="polite"></div>
           <div id="tutorial-panel" class="tutorial-panel hidden" role="region" aria-live="polite">
             <div class="tut-head">
               <div class="tut-head-left">
@@ -295,6 +296,7 @@
 
         <div id="village-unlock-banner" class="village-unlock-banner hidden"></div>
         <div id="village-summary" class="village-summary"></div>
+        <p id="village-story" class="village-story hidden"></p>
 
         <div class="village-grid">
           <section class="village-place-card">
@@ -303,6 +305,7 @@
               <h2 data-i18n="village.place_inn">The Inn</h2>
             </div>
             <p id="village-say-inn" class="npc-say"></p>
+            <p id="village-heard-inn" class="npc-heard hidden"></p>
             <div id="village-items-inn" class="place-items"></div>
           </section>
           <section class="village-place-card">
@@ -311,6 +314,7 @@
               <h2 data-i18n="village.place_smith">The Smith</h2>
             </div>
             <p id="village-say-smith" class="npc-say"></p>
+            <p id="village-heard-smith" class="npc-heard hidden"></p>
             <div id="village-items-smith" class="place-items"></div>
           </section>
           <section class="village-place-card">
@@ -319,6 +323,7 @@
               <h2 data-i18n="village.place_herbalist">The Herbalist</h2>
             </div>
             <p id="village-say-herbalist" class="npc-say"></p>
+            <p id="village-heard-herbalist" class="npc-heard hidden"></p>
             <div id="village-items-herbalist" class="place-items"></div>
           </section>
         </div>
@@ -431,6 +436,7 @@
           <h3 data-i18n="help.controls_heading">Controls</h3>
           <ul>
             <li data-i18n="help.ctrl_move">Arrows / WASD: Move or bump to attack</li>
+            <li data-i18n="help.ctrl_walk">Click a known tile: walk there. Shift + arrows / WASD: keep walking that way. Any key or click stops.</li>
             <li data-i18n="help.ctrl_wait">. or Space: Wait a turn (+stamina)</li>
             <li data-i18n="help.ctrl_blades">1 / 2: Swap to Steel / Silver (1 turn)</li>
             <li data-i18n="help.ctrl_potion">Q: Drink Bitterroot Potion (+HP, +Toxicity)</li>
@@ -618,66 +624,69 @@
     </div>
   </div>
 
-  <script src="src/rng.js?v=35"></script>
-  <script src="src/i18n.js?v=35"></script>
-  <script src="src/input.js?v=35"></script>
-  <script src="src/content.js?v=35"></script>
-  <script src="src/curses.js?v=35"></script>
-  <script src="src/progress.js?v=35"></script>
-  <script src="src/passives.js?v=35"></script>
-  <script src="src/waypoint.js?v=35"></script>
-  <script src="src/bestiary.js?v=35"></script>
-  <script src="src/fov.js?v=35"></script>
-  <script src="src/mapgen.js?v=35"></script>
-  <script src="src/marsh.js?v=35"></script>
-  <script src="src/marsh-rules.js?v=35"></script>
-  <script src="src/ferryman.js?v=35"></script>
-  <script src="src/forest.js?v=35"></script>
-  <script src="src/forest-rules.js?v=35"></script>
-  <script src="src/smith.js?v=35"></script>
-  <script src="src/route.js?v=35"></script>
-  <script src="src/packs.js?v=35"></script>
-  <script src="src/skills.js?v=35"></script>
-  <script src="src/elites.js?v=35"></script>
-  <script src="src/shrine2.js?v=35"></script>
-  <script src="src/strongroom.js?v=35"></script>
-  <script src="src/props.js?v=35"></script>
-  <script src="src/sites.js?v=35"></script>
-  <script src="src/themes.js?v=35"></script>
-  <script src="src/camp.js?v=35"></script>
-  <script src="src/curios.js?v=35"></script>
-  <script src="src/office.js?v=35"></script>
-  <script src="src/bailiff.js?v=35"></script>
-  <script src="src/cutscenes.js?v=35"></script>
-  <script src="src/cutscene-art.js?v=35"></script>
-  <script src="src/feel.js?v=35"></script>
-  <script src="src/ledger.js?v=35"></script>
-  <script src="src/engine.js?v=35"></script>
-  <script src="src/look.js?v=35"></script>
-  <script src="src/village.js?v=35"></script>
-  <script src="src/storage.js?v=35"></script>
-  <script src="src/save.js?v=35"></script>
-  <script src="src/records.js?v=35"></script>
-  <script src="src/hints.js?v=35"></script>
-  <script src="src/tutorial.js?v=35"></script>
-  <script src="src/sprite-data.js?v=35"></script>
-  <script src="src/sprite-act4.js?v=35"></script>
-  <script src="src/sprite-stages.js?v=35"></script>
-  <script src="src/sprite-looks.js?v=35"></script>
-  <script src="src/walk.js?v=35"></script>
-  <script src="src/sprites.js?v=35"></script>
-  <script src="src/shoreline.js?v=35"></script>
-  <script src="src/decor.js?v=35"></script>
-  <script src="src/decor-draw.js?v=35"></script>
-  <script src="src/visuals.js?v=35"></script>
-  <script src="src/props-draw.js?v=35"></script>
-  <script src="src/renderer.js?v=35"></script>
-  <script src="src/sound.js?v=35"></script>
-  <script src="src/touch.js?v=35"></script>
-  <script src="src/i18n-stages.js?v=35"></script>
-  <script src="src/i18n-phone.js?v=35"></script>
-  <script src="src/offline.js?v=35"></script>
-  <script src="src/phone.js?v=35"></script>
-  <script src="src/app.js?v=35"></script>
+  <script src="src/rng.js?v=36"></script>
+  <script src="src/i18n.js?v=36"></script>
+  <script src="src/input.js?v=36"></script>
+  <script src="src/content.js?v=36"></script>
+  <script src="src/curses.js?v=36"></script>
+  <script src="src/progress.js?v=36"></script>
+  <script src="src/passives.js?v=36"></script>
+  <script src="src/waypoint.js?v=36"></script>
+  <script src="src/bestiary.js?v=36"></script>
+  <script src="src/fov.js?v=36"></script>
+  <script src="src/mapgen.js?v=36"></script>
+  <script src="src/marsh.js?v=36"></script>
+  <script src="src/marsh-rules.js?v=36"></script>
+  <script src="src/ferryman.js?v=36"></script>
+  <script src="src/forest.js?v=36"></script>
+  <script src="src/forest-rules.js?v=36"></script>
+  <script src="src/smith.js?v=36"></script>
+  <script src="src/route.js?v=36"></script>
+  <script src="src/packs.js?v=36"></script>
+  <script src="src/skills.js?v=36"></script>
+  <script src="src/elites.js?v=36"></script>
+  <script src="src/shrine2.js?v=36"></script>
+  <script src="src/strongroom.js?v=36"></script>
+  <script src="src/props.js?v=36"></script>
+  <script src="src/sites.js?v=36"></script>
+  <script src="src/themes.js?v=36"></script>
+  <script src="src/camp.js?v=36"></script>
+  <script src="src/curios.js?v=36"></script>
+  <script src="src/office.js?v=36"></script>
+  <script src="src/bailiff.js?v=36"></script>
+  <script src="src/cutscenes.js?v=36"></script>
+  <script src="src/cutscene-art.js?v=36"></script>
+  <script src="src/feel.js?v=36"></script>
+  <script src="src/ledger.js?v=36"></script>
+  <script src="src/engine.js?v=36"></script>
+  <script src="src/look.js?v=36"></script>
+  <script src="src/village.js?v=36"></script>
+  <script src="src/storage.js?v=36"></script>
+  <script src="src/save.js?v=36"></script>
+  <script src="src/records.js?v=36"></script>
+  <script src="src/hints.js?v=36"></script>
+  <script src="src/tutorial.js?v=36"></script>
+  <script src="src/sprite-data.js?v=36"></script>
+  <script src="src/sprite-act4.js?v=36"></script>
+  <script src="src/sprite-stages.js?v=36"></script>
+  <script src="src/sprite-looks.js?v=36"></script>
+  <script src="src/walk.js?v=36"></script>
+  <script src="src/sprites.js?v=36"></script>
+  <script src="src/shoreline.js?v=36"></script>
+  <script src="src/decor.js?v=36"></script>
+  <script src="src/decor-draw.js?v=36"></script>
+  <script src="src/visuals.js?v=36"></script>
+  <script src="src/props-draw.js?v=36"></script>
+  <script src="src/renderer.js?v=36"></script>
+  <script src="src/sound.js?v=36"></script>
+  <script src="src/touch.js?v=36"></script>
+  <script src="src/i18n-stages.js?v=36"></script>
+  <script src="src/i18n-phone.js?v=36"></script>
+  <script src="src/i18n-heard.js?v=36"></script>
+  <script src="src/village-heard.js?v=36"></script>
+  <script src="src/walk-on.js?v=36"></script>
+  <script src="src/offline.js?v=36"></script>
+  <script src="src/phone.js?v=36"></script>
+  <script src="src/app.js?v=36"></script>
 </body>
 </html>
