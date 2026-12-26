@@ -118,6 +118,7 @@
       if (spots.length < CONFIG.size) break;
       centres.push(spots[0]);
       var kind = rng.pick(kinds);
+      if (NS.Themes) kind = NS.Themes.packKind(map, kind);
       for (var s = 0; s < spots.length; s++) {
         var mon = makePackMonster(map, areaId, kind, 'm_' + floor + '_p' + (p + 1) + '_' + (s + 1), spots[s].x, spots[s].y, floor);
         map.monsters.push(mon);

@@ -1074,6 +1074,9 @@
               })
             ) +
             '</strong></div>' +
+            (payout.peltCoins
+              ? '<div class="end-row end-row-full"><span>' + escapeHtml(t('end.pelts')) + '</span><strong>' + escapeHtml(t('end.coins_val', { coins: payout.peltCoins })) + '</strong></div>'
+              : '') +
             (payout.earnedUnlockId
               ? '<div class="end-row end-row-full"><span>' +
                 escapeHtml(t('end.unlock_earned')) +
@@ -2347,6 +2350,9 @@
       var pills = [];
       if (!state.isTutorial && state.difficulty === 'easy') {
         pills.push('<span class="pill pill-easy">' + escapeHtml(t('hud.pill_easy')) + '</span>');
+      }
+      if (state.map.theme) {
+        pills.push('<span class="pill pill-warn" title="' + escapeHtml(t('theme.' + state.map.theme + '.desc')) + '">' + escapeHtml(t('theme.' + state.map.theme + '.name')) + '</span>');
       }
       pills.push('<span class="pill">' + escapeHtml(t('hud.pill_atk', { val: stats.meleeDamage })) + '</span>');
       pills.push('<span class="pill">' + escapeHtml(t('hud.pill_arm', { val: stats.armor })) + '</span>');

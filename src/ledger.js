@@ -111,10 +111,12 @@
     var pool = VARIANTS[area];
     // A lone boss: the one line whose English still reads right with a count of 1
     var pick = count === 1 ? 'generic.2' : pool[(seedHash(state.seed) + state.floor) % pool.length];
+    // A themed floor gets its own notice instead
+    var key = state.map.theme ? 'ledger.theme.' + state.map.theme : 'ledger.enter.' + pick;
     var led = state.ledger;
     led.lines += 1;
     led.total += 1;
-    NS.Engine.addLog(state, 'ledger.enter.' + pick, { count: count, floor: state.floor }, 'ledger');
+    NS.Engine.addLog(state, key, { count: count, floor: state.floor }, 'ledger');
   }
 
   // Called while state.floor is still the floor being left, so the line counts against it

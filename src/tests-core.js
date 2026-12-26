@@ -4593,6 +4593,7 @@
     },
     {
       name: 'Floors 1-5 unchanged: no marsh tiles, gas, marsh gear, marsh monsters, or floor-6+ perks on floors 1-5',
+      plainFloors: true, // a flooded cellar has water on purpose
       run: function () {
         var marshGear = { waders: true, beaked_mask: true, bog_lantern: true };
         var marshMonsters = { leech: true, toad: true, wisp: true };
@@ -5756,11 +5757,11 @@
       var t = TESTS[i];
       var start = Date.now();
       try {
-        if (t.plainFloors) NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = NS.Strongroom.STRONGROOM_CONFIG.enabled = NS.Props.CONFIG.enabled = false;
+        if (t.plainFloors) NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = NS.Strongroom.STRONGROOM_CONFIG.enabled = NS.Props.CONFIG.enabled = NS.Themes.CONFIG.enabled = false;
         try {
           t.run();
         } finally {
-          NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = NS.Strongroom.STRONGROOM_CONFIG.enabled = NS.Props.CONFIG.enabled = true;
+          NS.Packs.CONFIG.enabled = NS.Elites.CONFIG.enabled = NS.Strongroom.STRONGROOM_CONFIG.enabled = NS.Props.CONFIG.enabled = NS.Themes.CONFIG.enabled = true;
         }
         passed++;
         results.push({ name: t.name, ok: true, ms: Date.now() - start });

@@ -322,7 +322,7 @@
       name: 'Ledger: all 35 lines render in English and Korean with nothing left unfilled',
       run: function () {
         var keys = Object.keys(I18n.STRINGS.en).filter(function (k) {
-          return k.indexOf('ledger.') === 0;
+          return k.indexOf('ledger.') === 0 && k.indexOf('ledger.theme.') !== 0;
         });
         eq(keys.length, 35, 'line count');
         var params = {
@@ -413,6 +413,8 @@
   ];
 
   function runAllTests() {
+    // Themed floors have notices of their own (tests-stages.js)
+    NS.Themes.CONFIG.enabled = false;
     var results = TESTS.map(function (t) {
       var t0 = Date.now();
       try {
@@ -422,6 +424,7 @@
         return { name: t.name, ok: false, ms: Date.now() - t0, error: String((err && err.message) || err) };
       }
     });
+    NS.Themes.CONFIG.enabled = true;
     var passed = results.filter(function (r) {
       return r.ok;
     }).length;

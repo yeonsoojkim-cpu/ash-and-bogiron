@@ -8,6 +8,7 @@
   var Visuals = NS.Visuals || (typeof require === 'function' ? require('./visuals.js') : null);
   if (!NS.PropsDraw && typeof require === 'function') require('./props-draw.js');
   if (!NS.Props && typeof require === 'function') require('./props.js');
+  if (!NS.Themes && typeof require === 'function') require('./themes.js');
 
   var LOGICAL_W = 864;
   var LOGICAL_H = 528;
@@ -5931,13 +5932,13 @@
       ctx.clip();
     }
 
-    function drawMarshShapes(state, seenTiles, camX, camY, now) {
+    function drawMarshShapes(state, seenTiles, camX, camY, now, waterOnly) {
       var map = state.map;
       var tiles = map.tiles;
       var T = NS.MapGen.TILE;
       if (seenTiles.length === 0) return;
       var water = shapeCache('water', map, state.visible, function (i) { return tiles[i] === T.WATER; }, 5);
-      var reeds = shapeCache('reeds', map, state.visible, function (i) { return tiles[i] === T.WALL; }, 5);
+      var reeds = waterOnly ? { loops: [] } : shapeCache('reeds', map, state.visible, function (i) { return tiles[i] === T.WALL; }, 5);
 
       ctx.save();
       clipToSeen(seenTiles);
@@ -7342,7 +7343,7 @@
       var seenTiles = [];
       function tileLight(x, y, i) {
         var minLight = isForest ? 0.36 : isMarsh ? 0.32 : 0.18;
-        var light = Math.max(minLight, Math.min(1, (1 - state.distMap[i] / (stats.visionRadius + 1.6)) * flicker));
+        var light = Math.max(minLight, Math.min(1, (1 - state.distMap[i] / (NS.Themes.getSight(state, stats.visionRadius) + 1.6)) * flicker));
         for (var bl = 0; bl < burningLights.length; bl++) {
           var bd = Math.abs(burningLights[bl].x - x) + Math.abs(burningLights[bl].y - y);
           if (bd <= 2) {
@@ -7366,7 +7367,7 @@
             var hash = (x * 73 + y * 37) & 31;
 
             var light = vis ? tileLight(x, y, i) : 0;
-            if (isMarsh || isForest) {
+            if (isMarsh || isForest || map.theme === 'flooded') {
               seen.push({ x: x, y: y, i: i, px: px, py: py, light: light, dim: !vis, hash: hash });
             }
 
@@ -7394,7 +7395,7 @@
               }
             } else if (tile === MapGen.TILE.STAIRS) {
               if (!drawPaintedStairs(px, py, light, !vis)) drawStairs(px, py, light, !vis);
-            } else if (!isMarsh && tile === MapGen.TILE.WATER) {
+            } else if (!isMarsh && !map.theme && tile === MapGen.TILE.WATER) {
               drawDeepWater(px, py, x, y, light, !vis, now);
               ctx.strokeStyle = !vis ? 'rgba(20, 38, 46, 0.5)' : 'rgba(14, 24, 28, 0.65)';
               ctx.lineWidth = 1.5;
@@ -7411,11 +7412,11 @@
           }
         }
         if (!paint) return;
-        if (isMarsh) drawMarshShapes(state, seen, gx, gy, now);
+        if (isMarsh || map.theme === 'flooded') drawMarshShapes(state, seen, gx, gy, now, !isMarsh);
         if (isForest) drawForestShapes(state, seen, gx, gy, now);
       }
 
-      var layer = isMarsh || isForest ? getGroundLayer() : null;
+      var layer = isMarsh || isForest || map.theme === 'flooded' ? getGroundLayer() : null;
       var mask = getLightMask(Math.ceil(LOGICAL_W / TILE_SIZE) + 3, Math.ceil(LOGICAL_H / TILE_SIZE) + 3);
       lightMaskOn = !!mask;
       scanGround(camX, camY, startCol, endCol, startRow, endRow, !layer, seenTiles, visiblePosts, visibleTroughs);
@@ -7481,7 +7482,7 @@
           isMarsh: isMarsh,
           areaId: areaId,
           flicker: flicker,
-          visionRadius: stats.visionRadius,
+          visionRadius: NS.Themes.getSight(state, stats.visionRadius),
           newLook: useVis
         });
       }
@@ -7500,7 +7501,7 @@
           fires: burningLights,
           playerX: view.playerWorldX,
           playerY: view.playerWorldY,
-          visionRadius: stats.visionRadius,
+          visionRadius: NS.Themes.getSight(state, stats.visionRadius),
           reduced: reduced,
           lightMode: isLightMode(),
           viewW: LOGICAL_W,
@@ -8136,7 +8137,7 @@
       if (!useVis) {
         var plx = playerScreenX + TILE_SIZE / 2;
         var ply = playerScreenY + TILE_SIZE / 2;
-        var glowRadius = (stats.visionRadius + 1.5) * TILE_SIZE;
+        var glowRadius = (NS.Themes.getSight(state, stats.visionRadius) + 1.5) * TILE_SIZE;
         var grad = ctx.createRadialGradient(plx, ply, TILE_SIZE * 0.4, plx, ply, glowRadius);
         if (isMarsh) {
           grad.addColorStop(0, 'rgba(185, 232, 155, 0.11)');

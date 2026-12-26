@@ -16,6 +16,7 @@
   var Ferryman = NS.Ferryman || (req ? req('./ferryman.js') : null);
   var Camp = NS.Camp || (req ? req('./camp.js') : null);
   var Curios = NS.Curios || (req ? req('./curios.js') : null);
+  var Themes = NS.Themes || (req ? req('./themes.js') : null);
   var Cutscenes = NS.Cutscenes || (req ? req('./cutscenes.js') : null);
   if (!NS.StageText && req) req('./i18n-stages.js');
   var T = MapGen.TILE;
@@ -476,6 +477,88 @@
           }
           ok(won > 45 && won < 75, kind + ' won ' + won);
         });
+      }
+    },
+    {
+      name: 'Themes: one floor per area, never the same theme twice, the same for the same seed, announced on arrival (300 seeds)',
+      run: function () {
+        var seen = {};
+        for (var i = 0; i < 300; i++) {
+          var plan = Themes.plan('THEME-' + i);
+          var floors = Object.keys(plan).map(Number);
+          eq(floors.length, 3, 'three areas');
+          ok(floors[0] >= 2 && floors[0] <= 4 && floors[1] >= 6 && floors[1] <= 8 && floors[2] >= 10 && floors[2] <= 11, 'one each ' + floors);
+          var names = floors.map(function (f) { return plan[f]; });
+          eq(new Set(names).size, 3, 'no repeats ' + names);
+          names.forEach(function (n) { seen[n] = true; });
+          eq(JSON.stringify(Themes.plan('THEME-' + i)), JSON.stringify(plan), 'same seed');
+        }
+        eq(Object.keys(seen).length, 4, 'all four turn up');
+        Object.keys(seen).forEach(function (n) {
+          ['en', 'ko'].forEach(function (lang) {
+            ['theme.' + n + '.name', 'theme.' + n + '.desc', 'ledger.theme.' + n].forEach(function (k) { ok(I18n.STRINGS[lang][k], lang + ' ' + k); });
+          });
+        });
+      }
+    },
+    {
+      name: 'Themes: the flood keeps every dry way open, gas doubles, winter packs are wolves, and nothing else moves (60 seeds)',
+      run: function () {
+        function bare(tag, f) {
+          Themes.CONFIG.enabled = false;
+          try { return onFloor(tag, f); } finally { Themes.CONFIG.enabled = true; }
+        }
+        var gasBefore = 0;
+        var gasAfter = 0;
+        for (var i = 0; i < 60; i++) {
+          var tag = 'THEMED-' + i;
+          var plan = Themes.plan(tag);
+          Object.keys(plan).forEach(function (key) {
+            var f = +key;
+            var s = onFloor(tag, f);
+            var b = bare(tag, f);
+            eq(s.map.theme, plan[f], tag + ' marked');
+            eq(reload(s).map.theme, plan[f], tag + ' saved');
+            checkOpen(s, tag + ' floor ' + f);
+            if (plan[f] === 'flooded') {
+              ok(s.map.tiles.filter(function (t) { return t === T.WATER; }).length >= 15, tag + ' pools');
+              eq(s.map.items.filter(function (it) { return it.type === 'potion'; }).length, b.map.items.filter(function (it) { return it.type === 'potion'; }).length + 1, tag + ' one more potion');
+              var dry = MapGen.bfsDistances(s.map.tiles.map(function (t) { return t === T.WATER ? T.WALL : t; }), s.map.width, s.map.height, s.map.startPos.x, s.map.startPos.y);
+              s.map.items.concat([s.map.stairsPos]).forEach(function (p) { ok(dry[p.y * s.map.width + p.x] >= 0, tag + ' dry way'); });
+            } else if (plan[f] === 'bad_air') {
+              gasBefore += b.map.gas.reduce(function (a, g) { return a + g; }, 0);
+              gasAfter += s.map.gas.reduce(function (a, g) { return a + g; }, 0);
+            } else if (plan[f] === 'wolf_winter') {
+              ok(s.map.monsters.filter(function (m) { return m.pack; }).every(function (m) { return m.kind === 'wolf'; }), tag + ' wolves');
+            }
+          });
+        }
+        ok(gasAfter > gasBefore * 1.7 && gasAfter <= gasBefore * 2.1, 'gas ' + gasBefore + ' to ' + gasAfter);
+      }
+    },
+    {
+      name: 'Themes: the dark costs two steps of sight and pays per kill; pelts sell once',
+      run: function () {
+        var s = onFloor('DARK', 3);
+        var foe = { kind: 'drowned', x: 1, y: 1 };
+        var hooks = { pushEvent: function () {} };
+        s.map.theme = null;
+        eq(Themes.getSight(s, 6), 6, 'plain');
+        s.map.theme = 'dark';
+        eq(Themes.getSight(s, 6), 4, 'dark');
+        s.player.coins = 0;
+        Themes.onKill(s, foe, [], hooks);
+        eq(s.player.coins, 1, 'coin');
+        Themes.onKill(s, { kind: 'drowned', noCoin: true }, [], hooks);
+        eq(s.player.coins, 1, 'none for the summoned');
+        s.map.theme = 'wolf_winter';
+        Themes.onKill(s, { kind: 'wolf' }, [], hooks);
+        Themes.onKill(s, { kind: 'wolf' }, [], hooks);
+        Themes.onKill(s, foe, [], hooks);
+        s = reload(s);
+        eq(s.story.pelts, 2, 'two pelts');
+        eq(Themes.sellPelts(s), 4, 'sold');
+        eq(Themes.sellPelts(s), 0, 'once');
       }
     },
     {

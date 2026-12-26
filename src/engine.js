@@ -24,6 +24,7 @@
   var Strongroom = NS.Strongroom || (typeof require === 'function' ? require('./strongroom.js') : null);
   var Props = NS.Props || (typeof require === 'function' ? require('./props.js') : null);
   var Sites = NS.Sites || (typeof require === 'function' ? require('./sites.js') : null);
+  var Themes = NS.Themes || (typeof require === 'function' ? require('./themes.js') : null);
   if (!NS.Curios && typeof require === 'function') require('./curios.js');
   var Camp = NS.Camp || (typeof require === 'function' ? require('./camp.js') : null);
   var Ledger = NS.Ledger || (typeof require === 'function' ? require('./ledger.js') : null);
@@ -298,7 +299,7 @@
       map.height,
       state.player.x,
       state.player.y,
-      stats.visionRadius,
+      Themes.getSight(state, stats.visionRadius),
       function (x, y) {
         return map.tiles[MapGen.idx(x, y, map.width)] === MapGen.TILE.WALL;
       }
@@ -461,6 +462,7 @@
         spawnedGearIds: state.spawnedGearIds
       });
     }
+    Themes.applyToFloor(state, map, floor);
     var routeApi = NS.Route || Route;
     if (routeApi && area) {
       routeApi.applyRouteToFloor(state, map, area.id, floor);
@@ -1005,6 +1007,7 @@
       fromY: fromY
     });
     if (grantXp) payEliteCoins(state, monster);
+    if (grantXp) Themes.onKill(state, monster, events, getMarshHooks());
     if (monster.kind === 'captain') Camp.onCaptainDeath(state, monster, getMarshHooks());
 
     if (monster.isBoss) {
@@ -1033,7 +1036,8 @@
         }
         var bossBaseCoins = typeof curArea.bossCoins === 'number' ? curArea.bossCoins : 60;
         var fKillCoins = state.areaKills || 0;
-        var fTotalEarned = bossBaseCoins + fKillCoins;
+        var fPeltCoins = Themes.sellPelts(state);
+        var fTotalEarned = bossBaseCoins + fKillCoins + fPeltCoins;
         state.player.coins = (state.player.coins || 0) + fTotalEarned;
 
         var fUnlockId = curArea.unlockId || null;
@@ -1044,6 +1048,7 @@
         state.victoryPayout = {
           baseCoins: bossBaseCoins,
           killCoins: fKillCoins,
+          peltCoins: fPeltCoins,
           totalEarned: fTotalEarned,
           areaUnlockId: fUnlockId,
           earnedUnlockId: fEarnedUnlockId
