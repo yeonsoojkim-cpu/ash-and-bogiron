@@ -145,6 +145,7 @@
       lastHoriz: 1
     };
     var hunterWalk = Walk.createWalker(0, 0);
+    var hunterBlowAt = -1e9;
     var stride = Walk.createStride();
 
     var GROUND_MARGIN = 32;
@@ -412,6 +413,9 @@
         Walk.walkTo(hunterWalk, toX, toY, now, stride);
       }
       Walk.advance(hunterWalk, now);
+      // Walking on cuts the blow short
+      var blow = playerAnim.attack;
+      if (blow && (blow.tileX !== state.player.x || blow.tileY !== state.player.y)) playerAnim.attack = null;
 
       var want = cameraFor(state, hunterWalk.worldX, hunterWalk.worldY);
       var follow = 1 - Math.exp(-Math.max(0, now - cam.at) / CAMERA_MS);
@@ -434,12 +438,74 @@
         v.facing = facing || 1;
         v.seenLastFrame = false;
         v.attack = null;
+        v.blowAt = -1e9;
         v.hurt = null;
         v.dustSpawned = true;
         v.lastEmberAt = 0;
         monsterVisuals[id] = v;
       }
       return monsterVisuals[id];
+    }
+
+    // Starts the hunter's blow and says how long until it lands
+    function hunterBlow(state, now, reduced, attack) {
+      var S = getSpritesApi();
+      var timing = S.attackTiming('hunter', now - hunterBlowAt);
+      hunterBlowAt = now;
+      attack.start = now;
+      attack.duration = timing.duration;
+      attack.wind = timing.wind;
+      attack.tileX = state ? state.player.x : 0;
+      attack.tileY = state ? state.player.y : 0;
+      playerAnim.attack = attack;
+      return reduced ? 0 : timing.impact;
+    }
+
+    // A monster_attack followed by its projectile is a shot, not a swing
+    function isShot(events, at) {
+      for (var j = at + 1; j < events.length && events[j].type !== 'monster_attack'; j++) {
+        if (events[j].type === 'projectile') return true;
+      }
+      return false;
+    }
+
+    // A short curved streak on the side the blow goes to, while it strikes
+    function drawSwipe(attack, cx, cy, ahead, r, half, color, now) {
+      var u = (now - attack.start - attack.wind) / 130;
+      if (!(u > 0 && u < 1)) return;
+      var ang = Math.atan2(attack.dy, attack.dx);
+      var side = attack.dx < 0 ? -1 : 1;
+      var from = ang - side * half;
+      var to = from + side * 2 * half * Math.min(1, u / 0.4);
+      var tail = from + side * 2 * half * Math.max(0, u - 0.4);
+      var x = cx + Math.cos(ang) * ahead;
+      var y = cy + Math.sin(ang) * ahead;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, (1 - u) * 2.2);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(x, y, r, tail, to, side < 0);
+      ctx.strokeStyle = 'rgba(12, 8, 6, 0.6)';
+      ctx.lineWidth = 8;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawSwipes(camX, camY, shown, hunterX, hunterY, now) {
+      if (!visualsOn() || isReducedMotion()) return;
+      if (playerAnim.attack) {
+        drawSwipe(playerAnim.attack, hunterX + TILE_SIZE * 0.5, hunterY + TILE_SIZE * 0.5, 17, 30, 1.05, '#f4f8ff', now);
+      }
+      for (var id in monsterVisuals) {
+        var mv = monsterVisuals[id];
+        if (!mv.attack || mv.attack.ranged || !shown[id]) continue;
+        // kept short of the hunter, so several blows at once stay apart and leave the face clear
+        var half = mv.attack.size * TILE_SIZE * 0.5;
+        drawSwipe(mv.attack, mv.worldX - camX + half, mv.worldY - camY + half, 4, half + 2, 0.75, '#ffb866', now);
+      }
     }
 
     function spawnEvents(events, state) {
@@ -450,10 +516,18 @@
       var useVis = visualsOn();
       var lightM = isLightMode();
 
+      // Blows land when the strike does, not when the key is pressed. Only drawing waits.
+      var mineLag = 0; // the hunter's melee blow
+      var foeLag = 0; // a monster's blow, taken by the next hit on the hunter
+      var shakeLag = 0;
+
       for (var i = 0; i < events.length; i++) {
         var ev = events[i];
         var sz = ev.size || 1;
-        if (useVis) visualLayer.onEvent(ev, now, state, reduced, lightM);
+        var lag = ev.type === 'monster_hit' || ev.type === 'monster_die' ? foeLag || mineLag : ev.type === 'player_hit' ? foeLag : 0;
+        if (ev.type === 'monster_hit' || ev.type === 'player_hit') shakeLag = Math.max(shakeLag, lag);
+        // the sparks already wait 70 ms for a melee hit of their own accord
+        if (useVis) visualLayer.onEvent(ev, now + (ev.flightTiles > 0 ? lag : Math.max(0, lag - 70)), state, reduced, lightM);
 
         if (ev.type === 'descend') {
           effects.cones = [];
@@ -540,16 +614,16 @@
             y: ev.y,
             tiles: ev.tiles || [],
             hot: !!ev.hot,
-            start: now,
+            start: now + foeLag,
             duration: reduced ? 240 : 420
           });
           if (!reduced) {
-            effects.shake = { start: now, duration: 240, mag: 6 };
+            effects.shake = { start: now + foeLag, duration: 240, mag: 6 };
             spawnBurstParticles(
               ev.x * TILE_SIZE + 24,
               ev.y * TILE_SIZE + 24,
               22,
-              now,
+              now + foeLag,
               {
                 angleMin: -Math.PI,
                 angleMax: Math.PI,
@@ -679,21 +753,17 @@
           }
           var atkHasDir = typeof ev.dx === 'number' || typeof ev.dy === 'number';
           playerAnim.shoot = null;
-          playerAnim.attack = {
-            start: now,
-            duration: S ? S.ATTACK_MS : 180,
+          mineLag = hunterBlow(state, now, reduced, {
             dx: atkHasDir ? (ev.dx || 0) : cam.lastHoriz,
             dy: atkHasDir ? (ev.dy || 0) : 0,
             blade: ev.blade || (state ? state.player.blade : 'steel'),
             oiled: !!ev.oiled
-          };
+          });
         } else if (ev.type === 'skill_used') {
           if (ev.dx !== 0 && ev.skill !== 'ring') cam.lastHoriz = ev.dx > 0 ? 1 : -1;
           if (ev.skill === 'slash' || ev.skill === 'chain') {
             playerAnim.shoot = null;
-            playerAnim.attack = {
-              start: now, duration: S ? S.ATTACK_MS : 180, dx: ev.dx, dy: ev.dy, blade: ev.blade, oiled: false
-            };
+            mineLag = hunterBlow(state, now, reduced, { dx: ev.dx, dy: ev.dy, blade: ev.blade, oiled: false });
           }
           if (ev.skill === 'ring') {
             playerAnim.cast = { start: now, duration: S ? S.CAST_MS : 260, dx: cam.lastHoriz, dy: 0 };
@@ -747,7 +817,7 @@
             tiles: projTiles,
             hit: !!ev.hit,
             reduced: reduced,
-            start: now,
+            start: now + foeLag, // a monster shoots at the end of its wind-up
             duration: projDur
           });
         } else if (ev.type === 'monster_attack') {
@@ -755,12 +825,20 @@
           var mvAtk = ensureMonsterVisual(ev.monsterId, ev.x, ev.y, maFacing);
           if (mvAtk) {
             if (Math.abs(ev.dx || 0) > 0.01) mvAtk.facing = maFacing;
+            var timing = S.attackTiming(ev.kind, now - mvAtk.blowAt);
+            mvAtk.blowAt = now;
             mvAtk.attack = {
               start: now,
-              duration: S ? S.ATTACK_MS : 180,
-              dx: ev.dx || maFacing,
-              dy: ev.dy || 0
+              duration: timing.duration,
+              wind: timing.wind,
+              dx: ev.dx || (ev.dy ? 0 : maFacing),
+              dy: ev.dy || 0,
+              tileX: ev.x,
+              tileY: ev.y,
+              size: sz,
+              ranged: isShot(events, i)
             };
+            foeLag = reduced ? 0 : timing.impact;
           }
         } else if (ev.type === 'monster_hit') {
           var hitColor = ev.fire
@@ -773,7 +851,7 @@
                   ? '#f4e0b5'
                   : '#96a0ab';
           var mHitDelay =
-            !reduced && ev.flightTiles > 0 ? Math.min(160, ev.flightTiles * 25) : 0;
+            lag + (!reduced && ev.flightTiles > 0 ? Math.min(160, ev.flightTiles * 25) : 0);
           var mcx = ev.x + (sz - 1) * 0.5;
           var mcy = ev.y + (sz - 1) * 0.5;
           var knockDx = typeof ev.fromX === 'number' ? mcx - ev.fromX : 0;
@@ -843,15 +921,15 @@
             worldX: dieWx,
             worldY: dieWy,
             facing: dieFacing,
-            start: now,
+            start: now + lag, // stays standing until the blow lands
             duration: dieDur,
             knockDx: dieKnock >= 0 ? 1 : -1,
-            hurt: mvDie && mvDie.hurt ? mvDie.hurt : { start: now, duration: 180, color: '#f4e0b5', dx: dieKnock }
+            hurt: mvDie && mvDie.hurt ? mvDie.hurt : { start: now + lag, duration: 180, color: '#f4e0b5', dx: dieKnock }
           });
 
           if (!reduced && !useVis) {
             if (ev.isBoss) {
-              spawnBurstParticles(dieCenterX, dieCenterY, 46, now, {
+              spawnBurstParticles(dieCenterX, dieCenterY, 46, now + lag, {
                 angleMin: -Math.PI,
                 angleMax: Math.PI,
                 speedMin: 26,
@@ -867,7 +945,7 @@
                 shape: 'square'
               });
             } else {
-              spawnBurstParticles(dieCenterX, dieCenterY, 14, now, {
+              spawnBurstParticles(dieCenterX, dieCenterY, 14, now + lag, {
                 angleMin: -Math.PI * 0.9,
                 angleMax: -Math.PI * 0.1,
                 speedMin: 18,
@@ -887,7 +965,8 @@
         } else if (ev.type === 'player_hit') {
           var pColor = ev.kind === 'toxic' ? '#8fd14f' : ev.kind === 'fire' ? '#ff8b3d' : '#e04840';
           var pDelay =
-            !reduced && ev.flightTiles > 0 ? Math.min(160, ev.flightTiles * 25) : 0;
+            lag + (!reduced && ev.flightTiles > 0 ? Math.min(160, ev.flightTiles * 25) : 0);
+          foeLag = 0;
           var pKnock = typeof ev.fromX === 'number' ? ev.x - ev.fromX : 0;
           var pKnockY = typeof ev.fromY === 'number' ? ev.y - ev.fromY : 0;
           playerAnim.hurt = {
@@ -1177,7 +1256,7 @@
           }
         }
       }
-      applyFeel(events, state, now, realNow, reduced);
+      applyFeel(events, state, now, realNow, reduced, shakeLag);
     }
 
     function resolveFloatText(flt, lang) {
@@ -1206,7 +1285,7 @@
     }
 
     // Shake, a short freeze on big hits, and the kill streak. Runs after a turn's events are drawn in.
-    function applyFeel(events, state, now, realNow, reduced) {
+    function applyFeel(events, state, now, realNow, reduced, lag) {
       if (!state || !state.player) return;
       var next = Feel.nextStreak(streak, events, state.turns || 0);
       next.shownAt = next.grew ? now : streak ? streak.shownAt : 0;
@@ -1214,9 +1293,9 @@
       if (reduced) return;
       var feel = visualsOn() && getVisualsApi() ? getVisualsApi().feelForTurn(events, state) : Feel.forTurn(events, state.player.maxHp);
       if (feel.mag > 0 && !(effects.shake && effects.shake.mag > feel.mag)) {
-        effects.shake = { start: now, duration: feel.shakeMs, mag: feel.mag };
+        effects.shake = { start: now + lag, duration: feel.shakeMs, mag: feel.mag };
       }
-      if (feel.freezeMs > 0) clock.freeze(realNow, 60, feel.freezeMs);
+      if (feel.freezeMs > 0) clock.freeze(realNow, 60 + lag, feel.freezeMs);
     }
 
     function drawStreak(now, lang) {
@@ -4514,6 +4593,7 @@
       if (opts.attack && S) {
         var atkTr = S.computeAttackTransform(kind, now - opts.attack.start, opts.attack, {
           durationMs: opts.attack.duration,
+          windMs: opts.attack.wind,
           reducedMotion: reduced,
           facingSign: opts.facingSign
         });
@@ -5296,6 +5376,7 @@
           } else if (jump > 0) {
             Walk.walkTo(existing, targetWx, targetWy, now, stride);
             existing.dustSpawned = false;
+            if (existing.attack && (existing.attack.tileX !== m.x || existing.attack.tileY !== m.y)) existing.attack = null;
           }
           var wasMoving = existing.moveDuration > 0;
           Walk.advance(existing, now);
@@ -5609,8 +5690,9 @@
       for (var i = 0; i < effects.projectiles.length; i++) {
         var pr = effects.projectiles[i];
         var age = (now - pr.start) / pr.duration;
-        if (age >= 1 || age < 0) continue;
+        if (age >= 1 || pr.start - now > 1000) continue;
         active.push(pr);
+        if (age < 0) continue;
 
         var sx = pr.fromX * TILE_SIZE - camX + TILE_SIZE * 0.5;
         var sy = pr.fromY * TILE_SIZE - camY + TILE_SIZE * 0.48;
@@ -6051,8 +6133,9 @@
       for (var i = 0; i < effects.slamBursts.length; i++) {
         var sb = effects.slamBursts[i];
         var age = (now - sb.start) / sb.duration;
-        if (age >= 1 || age < 0) continue;
+        if (age >= 1 || sb.start - now > 1000) continue;
         active.push(sb);
+        if (age < 0) continue;
         var fade = 1 - age;
         ctx.save();
         for (var ti = 0; ti < sb.tiles.length; ti++) {
@@ -6785,7 +6868,11 @@
       for (var i = 0; i < effects.particles.length; i++) {
         var p = effects.particles[i];
         var age = (now - p.start) / p.duration;
-        if (age >= 1 || age < 0) continue;
+        if (age >= 1 || p.start - now > 1000) continue;
+        if (age < 0) {
+          active.push(p);
+          continue;
+        }
         p.vy += p.gravity * dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
@@ -7190,9 +7277,9 @@
       var shakeY = 0;
       if (effects.shake) {
         var sAge = (now - effects.shake.start) / effects.shake.duration;
-        if (sAge >= 1 || sAge < 0 || reduced) {
+        if (sAge >= 1 || effects.shake.start - now > 1000 || reduced) {
           effects.shake = null;
-        } else {
+        } else if (sAge >= 0) {
           var decay = (1 - sAge) * effects.shake.mag;
           shakeX = Math.round(Math.sin(now * 0.09) * decay);
           shakeY = Math.round(Math.cos(now * 0.13) * decay);
@@ -7474,7 +7561,7 @@
       for (var ci = 0; ci < effects.corpses.length; ci++) {
         var cp = effects.corpses[ci];
         var cAge = (now - cp.start) / cp.duration;
-        if (cAge >= 1 || cAge < 0) continue;
+        if (cAge >= 1 || cp.start - now > 1000) continue;
         activeCorpses.push(cp);
         renderables.push({
           type: 'corpse',
@@ -7596,7 +7683,7 @@
             ctx.strokeRect(ent.trough.x * TILE_SIZE - camX + 2, ent.trough.y * TILE_SIZE - camY + 2, TILE_SIZE - 4, TILE_SIZE - 4);
             ctx.restore();
           }
-        } else if (useVis && ent.type === 'corpse' && visualLayer.drawAshDeath(ctx, ent, camX, camY, now, backingScale)) {
+        } else if (useVis && ent.type === 'corpse' && now >= ent.corpse.start && visualLayer.drawAshDeath(ctx, ent, camX, camY, now, backingScale)) {
           spriteRenderedIds[ent.id] = true;
         } else if (ent.type === 'player') {
           if (useVis) visualLayer.castShadow(ctx, ent.footX, ent.footY, camX, camY, 1);
@@ -7634,6 +7721,7 @@
       // 9. Particles (ash, embers, dust, sparks, sparkles)
       updateAndDrawParticles(camX, camY, now, dt);
       if (useVis) visualLayer.air(ctx, camX, camY, now);
+      drawSwipes(camX, camY, spriteRenderedIds, view.playerWorldX - camX, view.playerWorldY - camY, now);
 
       // 10. Fallback square hit flashes (ONLY for entities drawn without sprites!)
       var activeFlashes = [];

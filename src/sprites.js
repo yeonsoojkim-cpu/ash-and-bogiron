@@ -5,7 +5,13 @@
   var Walk = NS.Walk || (typeof require === 'function' ? require('./walk.js') : null);
 
   var MAX_PARTICLES = 150;
-  var ATTACK_MS = 180;
+  var ATTACK_MS = 300;
+  // A blow: pull back (wind), snap forward, hold a moment, settle. Only for show; no input waits for it.
+  var WIND_MS = 110;
+  var STRIKE_MS = 55;
+  var HOLD_MS = 40;
+  var PULL_BACK = 0.55; // how far back the figure draws, as a share of the lunge
+  var QUICK_AGAIN_MS = 420; // another blow this soon gets the short wind-up
   var SHOOT_MS = 220;
   var HURT_MS = 200;
   var DEATH_MS = {
@@ -568,11 +574,25 @@
       };
     }
 
-    var u = elapsed / durationMs;
-    var lunge =
-      u < 0.35
-        ? Math.sin((u / 0.35) * (Math.PI * 0.5))
-        : Math.cos(((u - 0.35) / 0.65) * (Math.PI * 0.5));
+    var wind = opts.windMs > 0 ? opts.windMs : WIND_MS;
+    var struck = wind + STRIKE_MS;
+    var held = Math.min(durationMs - 1, struck + HOLD_MS);
+
+    // reach: 0 at rest, -PULL_BACK fully drawn back, 1 fully struck
+    var reach;
+    if (elapsed < wind) {
+      reach = -PULL_BACK * Math.sin((elapsed / wind) * (Math.PI * 0.5));
+    } else if (elapsed < struck) {
+      var su = (elapsed - wind) / STRIKE_MS;
+      reach = -PULL_BACK + (1 + PULL_BACK) * su * su * (3 - 2 * su);
+    } else if (elapsed < held) {
+      reach = 1;
+    } else {
+      var ru = (elapsed - held) / (durationMs - held);
+      reach = 1 - ru * ru * (3 - 2 * ru);
+    }
+    var coil = reach < 0 ? -reach / PULL_BACK : 0;
+    var push = reach > 0 ? reach : 0;
 
     var rawDx = dir && typeof dir.dx === 'number' ? dir.dx : 0;
     var rawDy = dir && typeof dir.dy === 'number' ? dir.dy : 0;
@@ -583,45 +603,48 @@
     var nx = rawDx / len;
     var ny = rawDy / len;
 
-    var dist = (kind === 'wolf' || kind === 'hound') ? 14 : (kind === 'boss' || kind === 'ferryman' || kind === 'smith') ? 13 : 11;
+    var dist = (kind === 'wolf' || kind === 'hound') ? 16 : (kind === 'boss' || kind === 'ferryman' || kind === 'smith') ? 15 : 13;
     var isVertical = Math.abs(nx) < 0.01 && Math.abs(ny) > 0.01;
-    var leanSign = nx !== 0 ? (nx > 0 ? 1 : -1) : (opts.facingSign && opts.facingSign < 0 ? -1 : 1);
+    var leanSign = nx > 0.01 ? 1 : nx < -0.01 ? -1 : 0;
 
-    // Hunter sword swing: ~100 degree arc (-30 deg windup to +70 deg follow-through), starts & ends at 0
+    // Hunter sword: raised back through the wind-up, swept through with the strike
     var swordAngleOffset = 0;
     var trailAlpha = 0;
     if (kind === 'hunter') {
-      var windupMax = -0.5235987756; // -30 deg
-      var slashMax = 1.2217304764; // +70 deg (total arc = 100 deg)
-      if (u < 0.2) {
-        var wu = u / 0.2;
-        swordAngleOffset = windupMax * Math.sin(wu * Math.PI * 0.5);
-      } else if (u < 0.58) {
-        var su = (u - 0.2) / 0.38;
-        var sEase = 1 - (1 - su) * (1 - su);
-        swordAngleOffset = windupMax + (slashMax - windupMax) * sEase;
-      } else {
-        var ru = (u - 0.58) / 0.42;
-        var rEase = ru * ru * (3 - 2 * ru);
-        swordAngleOffset = slashMax * (1 - rEase);
-      }
-      if (u >= 0.18 && u <= 0.72) {
-        trailAlpha = Math.sin(((u - 0.18) / 0.54) * Math.PI) * 0.85;
-      }
+      var back = -0.6981317008; // -40 deg
+      var through = 1.2566370614; // +72 deg
+      if (elapsed < wind) swordAngleOffset = back * coil;
+      else if (elapsed < held) swordAngleOffset = back + (through - back) * ((reach + PULL_BACK) / (1 + PULL_BACK));
+      else swordAngleOffset = through * reach;
+      var tu = (elapsed - wind) / (STRIKE_MS + HOLD_MS + 40);
+      if (tu > 0 && tu < 1) trailAlpha = Math.sin(tu * Math.PI) * 0.9;
     }
 
     return {
-      dx: nx * dist * lunge,
-      dy: ny * dist * lunge,
-      scaleX: isVertical ? 1 - lunge * 0.03 : 1 + lunge * 0.06,
-      scaleY: isVertical ? 1 + lunge * 0.06 : 1 - lunge * 0.04,
-      rotation: isVertical ? 0 : leanSign * lunge * 0.08,
+      dx: nx * dist * reach,
+      dy: ny * dist * reach,
+      // coiled: low and wide; struck: stretched along the blow
+      scaleX: 1 + coil * 0.07 + push * (isVertical ? -0.04 : 0.09),
+      scaleY: 1 - coil * 0.08 + push * (isVertical ? 0.09 : -0.05),
+      rotation: leanSign * (push * 0.2 - coil * 0.15),
       alpha: 1,
-      pose: 'atk',
+      pose: elapsed < wind ? 'windup' : 'atk',
       swordAngleOffset: swordAngleOffset,
       trailAlpha: trailAlpha,
       done: false
     };
+  }
+
+  // Lengths of one blow, and when it lands. sinceLast: ms since this figure's last blow.
+  function attackTiming(kind, sinceLast) {
+    var boss = kind === 'boss' || kind === 'ferryman' || kind === 'smith';
+    var wind = kind === 'hunter' ? 80 : boss ? 140 : WIND_MS;
+    var duration = wind + STRIKE_MS + HOLD_MS + 110;
+    if (sinceLast >= 0 && sinceLast < QUICK_AGAIN_MS) {
+      wind = 35;
+      duration = 200;
+    }
+    return { wind: wind, duration: duration, impact: wind + 40 };
   }
 
   function computeHurtTransform(kind, elapsedMs, dir, opts) {
@@ -1017,6 +1040,7 @@
   NS.Sprites = {
     MAX_PARTICLES: MAX_PARTICLES,
     ATTACK_MS: ATTACK_MS,
+    attackTiming: attackTiming,
     SHOOT_MS: SHOOT_MS,
     HURT_MS: HURT_MS,
     DEATH_MS: DEATH_MS,

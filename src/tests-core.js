@@ -1681,8 +1681,9 @@
           var maxSw = 0;
           for (var at = 5; at < atkDur; at += 10) {
             var aMid = Sprites.computeAttackTransform(kind, at, { dx: 1, dy: 0 });
-            assertEqual(aMid.pose, 'atk', kind + ' mid-attack pose');
-            assert(aMid.dx >= 0 && aMid.dx <= 18, kind + ' lunge dx within bounds');
+            assertEqual(aMid.pose, at < 110 ? 'windup' : 'atk', kind + ' mid-attack pose');
+            assert(aMid.dx >= -9 && aMid.dx <= 16, kind + ' lunge dx within bounds');
+            if (at < 110) assert(aMid.dx < 0, kind + ' draws back away from the blow first');
             assert(aMid.scaleX >= 0.9 && aMid.scaleX <= 1.15, kind + ' atk scaleX within bounds');
             assert(aMid.scaleY >= 0.9 && aMid.scaleY <= 1.15, kind + ' atk scaleY within bounds');
             if (aMid.swordAngleOffset < minSw) minSw = aMid.swordAngleOffset;
@@ -1752,7 +1753,7 @@
         assertEqual(cEnd.done, true, 'Cast end done');
 
         // Unified dispatcher works across all animation kinds
-        var disp = Sprites.computeAnimation('attack', 'hunter', 60, { dx: 0, dy: -1 });
+        var disp = Sprites.computeAnimation('attack', 'hunter', 170, { dx: 0, dy: -1 });
         assertEqual(disp.pose, 'atk', 'Unified dispatcher attack pose');
         assert(disp.dy < 0, 'Unified dispatcher attack direction');
       }

@@ -6,6 +6,7 @@
   var req = typeof require === 'function' ? require : null;
   var Walk = NS.Walk || (req ? req('./walk.js') : null);
   var Engine = NS.Engine || (req ? req('./engine.js') : null);
+  var Sprites = NS.Sprites || (req ? req('./sprites.js') : null);
   var MapGen = NS.MapGen || (req ? req('./mapgen.js') : null);
   var Renderer = NS.Renderer || (req ? req('./renderer.js') : null);
 
@@ -128,9 +129,9 @@
           KINDS.forEach(function (kind) {
             var q = Walk.pose(kind, w);
             if (!q) return;
-            ok(q.hopY <= 0 && q.hopY >= -8, kind + ' hop ' + q.hopY);
-            ok(q.scaleX >= 0.9 && q.scaleX <= 1.1 && q.scaleY >= 0.9 && q.scaleY <= 1.1, kind + ' scale');
-            ok(Math.abs(q.rotation) <= 0.13, kind + ' lean ' + q.rotation);
+            ok(q.hopY <= 0 && q.hopY >= -10, kind + ' hop ' + q.hopY);
+            ok(q.scaleX >= 0.84 && q.scaleX <= 1.17 && q.scaleY >= 0.84 && q.scaleY <= 1.17, kind + ' scale');
+            ok(Math.abs(q.rotation) <= 0.21, kind + ' lean ' + q.rotation);
           });
           var ghost = Walk.pose('wraith', w);
           if (ghost) eq(ghost.hopY, 0, 'the wraith floats');
@@ -188,6 +189,51 @@
           var gone = Math.abs(mid.playerWorldX - before.x) + Math.abs(mid.playerWorldY - before.y);
           if (reduced) eq(gone, T, 'reduced motion moves at once');
           else ok(gone > 4 && gone < T, 'on the way after 90 ms: ' + gone);
+        }
+        drive(false);
+        drive(true);
+      }
+    },
+    {
+      name: 'Attack: draws back, strikes the right way, and a quick repeat gets the short wind-up',
+      run: function () {
+        ['hunter', 'wolf', 'boss'].forEach(function (kind) {
+          var first = Sprites.attackTiming(kind, 1e9);
+          var again = Sprites.attackTiming(kind, 185);
+          ok(again.wind < first.wind && again.duration < first.duration && again.impact < first.impact, kind + ' shorter');
+          ok(first.impact < 200, kind + ' lands soon: ' + first.impact);
+          [first, again].forEach(function (t) {
+            [{ dx: 1, dy: 0 }, { dx: -1, dy: 0 }, { dx: 0, dy: 1 }, { dx: 0, dy: -1 }].forEach(function (d) {
+              var o = { durationMs: t.duration, windMs: t.wind };
+              var back = Sprites.computeAttackTransform(kind, t.wind - 1, d, o);
+              var hit = Sprites.computeAttackTransform(kind, t.wind + 60, d, o);
+              ok(back.dx * d.dx + back.dy * d.dy < -4, kind + ' draws back');
+              ok(hit.dx * d.dx + hit.dy * d.dy > 10, kind + ' strikes');
+              ok(Sprites.computeAttackTransform(kind, t.duration, d, o).done, kind + ' ends');
+            });
+          });
+        });
+      }
+    },
+    {
+      name: 'Attack: a blow with its delayed hit draws through, with and without reduced motion, and never touches the run',
+      run: function () {
+        function drive(reduced) {
+          var r = Renderer.createRenderer(mockCanvas());
+          r.setVisuals({ mode: 'off', reducedMotion: reduced });
+          var st = Engine.createGame('WALK-BLOW');
+          r.render(st, 1000, 'en', {});
+          var p = st.player;
+          var events = [
+            { type: 'player_attack', dx: 1, dy: 0 },
+            { type: 'monster_attack', monsterId: 'none', kind: 'wolf', x: p.x + 1, y: p.y, dx: -1, dy: 0 },
+            { type: 'player_hit', x: p.x, y: p.y, amount: 3 }
+          ];
+          var frozen = JSON.stringify(st);
+          r.spawnEvents(events, st);
+          eq(JSON.stringify(st), frozen, 'drawing changes nothing');
+          for (var now = 1000; now < 2600; now += 16) r.render(st, now, 'en', {});
+          eq(JSON.stringify(st), frozen, 'drawing changes nothing');
         }
         drive(false);
         drive(true);

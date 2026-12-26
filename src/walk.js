@@ -137,25 +137,25 @@
     var up = Math.abs(swing);
     var out = { hopY: 0, scaleX: 1, scaleY: 1, rotation: 0, swing: swing, dirX: w.dirX };
     if (FLOATS[kind]) {
-      out.rotation = w.lean * 0.12;
+      out.rotation = w.lean * 0.16 + swing * 0.04;
     } else if (kind === 'toad') {
-      out.hopY = -7.5 * up;
-      out.scaleY = 1 + 0.06 * up;
-      out.scaleX = 1 - 0.03 * up;
-      out.rotation = w.lean * 0.05;
+      out.hopY = -9.5 * up;
+      out.scaleY = 1 + 0.1 * up;
+      out.scaleX = 1 - 0.05 * up;
+      out.rotation = w.lean * 0.1;
     } else if (kind === 'leech') {
-      out.scaleX = 1 + 0.09 * up;
-      out.scaleY = 1 - 0.09 * up;
-      out.rotation = w.lean * 0.09;
+      out.scaleX = 1 + 0.16 * up;
+      out.scaleY = 1 - 0.15 * up;
+      out.rotation = w.lean * 0.14;
     } else if (FOUR_LEGS[kind]) {
-      out.hopY = -2.2 * up;
-      out.rotation = w.lean * 0.02 + swing * 0.03;
+      out.hopY = -3.8 * up;
+      out.rotation = w.lean * 0.05 + swing * 0.07;
     } else if (BOSSES[kind]) {
-      out.hopY = -3 * up;
-      out.rotation = w.lean * 0.025 + swing * 0.03;
+      out.hopY = -4.5 * up;
+      out.rotation = w.lean * 0.05 + swing * 0.055;
     } else {
-      out.hopY = -2.4 * up;
-      out.rotation = w.lean * 0.07 + (w.dirX ? 0 : swing * 0.045);
+      out.hopY = -3.8 * up;
+      out.rotation = w.lean * 0.15 + swing * (w.dirX ? 0.03 : 0.09);
     }
     return out;
   }
@@ -184,11 +184,11 @@
     var hipSrc = Math.round((pivotY - len) * ky);
     var hipY = hipSrc / ky - pivotY;
     var cutSrc = Math.round(pivotX * kx); // between the feet
-    var reach = walk.dirX ? walk.swing * walk.dirX * (FOUR_LEGS[key] ? 4.5 : 5) * big : 0;
+    var reach = walk.dirX ? walk.swing * walk.dirX * (FOUR_LEGS[key] ? 8 : 9) * (big > 1 ? 1.7 : 1) : 0;
     for (var side = 0; side < 2; side++) {
       var sign = side === 0 ? 1 : -1;
       // The leg coming forward is lifted, the other one stays planted while the body rises over it
-      var lift = Math.max(0, sign * walk.swing) * (walk.dirX ? 4 : 5.5) * big + walk.hopY;
+      var lift = Math.max(0, sign * walk.swing) * (walk.dirX ? 7.5 : 8.5) * big + walk.hopY;
       var sy = 1 - lift / len;
       var shear = (sign * reach) / len;
       var s0 = side === 0 ? 0 : cutSrc;

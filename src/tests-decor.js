@@ -520,10 +520,10 @@
         assert(defDownHands.front.x > entry.footX && defDownHands.back.x < entry.footX, 'Default down hands sensible');
 
         // Verify vertical attack/shoot/hurt/cast animations move strictly in facing direction
-        var atkUp = Sprites.computeAttackTransform('hunter', 60, { dx: 0, dy: -1 });
+        var atkUp = Sprites.computeAttackTransform('hunter', 170, { dx: 0, dy: -1 });
         assertEqual(atkUp.dx, 0, 'Up attack must lunge straight up (dx === 0)');
         assert(atkUp.dy < 0, 'Up attack must lunge upward (dy < 0)');
-        var atkDown = Sprites.computeAttackTransform('hunter', 60, { dx: 0, dy: 1 });
+        var atkDown = Sprites.computeAttackTransform('hunter', 170, { dx: 0, dy: 1 });
         assertEqual(atkDown.dx, 0, 'Down attack must lunge straight down (dx === 0)');
         assert(atkDown.dy > 0, 'Down attack must lunge downward (dy > 0)');
         var shootUp = Sprites.computeShootTransform(55, { dx: 0, dy: -1 });
