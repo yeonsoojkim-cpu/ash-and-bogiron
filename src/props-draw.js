@@ -11,6 +11,9 @@
     scale: ['p_scale', 'd_rack'],
     marfa: ['p_marfa'],
     fare: ['p_fare'],
+    captive: ['p_captive'],
+    captive_gone: ['p_cart'],
+    ally: ['p_ally'],
     candle: ['p_candle'],
     candle_out: ['p_candle_out']
   };
@@ -117,9 +120,76 @@
     });
   }
 
+  // Trodden ground, a fire fed with wanted posters, and bedrolls around it
+  function drawCamp(ctx, state, camX, camY, now) {
+    var r = state.map.camp;
+    var mx = r.x + (r.w >> 1);
+    var my = r.y + (r.h >> 1);
+    eachTile(state, r, camX, camY, function (x, y, px, py, lit) {
+      if (state.map.tiles[y * state.map.width + x] !== NS.MapGen.TILE.FLOOR) return;
+      var spot = (x * 7 + y * 13) % 11;
+      ctx.save();
+      ctx.globalAlpha = lit ? 1 : 0.4;
+      var g = ctx.createRadialGradient(px + 24, py + 24, 4, px + 24, py + 24, 40);
+      g.addColorStop(0, 'rgba(96,72,48,0.34)');
+      g.addColorStop(1, 'rgba(96,72,48,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(px - 16, py - 16, 80, 80);
+      if (x === mx && y === my) {
+        ctx.fillStyle = '#1b1512';
+        ctx.beginPath();
+        ctx.ellipse(px + 24, py + 27, 17, 11, 0, 0, Math.PI * 2);
+        ctx.fill();
+        for (var k = 0; k < 8; k++) {
+          var a = k * Math.PI / 4;
+          ctx.fillStyle = k % 2 ? '#6b675f' : '#55524b';
+          ctx.beginPath();
+          ctx.ellipse(px + 24 + Math.cos(a) * 16, py + 27 + Math.sin(a) * 10, 4.5, 3.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#cbb68a';
+        ctx.fillRect(px + 14, py + 22, 8, 6);
+        ctx.fillRect(px + 25, py + 28, 9, 6);
+        if (lit) {
+          glow(ctx, px + 24, py + 22, 70, '255,140,54', 0.34);
+          var f = Math.sin(now * 0.011) * 2;
+          [['#ff7a24', 9, 20], ['#ffc35a', 5, 12]].forEach(function (c) {
+            ctx.fillStyle = c[0];
+            ctx.beginPath();
+            ctx.moveTo(px + 24 + f, py + 30 - c[2] - f);
+            ctx.quadraticCurveTo(px + 24 + c[1] + 2, py + 26, px + 24, py + 31);
+            ctx.quadraticCurveTo(px + 24 - c[1] - 2, py + 26, px + 24 + f, py + 30 - c[2] - f);
+            ctx.fill();
+          });
+        }
+      } else if (spot === 1 || spot === 6) {
+        ctx.translate(px + 24, py + 26);
+        ctx.rotate(spot === 1 ? 0.2 : -0.25);
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        ctx.fillRect(-18, -7, 38, 18);
+        ctx.fillStyle = spot === 1 ? '#5a4632' : '#4a4d42';
+        ctx.fillRect(-19, -9, 38, 17);
+        ctx.fillStyle = 'rgba(0,0,0,0.25)';
+        ctx.fillRect(-19, 4, 38, 4);
+        ctx.fillStyle = '#8a7a60';
+        ctx.fillRect(-19, -9, 9, 17);
+      } else if (spot === 4) {
+        ctx.translate(px + 22, py + 26);
+        ctx.rotate(-0.4);
+        ctx.fillStyle = '#b8a67c';
+        ctx.fillRect(-7, -9, 14, 18);
+        ctx.fillStyle = '#4a3a28';
+        ctx.fillRect(-4, -6, 8, 6);
+        ctx.fillRect(-5, 3, 10, 1.5);
+      }
+      ctx.restore();
+    });
+  }
+
   function drawGround(ctx, state, camX, camY, now) {
     if (state.map.house) drawHouse(ctx, state, camX, camY);
     if (state.map.chapel) drawChapel(ctx, state, camX, camY);
+    if (state.map.camp) drawCamp(ctx, state, camX, camY, now);
   }
 
   // Everything standing: for the renderer's depth sorting
@@ -127,13 +197,33 @@
     var out = NS.Props.list(state.map).filter(function (p) {
       return !p.gone && seen(state, p.x, p.y);
     }).map(function (p) {
-      return { kind: p.kind, x: p.x, y: p.y, used: p.used, prop: p };
+      return { kind: p.kind === 'captive' && p.used ? 'captive_gone' : p.kind, x: p.x, y: p.y, used: p.used, prop: p };
     });
     var v = state.map.vigil;
     (v ? v.candles : []).forEach(function (c) {
       if (seen(state, c.x, c.y)) out.push({ kind: c.lit ? 'candle' : 'candle_out', x: c.x, y: c.y, plain: true });
     });
+    var a = state.map.ally;
+    if (a) {
+      var at = glide(a);
+      out.push({ kind: 'ally', x: at.x, y: at.y, plain: true, body: true });
+    }
     return out;
+  }
+
+  // The freed hunter walks between tiles instead of jumping
+  var walker = null;
+  function glide(a) {
+    var now = Date.now();
+    var w = walker;
+    if (!w || w.of !== a.x + ',' + a.y) {
+      var from = w && Math.abs(w.x - a.x) + Math.abs(w.y - a.y) < 3 ? { x: w.x, y: w.y } : { x: a.x, y: a.y };
+      w = walker = { of: a.x + ',' + a.y, from: from, at: now, x: from.x, y: from.y };
+    }
+    var u = Math.min(1, (now - w.at) / 130);
+    w.x = w.from.x + (a.x - w.from.x) * u;
+    w.y = w.from.y + (a.y - w.from.y) * u;
+    return w;
   }
 
   function drawScaleShape(ctx, used) {
@@ -222,7 +312,61 @@
     ctx.fillRect(-7, -41, 14, 3);
   }
 
+  function drawPerson(ctx, coat, hood) {
+    ctx.fillStyle = '#2a2119';
+    ctx.fillRect(-8, -12, 6, 12);
+    ctx.fillRect(2, -12, 6, 12);
+    ctx.fillStyle = coat;
+    ctx.beginPath();
+    ctx.moveTo(-12, -10);
+    ctx.quadraticCurveTo(-13, -34, -6, -38);
+    ctx.lineTo(6, -38);
+    ctx.quadraticCurveTo(13, -34, 12, -10);
+    ctx.fill();
+    ctx.fillStyle = hood;
+    ctx.beginPath();
+    ctx.ellipse(0, -43, 8.5, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#c69c78';
+    ctx.beginPath();
+    ctx.ellipse(1, -42, 5, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawCartShape(ctx) {
+    ctx.fillStyle = '#4a3826';
+    ctx.fillRect(-22, -22, 44, 14);
+    ctx.fillStyle = '#5b4630';
+    ctx.fillRect(-22, -22, 44, 3);
+    ctx.strokeStyle = '#2e2217';
+    ctx.lineWidth = 3;
+    [-12, 12].forEach(function (x) {
+      ctx.beginPath();
+      ctx.arc(x, -7, 7, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+  }
+
   var SHAPES = {
+    captive: function (ctx) {
+      drawCartShape(ctx);
+      drawPerson(ctx, '#54606a', '#3d474f');
+      ctx.strokeStyle = '#a9adb0';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([3, 2]);
+      ctx.beginPath();
+      ctx.moveTo(-6, -4);
+      ctx.quadraticCurveTo(-16, 2, -18, -10);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    },
+    captive_gone: drawCartShape,
+    ally: function (ctx) {
+      drawPerson(ctx, '#54606a', '#3d474f');
+      ctx.fillStyle = '#6d5236';
+      ctx.fillRect(4, -27, 17, 3);
+      ctx.fillRect(16, -33, 2.5, 15);
+    },
     scale: drawScaleShape,
     marfa: drawMarfaShape,
     fare: drawFareShape,
@@ -233,6 +377,11 @@
   // What the stage is counting, said above the one who counts it
   function getTags(state, lang) {
     var out = [];
+    var a = state.map.ally;
+    if (a) {
+      var at = glide(a);
+      out.push({ x: at.x, y: at.y, text: NS.I18n.t(lang, 'canvas.ally', { bolts: a.bolts }), bg: '#1c2f3d', fg: '#bfe0f5' });
+    }
     var v = state.map.vigil;
     if (v && v.on) {
       var m = NS.Props.find(state.map, 'marfa');
@@ -245,7 +394,7 @@
   function drawStanding(ctx, state, item, camX, camY, now, backingScale, reduced) {
     var fx = item.x * TILE + TILE / 2 - camX;
     var fy = (item.y + 1) * TILE - 5 - camY;
-    var lit = seen(state, item.x, item.y) === 2;
+    var lit = seen(state, Math.round(item.x), Math.round(item.y)) === 2;
     var near = !item.used && !item.plain && Math.abs(item.x - state.player.x) + Math.abs(item.y - state.player.y) === 1;
     var name = spriteFor(item.kind);
     ctx.save();

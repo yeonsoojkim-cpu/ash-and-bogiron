@@ -161,7 +161,7 @@
     return stageId;
   }
 
-  function buildCutscene(stageId, kitId) {
+  function buildCutscene(stageId, kitId, story) {
     if (!isValidStage(stageId)) return null;
     var kit = normalizeKitId(kitId);
     var playerPortrait = getPortraitUrl(kit);
@@ -228,7 +228,7 @@
           speaker: kit,
           speakerKey: playerSpeakerKey,
           portrait: playerPortrait,
-          lineKey: 'cutscene.act4_forge.' + kit,
+          lineKey: 'cutscene.act4_forge.' + kit + (kit === 'swordsman' && story && story.captainDead ? '.captain_dead' : ''),
           role: 'player'
         }
       ];
@@ -245,8 +245,8 @@
   }
 
   // Playback position. A replay from the title screen never touches a run.
-  function createPlayback(stageId, kitId, isReplay) {
-    var cutscene = buildCutscene(stageId, kitId);
+  function createPlayback(stageId, kitId, isReplay, story) {
+    var cutscene = buildCutscene(stageId, kitId, story);
     if (!cutscene) return null;
     return { cutscene: cutscene, index: 0, done: false, replay: !!isReplay };
   }

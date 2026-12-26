@@ -483,6 +483,13 @@
     return typeof n === 'number' && isFinite(n) && Math.floor(n) === n;
   }
 
+  // More stages (camp.js, office.js) keep their own things on the floor: { pack(map, out), restore(raw, map) }
+  var savers = [];
+
+  function addSaver(saver) {
+    savers.push(saver);
+  }
+
   function cleanRect(r, width, height) {
     if (!r || typeof r !== 'object' || ![r.x, r.y, r.w, r.h].every(isInt)) return null;
     if (r.x < 0 || r.y < 0 || r.w < 1 || r.h < 1 || r.x + r.w > width || r.y + r.h > height) return null;
@@ -508,6 +515,7 @@
     if (map.chapel) out.chapel = Object.assign({}, map.chapel);
     if (map.vigil) out.vigil = { on: map.vigil.on, left: map.vigil.left, candles: map.vigil.candles.map(function (c) { return { x: c.x, y: c.y, lit: c.lit }; }) };
     if (map.risen) out.risen = map.risen;
+    savers.forEach(function (s) { s.pack(map, out); });
     return out;
   }
 
@@ -531,6 +539,7 @@
       };
     }
     if (isInt(raw.risen) && raw.risen > 0) map.risen = raw.risen;
+    savers.forEach(function (s) { s.restore(raw, map); });
   }
 
   NS.Sites = {
@@ -540,6 +549,9 @@
     rise: rise,
     STORY: STORY,
     cleanStory: cleanStory,
+    addSaver: addSaver,
+    cleanRect: cleanRect,
+    isInt: isInt,
     litCandles: litCandles,
     guestAct: guestAct,
     answersNoBell: answersNoBell,

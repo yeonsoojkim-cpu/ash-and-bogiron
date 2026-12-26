@@ -15,8 +15,8 @@ let LK='',SAME=0,WIN=[],COM=0,COMS=0;function stalled(s){const k=s.floor+'|'+s.m
 // Which things on the floor the bot walks up to, and what it picks there. SKIP=kind,kind leaves some alone
 const SKIP=(process.env.SKIP||'').split(',');const tried={};
 function wantProp(s,ms){if(ms.length)return null;return NS.Props.list(s.map).find(q=>!q.used&&!SKIP.includes(q.kind)&&!tried[s.seed+s.floor+q.id]&&BOTWANT(s,q))||null}
-function BOTWANT(s,q){const p=s.player,h=p.hp/p.maxHp;if(q.kind==='scale')return h>+(process.env.SCALEHP||.5);if(q.kind==='marfa')return h>.6;if(q.kind==='fare')return (p.coins||0)>=+(process.env.FAREMIN||0);return false}
-function BOTPICK(s,o){return 0}
+function BOTWANT(s,q){const p=s.player,h=p.hp/p.maxHp;if(q.kind==='scale')return h>+(process.env.SCALEHP||.5);if(q.kind==='marfa')return h>.6;if(q.kind==='fare')return (p.coins||0)>=+(process.env.FAREMIN||0);if(q.kind==='captive')return process.env.CAPT==='key'?!!s.story.captainDead:p.potions>0;return false}
+function BOTPICK(s,o){if(o.kind==='captive'&&process.env.CAPT==='key')return 1;const i=o.choices.findIndex(c=>!c.disabled);return i}
 function act(s){if(COM>0)COM--;else if(stalled(s)){COM=60;COMS++;WIN=[]}const p=s.player,st=E.getStats(p),ms=s.map.monsters.filter(m=>m.hp>0&&vis(s,m));
  const tr=new Set();for(const r of s.pendingRoots)for(const t of (r.tiles||[r]))tr.add(t.x+','+t.y);
  if(DODGE)for(const a of s.pendingAims||[])for(const t of a.tiles)tr.add(t.x+','+t.y);for(const b of s.pendingBursts||[])for(const t of b.tiles)tr.add(t.x+','+t.y);const FR=NS.ForestRules,mp0=s.map;if(FR&&mp0.fire)for(let y=p.y-7;y<=p.y+7;y++)for(let x=p.x-9;x<=p.x+9;x++)if(FR.hasFireAt(mp0,x,y)||FR.willGrassCatchAt(mp0,x,y))tr.add(x+','+y);

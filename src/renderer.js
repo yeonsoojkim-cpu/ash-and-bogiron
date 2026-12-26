@@ -50,6 +50,12 @@
     }
   }
 
+  // Badge, colours and stand-in picture of the newer foes
+  function lookOf(kind) {
+    var spec = NS.Content && NS.Content.MONSTERS[kind];
+    return (spec && spec.look) || null;
+  }
+
   function getSpritesApi() {
     return NS.Sprites || Sprites;
   }
@@ -5164,7 +5170,7 @@
 
       var isMist = m.kind === 'wraith' && m.intangibleTurns > 0;
       var isSmithCooled = m.kind === 'smith' && NS.Smith && NS.Smith.isSmithCooled(m);
-      var isAiming = !corpse && (m.kind === 'slinger' || m.kind === 'toad' || m.kind === 'ferryman' || m.kind === 'bounty' || m.kind === 'smith') && !!m.aim;
+      var isAiming = !corpse && (m.kind === 'slinger' || m.kind === 'toad' || m.kind === 'ferryman' || m.kind === 'bounty' || m.kind === 'smith' || !!lookOf(m.kind)) && !!(m.aim || m.order || m.windup);
       var selected = S
         ? S.selectMonsterSprite(m.kind, {
             attacking: !corpse && (tr.pose === 'atk' || isAiming),
@@ -6942,7 +6948,9 @@
         var ay = cy + dy * scale;
         var angle = Math.atan2(dy, dx);
 
-        var color = m.kind === 'smith'
+        var color = lookOf(m.kind)
+          ? lookOf(m.kind).arrow
+          : m.kind === 'smith'
           ? (NS.Smith && NS.Smith.isSmithCooled(m) ? '#82c4e8' : '#ff7b24')
           : m.isBoss
             ? '#ffad3b'
@@ -7870,7 +7878,10 @@
 
         // Small letter badge above the head so it doesn't cover the art
         var smithCooledHud = mObj.kind === 'smith' && NS.Smith && NS.Smith.isSmithCooled(mObj);
-        var badgeChar = mObj.kind === 'ferryman'
+        var look = lookOf(mObj.kind);
+        var badgeChar = look
+          ? NS.Content.MONSTERS[mObj.kind].glyph
+          : mObj.kind === 'ferryman'
           ? 'N'
           : mObj.kind === 'smith'
             ? 'M'
@@ -7895,7 +7906,9 @@
                               : mObj.kind === 'cinder'
                                 ? 'G'
                                 : 'R';
-        var badgeBg = mObj.kind === 'ferryman'
+        var badgeBg = look
+          ? look.bg
+          : mObj.kind === 'ferryman'
           ? '#112e30'
           : mObj.kind === 'smith'
             ? (smithCooledHud ? '#162d3d' : '#4a1b0c')
@@ -7920,7 +7933,9 @@
                               : mObj.kind === 'cinder'
                                 ? '#2b2826'
                                 : '#152530';
-        var badgeFg = mObj.kind === 'ferryman'
+        var badgeFg = look
+          ? look.fg
+          : mObj.kind === 'ferryman'
           ? '#9ef5b4'
           : mObj.kind === 'smith'
             ? (smithCooledHud ? '#9edcff' : '#ffcf70')
@@ -8000,6 +8015,9 @@
           tagTop -= 17;
         } else if (mObj.kind === 'ferryman' && mObj.aim) {
           drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.hook_aim'), '#142f42', '#a8e2ff');
+          tagTop -= 17;
+        } else if (mObj.kind === 'captain' && mObj.order) {
+          drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.order_' + mObj.order), '#52180c', '#ffd98a');
           tagTop -= 17;
         } else if (mObj.reaching) {
           drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.reaching'), '#523008', '#ffe169');

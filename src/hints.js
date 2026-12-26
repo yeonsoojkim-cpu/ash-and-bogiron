@@ -285,6 +285,10 @@
     ) {
       return { id: 'smith', key: 'tip.death_smith', params: {} };
     }
+    // Newer foes all follow one naming rule
+    if (Content.MONSTERS[killerKind] && Content.MONSTERS[killerKind].look) {
+      return { id: killerKind, key: 'tip.death_' + killerKind, params: {} };
+    }
     if (killerKind === 'hound') {
       return { id: 'hound', key: 'tip.death_hound', params: {} };
     }

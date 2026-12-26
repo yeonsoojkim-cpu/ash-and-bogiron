@@ -14,6 +14,8 @@
   var Props = NS.Props || (req ? req('./props.js') : null);
   var Sites = NS.Sites || (req ? req('./sites.js') : null);
   var Ferryman = NS.Ferryman || (req ? req('./ferryman.js') : null);
+  var Camp = NS.Camp || (req ? req('./camp.js') : null);
+  var Cutscenes = NS.Cutscenes || (req ? req('./cutscenes.js') : null);
   if (!NS.StageText && req) req('./i18n-stages.js');
   var T = MapGen.TILE;
 
@@ -287,6 +289,134 @@
         wait(late, 1);
         eq(Props.find(late.map, 'fare').used, true, 'late');
         eq(!!late.story.farePaid, false, 'not paid');
+      }
+    },
+    {
+      name: 'Hunters\' Camp: a Captain, hunters, a hound and a captive on every floor 11, no extra bodies, nothing cut off (120 seeds)',
+      run: function () {
+        for (var i = 0; i < 120; i++) {
+          var tag = 'CAMP-' + i;
+          var s = onFloor(tag, 11);
+          ok(s.map.camp && Props.find(s.map, 'captive'), tag + ' camp');
+          var c = Camp.getCaptain(s);
+          ok(c && Props.inRect(s.map.camp, c.x, c.y), tag + ' captain at home');
+          eq(c.isBoss, false, tag + ' no area boss');
+          ['bounty', 'hound', 'cinder'].forEach(function (k) {
+            ok(s.map.monsters.some(function (m) { return m.kind === k; }), tag + ' ' + k);
+          });
+          checkOpen(s, tag);
+          Props.CONFIG.enabled = false;
+          var bare = onFloor(tag, 11).map.monsters.length;
+          Props.CONFIG.enabled = true;
+          eq(s.map.monsters.length, bare, tag + ' as many as before');
+        }
+      }
+    },
+    {
+      name: 'Captain: an order comes one turn ahead, is carried out, and a blow cuts it short',
+      run: function () {
+        function scene() {
+          var s = onFloor('ORDER', 11);
+          var c = Camp.getCaptain(s);
+          var h = s.map.monsters.filter(function (m) { return m.kind === 'bounty'; })[0];
+          s.map.monsters = [c, h];
+          // An open lane: hunter five tiles off in line, the Captain beside it
+          for (var x = 2; x < 14; x++) for (var y = 2; y < 6; y++) s.map.tiles[y * s.map.width + x] = T.FLOOR;
+          if (s.map.grass) s.map.grass.fill(0);
+          s.map.props = [];
+          s.map.items = [];
+          s.player.x = 3; s.player.y = 3;
+          h.x = 7; h.y = 3; c.x = 6; c.y = 5;
+          h.awake = c.awake = true;
+          Engine.recomputeFov(s);
+          return { s: s, c: c, h: h };
+        }
+        var a = scene();
+        a.h.reloading = true;
+        wait(a.s, 1);
+        eq(a.c.order, 'loose', 'called');
+        ok(logged(a.s, 'log.captain_greet'), 'greets');
+        eq(!!a.h.aim, false, 'nobody aims yet');
+        var back = reload(a.s);
+        eq(Camp.getCaptain(back).order, 'loose', 'saved');
+        wait(a.s, 1);
+        ok(a.h.aim, 'the hunter aims');
+        eq(a.c.order, null, 'done');
+        var b = scene();
+        b.h.reloading = true;
+        wait(b.s, 1);
+        b.s.player.x = b.c.x; b.s.player.y = b.c.y - 1;
+        Engine.stepTurn(b.s, { type: 'move', dx: 0, dy: 1 });
+        ok(logged(b.s, 'log.captain_cut_short'), 'cut short');
+        eq(b.c.order, null, 'no order');
+        b.c.hp = 1;
+        var coins = b.s.player.coins;
+        Engine.stepTurn(b.s, { type: 'move', dx: 0, dy: 1 });
+        eq(b.s.story.captainDead, true, 'dead');
+        eq(b.s.status !== 'village' && b.s.status !== 'victory', true, 'the run goes on');
+        ok(b.s.player.coins >= coins + Camp.CONFIG.coins, 'coins');
+      }
+    },
+    {
+      name: 'Captive: free for a potion or leave the Captain\'s key, each with its own help',
+      run: function () {
+        var s = onFloor('CAPTIVE', 11);
+        s.player.potions = 0;
+        Engine.stepTurn(s, beside(s, Props.find(s.map, 'captive')));
+        eq(Engine.stepTurn(s, { type: 'prop', index: 0 }).acted, false, 'no potion');
+        eq(Engine.stepTurn(s, { type: 'prop', index: 1 }).acted, false, 'no key');
+        s.player.potions = 2;
+        Engine.stepTurn(s, { type: 'prop', index: 0 });
+        eq(s.player.potions, 1, 'paid');
+        ok(s.map.ally, 'comes along');
+        s = reload(s);
+        eq(s.map.ally.bolts, Camp.CONFIG.ally.bolts, 'saved');
+        s.floor = 11;
+        s.player.x = s.map.stairsPos.x;
+        s.player.y = s.map.stairsPos.y;
+        Engine.stepTurn(s, { type: 'stairs' });
+        eq(s.floor, 12, 'down');
+        ok(!s.map.ally && logged(s, 'log.captive_gate'), 'stops at the gate');
+
+        var k = onFloor('CAPTIVE-2', 11);
+        k.story.captainDead = true;
+        var bolts = Engine.getStats(k.player).crossbowDamage;
+        Engine.stepTurn(k, beside(k, Props.find(k.map, 'captive')));
+        Engine.stepTurn(k, { type: 'prop', index: 1 });
+        eq(Engine.getStats(k.player).crossbowDamage, bolts + 3, 'crossbow');
+        ok(!k.map.ally, 'alone');
+        eq(k.story.captiveFreed, true, 'free all the same');
+      }
+    },
+    {
+      name: 'Captive: shoots only what is in a clear line, runs out of bolts, keeps up, and is never in the way',
+      run: function () {
+        var shots = 0;
+        for (var i = 0; i < 12; i++) {
+          var s = onFloor('ALLY-' + i, 11);
+          s.player.hp = s.player.maxHp = 9999;
+          s.map.ally = { x: s.player.x, y: s.player.y, bolts: 6, wait: 0 };
+          for (var t = 0; t < 150 && s.status === 'playing'; t++) {
+            var before = s.map.ally.bolts;
+            var goal = s.map.monsters[0];
+            var step = goal && Engine.stepTurn(s, { type: 'move', dx: Math.sign(goal.x - s.player.x) || 0, dy: goal.x === s.player.x ? Math.sign(goal.y - s.player.y) : 0 });
+            if (!step || !step.acted) Engine.stepTurn(s, { type: 'move', dx: 0, dy: t % 2 ? 1 : -1 });
+            if (s.map.ally.bolts < before) shots++;
+            ok(s.map.ally.bolts >= 0, 'bolts');
+            ok(MapGen.isWalkableTile(s.map.tiles[s.map.ally.y * s.map.width + s.map.ally.x]), 'on the floor');
+            ok(!(s.map.ally.x === s.player.x && s.map.ally.y === s.player.y), 'not on top of you');
+          }
+        }
+        ok(shots > 0, 'shoots at all');
+      }
+    },
+    {
+      name: 'Floor 12: the Swordsman mentions the Captain only once he is dead',
+      run: function () {
+        function line(kit, story) { return Cutscenes.buildCutscene('act4_forge', kit, story).beats[1].lineKey; }
+        eq(line('swordsman', { captainDead: true }), 'cutscene.act4_forge.swordsman.captain_dead', 'dead');
+        eq(line('swordsman', {}), 'cutscene.act4_forge.swordsman', 'alive');
+        eq(line('prisoner', { captainDead: true }), 'cutscene.act4_forge.prisoner', 'others');
       }
     },
     {

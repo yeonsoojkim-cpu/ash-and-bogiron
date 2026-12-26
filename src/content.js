@@ -412,6 +412,21 @@
       aimRange: FOREST_CONFIG.bountyAimMaxRange,
       desc: 'Crown-paid tracker. Keeps distance, aims a straight fire bolt that lights grass, then pauses to reload. Avoids fire.'
     },
+    // look: letter badge, its colours, the edge arrow, and the picture that stands in until its own is there
+    // keep: its own fields that go into a save
+    captain: {
+      kind: 'captain',
+      name: 'The Captain',
+      category: 'human',
+      glyph: 'C',
+      hp: 66,
+      atk: 12,
+      speed: 100,
+      xp: 90,
+      keep: ['order', 'orderCooldown', 'lastOrder', 'greeted'],
+      look: { bg: '#3a2408', fg: '#ffd98a', arrow: '#ffb347', standIn: 'bounty' },
+      desc: 'Leads the hunters. Calls an order one turn before it is carried out; a blow cuts it short.'
+    },
     cinder: {
       kind: 'cinder',
       name: 'Ash Ghost',

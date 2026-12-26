@@ -24,6 +24,7 @@
   var Strongroom = NS.Strongroom || (typeof require === 'function' ? require('./strongroom.js') : null);
   var Props = NS.Props || (typeof require === 'function' ? require('./props.js') : null);
   var Sites = NS.Sites || (typeof require === 'function' ? require('./sites.js') : null);
+  var Camp = NS.Camp || (typeof require === 'function' ? require('./camp.js') : null);
   var Ledger = NS.Ledger || (typeof require === 'function' ? require('./ledger.js') : null);
   var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
 
@@ -705,6 +706,7 @@
   }
 
   function cancelSlingerAimOnDamage(state, monster, events) {
+    if (monster.kind === 'captain') Camp.onCaptainHurt(state, monster, events, getMarshHooks());
     if (!monster || monster.kind !== 'slinger' || !monster.aim) return;
     clearSlingerAim(state, monster);
     addLog(state, 'log.slinger_aim_cancelled', monsterParams(monster), 'info');
@@ -1002,6 +1004,7 @@
       fromY: fromY
     });
     if (grantXp) payEliteCoins(state, monster);
+    if (monster.kind === 'captain') Camp.onCaptainDeath(state, monster, getMarshHooks());
 
     if (monster.isBoss) {
       state.bossesSlain = (state.bossesSlain || 0) + 1;
@@ -3222,6 +3225,7 @@
         traceLineTiles: traceLineTiles,
         setAim: setSlingerAim,
         clearAim: clearSlingerAim,
+        act: singleMonsterAction,
         traceAimedShot: traceAimedShot,
         getAimedShotDamage: getAimedShotDamage
       };
@@ -3320,6 +3324,8 @@
 
     if (monster.guest) {
       Sites.guestAct(state, monster, events, isPinned, getMarshHooks());
+    } else if (monster.kind === 'captain') {
+      Camp.captainAct(state, monster, events, isPinned, getMarshHooks());
     } else if (monster.kind === 'slinger') {
       slingerAct(state, monster, events, isPinned);
     } else if (monster.kind === 'leech' && MarshRules) {
@@ -3406,6 +3412,8 @@
         singleMonsterAction(state, m, events);
       }
     }
+
+    Camp.allyAct(state, events, getMarshHooks());
 
     // Prune dead monsters
     var alive = [];
@@ -3610,6 +3618,7 @@
         }
       } else {
         Ledger.onFloorLeave(state);
+        Camp.onLeaveFloor(state, addLog);
         state.floor += 1;
         state.pendingRoots = [];
         state.pendingAims = [];
@@ -3711,6 +3720,7 @@
     }
     if (state.map.strongroom) addLog(state, 'log.strongroom_here', {}, 'story');
     Sites.onEnter(state, addLog);
+    Camp.onEnter(state, addLog);
     Ledger.onFloorEnter(state);
     if (Shrine2.shouldOfferShrine2(state)) Shrine2.openShrine2(state);
   }

@@ -143,6 +143,9 @@
       out.slamCooldown = m.slamCooldown || 0;
       out.shackleCooldown = m.shackleCooldown || 0;
     }
+    (Content.MONSTERS[m.kind] && Content.MONSTERS[m.kind].keep || []).forEach(function (k) {
+      if (m[k]) out[k] = m[k];
+    });
     if (m.summoned) out.summoned = true;
     if (m.guest) out.guest = true;
     if (m.reaching) out.reaching = m.reaching;
@@ -959,6 +962,9 @@
       if (rawM.veteran) {
         mon.veteran = true;
       }
+      (Content.MONSTERS[rawM.kind] && Content.MONSTERS[rawM.kind].keep || []).forEach(function (k) {
+        if (typeof rawM[k] === 'string' || rawM[k] === true || isFiniteInt(rawM[k])) mon[k] = rawM[k];
+      });
       if (rawM.guest) mon.guest = true;
       if (typeof rawM.reaching === 'string') mon.reaching = rawM.reaching;
       if (rawM.summoned) {

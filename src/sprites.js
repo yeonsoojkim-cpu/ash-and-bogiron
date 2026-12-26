@@ -256,6 +256,10 @@
       return { name: null, fallbackGlow: false };
     }
 
+    var spec = NS.Content && NS.Content.MONSTERS[kind];
+    var standIn = spec && spec.look && spec.look.standIn;
+    if (standIn && !avail(kind)) return selectMonsterSprite(standIn, opts, isAvailableFn);
+
     if (attacking) {
       var atkName = kind + '_atk';
       if (avail(atkName)) return { name: atkName, fallbackGlow: false };

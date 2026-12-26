@@ -754,7 +754,7 @@
         var swordStr =
           selKind === 'smith'
             ? t('bestiary.sword_smith')
-            : selKind === 'bounty'
+            : selKind === 'bounty' || selKind === 'captain'
               ? t('bestiary.sword_steel_human')
               : sel.sword === 'silver'
                 ? t('bestiary.sword_silver')
@@ -1771,7 +1771,7 @@
 
     function openCutscene(stageId, replayKit) {
       if (!NS.Cutscenes || !els.cutsceneOverlay || (!state && !replayKit)) return false;
-      var playback = NS.Cutscenes.createPlayback(stageId, replayKit || state.kit, !!replayKit);
+      var playback = NS.Cutscenes.createPlayback(stageId, replayKit || state.kit, !!replayKit, replayKit ? null : state.story);
       if (!playback) return false;
       clearCutsceneOverlay();
       activeCutscene = playback;
@@ -2566,6 +2566,7 @@
             ? [
                 ['H', 'legend.hound'],
                 ['U', 'legend.bounty'],
+                ['C', 'monster.captain.name'],
                 ['G', 'legend.cinder'],
                 ['W', 'legend.wolf'],
                 ['R', 'legend.wraith'],

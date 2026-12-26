@@ -706,7 +706,7 @@
     {
       name: 'Bestiary: knowledge levels (unseen/seen/killed/killed-by), live stats, write-only-on-change & no tutorial entries',
       run: function () {
-        assertEqual(Bestiary.ORDER.length, 13, 'Bestiary covers all 13 monsters');
+        assertEqual(Bestiary.ORDER.length, 14, 'Bestiary covers all 14 monsters');
         var store = makeMockStore();
 
         // 1. Fresh bestiary: all 13 unseen (level 0), known 0 / 13

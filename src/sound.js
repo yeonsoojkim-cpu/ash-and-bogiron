@@ -161,7 +161,7 @@ const EVENT_SFX = {
  slinger_aim:'aim', toad_aim:'aim', bounty_aim:'aim', wisp_mark:'aim',
  root_warn:'warning', ferry_hook_aim:'warning', flood_warn:'warning', smith_slam_warn:'warning', smith_shackle_aim:'warning',
  root_snap:'boom', gas_explode:'boom', wisp_burst:'boom', smith_slam:'boom', trough_burst:'boom',
- bell_ring:'bell', boss_phase2:'roar',
+ bell_ring:'bell', captain_order:'warning', boss_phase2:'roar',
  grass_ignite:'fire', flood_resolve:'splash', gas_rise:'hiss', summon:'summon'
 };
 // What the player did sounds at once; what the monsters answer comes a moment later.

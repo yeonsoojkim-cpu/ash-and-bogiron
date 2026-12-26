@@ -17,6 +17,7 @@
     'ferryman',
     'hound',
     'bounty',
+    'captain',
     'cinder',
     'smith'
   ];
@@ -87,6 +88,12 @@
       locKey: 'bestiary.loc.bounty',
       attackKey: 'bestiary.attack.bounty',
       tipKey: 'tip.death_bounty'
+    },
+    captain: {
+      kind: 'captain',
+      locKey: 'bestiary.loc.captain',
+      attackKey: 'bestiary.attack.captain',
+      tipKey: 'tip.death_captain'
     },
     cinder: {
       kind: 'cinder',
