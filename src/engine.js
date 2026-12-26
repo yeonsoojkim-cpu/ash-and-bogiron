@@ -2028,9 +2028,22 @@
       });
     }
 
-    // Bolt survival check & drop on target tile or last open tile (fire bolts are never recovered)
+    // Normal bolt survival uses a 2-card shuffled deck (1 of every 2 survives, seeded) instead of a coin flip.
+    // Fire bolts never survive; barbed bolts and Steady Hands (75%) keep their configured chance.
     var dropAnchor = hitTile || lastOpenTile;
-    if (!noDrop && firedBolt !== 'fire' && dropAnchor && state.rng.chance(stats.boltSurviveChance)) {
+    var boltSurvives = false;
+    if (!noDrop && firedBolt !== 'fire' && dropAnchor) {
+      if (firedBolt === 'normal' && stats.boltSurviveChance === 0.5) {
+        if (!Array.isArray(player.boltDeck) || player.boltDeck.length === 0) {
+          player.boltDeck = state.rng.shuffle([true, false]);
+        }
+        boltSurvives = !!player.boltDeck.pop();
+        if (player.boltDeck.length === 0) delete player.boltDeck;
+      } else {
+        boltSurvives = state.rng.chance(stats.boltSurviveChance);
+      }
+    }
+    if (boltSurvives) {
       var dropPos = findNearestFreeItemTile(state, dropAnchor.x, dropAnchor.y);
       if (dropPos) {
         var droppedBolt = {

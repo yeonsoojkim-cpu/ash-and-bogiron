@@ -590,6 +590,112 @@
         f.up(2, wait, 3000);
         eq(f.echo(wait, true, 3500), false, 'a much later click is a real one');
       }
+    },
+    {
+      name: 'Health Already Spent: toxicity damage, burning damage, potion kept preview, and EN/KO phone & desktop wording',
+      run: function () {
+        // 1. pendingToxicityDamage matches real Engine wait-until-clear turns across Normal, Easy, and Iron Stomach
+        [
+          { diff: 'normal', perks: [], toxList: [0, 60, 61, 65, 70, 85, 100] },
+          { diff: 'easy', perks: [], toxList: [0, 61, 70, 90] },
+          { diff: 'normal', perks: ['iron_stomach'], toxList: [0, 80, 81, 95, 120] }
+        ].forEach(function (cfg) {
+          cfg.toxList.forEach(function (tox) {
+            var s = room();
+            s.difficulty = cfg.diff;
+            s.player.perks = cfg.perks.slice();
+            s.player.hp = s.player.maxHp = 200;
+            s.player.toxicity = tox;
+            var expected = Look.playerToxicSpent(s);
+            var startHp = s.player.hp;
+            var guard = 0;
+            while (s.player.toxicity > Engine.getStats(s.player).toxThreshold && guard < 40) {
+              Engine.stepTurn(s, { type: 'wait' });
+              guard++;
+            }
+            eq(startHp - s.player.hp, expected, cfg.diff + ' tox=' + tox + ' matches real drain');
+          });
+        });
+
+        // 2. monsterBurnSpent covers normal, fire-immune, and Cooled/Hot Shackle Smith
+        var wolf = MapGen.makeMonster('wolf', 'b_w', 6, 4, 1);
+        eq(Look.monsterBurnSpent(wolf), 0, 'not burning');
+        wolf.burnTurns = 3;
+        eq(Look.monsterBurnSpent(wolf), 3 * Engine.BURN_DAMAGE, '3 turns burn');
+        var hound = MapGen.makeMonster('hound', 'b_h', 6, 4, 10);
+        hound.burnTurns = 3;
+        eq(Look.monsterBurnSpent(hound), 0, 'fire-immune hound');
+        var smith = MapGen.makeMonster('smith', 'b_s', 6, 4, 12);
+        smith.burnTurns = 3;
+        smith.cooledTurns = 0;
+        eq(Look.monsterBurnSpent(smith), 0, 'hot smith immune');
+        smith.cooledTurns = 2;
+        eq(Look.monsterBurnSpent(smith), 2 * Engine.BURN_DAMAGE, 'cooled smith capped by cooledTurns');
+
+        // 3. potionPreview & Touch.planButton preview: safe, capped, toxic kept, net loss, and fatal
+        var ps = room();
+        ps.player.hp = 20;
+        ps.player.maxHp = 42;
+        ps.player.potions = 2;
+        ps.player.toxicity = 0;
+        var safePv = Look.potionPreview(ps);
+        eq(safePv.healed, 18, 'safe heal');
+        eq(safePv.toxLoss, 0, 'safe tox loss');
+        eq(safePv.keptHp, 38, 'safe kept');
+        eq(safePv.overLimit, false, 'safe not over limit');
+        eq(Touch.planButton(ps, 'potion').preview.keptHp, 38, 'phone planButton carries safe preview');
+
+        ps.player.hp = 35;
+        eq(Look.potionPreview(ps).healed, 7, 'capped near maxHp');
+        eq(Look.potionPreview(ps).keptHp, 42, 'capped kept');
+
+        ps.player.hp = 20;
+        ps.player.toxicity = 35; // +35 -> 70 (>60), drains 2+2+2+2 = 8 -> keeps 30 (+10)
+        var toxPv = Look.potionPreview(ps);
+        eq(toxPv.overLimit, true, 'over limit');
+        eq(toxPv.toxLoss, 8, 'tox loss at 70');
+        eq(toxPv.keptHp, 30, 'kept 30');
+        eq(toxPv.netFromHp, 10, 'net +10');
+        eq(toxPv.fatal, false, 'not fatal');
+        eq(Touch.planButton(ps, 'potion').preview.keptHp, 30, 'phone planButton carries toxic preview');
+
+        ps.player.toxicity = 55; // +35 -> 90, drains 25 -> 38 - 25 = 13 (net -7)
+        var lossPv = Look.potionPreview(ps);
+        eq(lossPv.toxLoss, 25, 'tox loss at 90');
+        eq(lossPv.keptHp, 13, 'kept 13');
+        eq(lossPv.netFromHp, -7, 'net loss -7');
+        eq(lossPv.fatal, false, 'still alive at 13');
+
+        ps.player.hp = 15;
+        ps.player.toxicity = 65; // +35 -> 100, drains 40 -> 33 - 40 -> 0 fatal
+        var fatalPv = Look.potionPreview(ps);
+        eq(fatalPv.keptHp, 0, 'fatal kept 0');
+        eq(fatalPv.fatal, true, 'fatal flag');
+
+        // Player bar shows when toxic even at full HP
+        ps.player.hp = ps.player.maxHp;
+        ps.player.toxicity = 70;
+        eq(Look.showPlayerBar(ps), true, 'bar visible while toxic');
+
+        // 4. EN & KO strings exist and interpolate cleanly with no English leak in KO
+        [
+          ['hud.hp_tox_title', { loss: 8, kept: 30, max: 42 }],
+          ['hud.potion_preview', { healed: 18, kept: 38, max: 42 }],
+          ['hud.potion_preview_toxic', { healed: 18, loss: 8, net: '+10', kept: 30, max: 42 }],
+          ['hud.potion_preview_fatal', { healed: 18, loss: 40, kept: 0, max: 42 }],
+          ['hud.potion_confirm_toxic', { healed: 18, loss: 8, net: '+10', kept: 30, max: 42 }],
+          ['hud.potion_confirm_fatal', { healed: 18, loss: 40, max: 42 }],
+          ['phone.again_potion_kept', { healed: 18, kept: 38, max: 42 }],
+          ['phone.again_toxic_kept', { healed: 18, loss: 8, net: '+10', kept: 30, max: 42 }],
+          ['phone.again_toxic_fatal', { healed: 18, loss: 40, max: 42 }]
+        ].forEach(function (pair) {
+          var en = I18n.t('en', pair[0], pair[1]);
+          var ko = I18n.t('ko', pair[0], pair[1]);
+          ok(en !== pair[0] && ko !== pair[0], pair[0] + ' translated');
+          ok(!/\{[a-z]+\}/i.test(en) && !/\{[a-z]+\}/i.test(ko), pair[0] + ' placeholders resolved');
+          ok(!/[A-Za-z]{2,}/.test(ko), pair[0] + ' KO has no English words: ' + ko);
+        });
+      }
     }
   ];
 

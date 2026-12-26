@@ -606,6 +606,9 @@
     if (isFiniteInt(p.swapBonusTurns) && p.swapBonusTurns > 0) {
       payload.player.swapBonusTurns = p.swapBonusTurns;
     }
+    if (Array.isArray(p.boltDeck) && p.boltDeck.length > 0 && p.boltDeck.length <= 2) {
+      payload.player.boltDeck = p.boltDeck.map(Boolean);
+    }
 
     if (state.hintFlags && typeof state.hintFlags === 'object') {
       payload.hintFlags = {
@@ -1431,6 +1434,9 @@
     }
     if (isFiniteInt(p.swapBonusTurns) && p.swapBonusTurns > 0) {
       restored.player.swapBonusTurns = p.swapBonusTurns;
+    }
+    if (Array.isArray(p.boltDeck) && p.boltDeck.length > 0 && p.boltDeck.length <= 2) {
+      restored.player.boltDeck = p.boltDeck.map(Boolean);
     }
 
     if (Array.isArray(data.areas) && data.areas.length > 0) {

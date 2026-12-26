@@ -478,7 +478,12 @@
     }
     if (id === 'potion') {
       if (p.potions <= 0 || p.hp >= p.maxHp) return { kind: 'act' };
-      return { kind: 'arm', reason: p.toxicity + stats.potionTox > stats.toxThreshold ? 'toxic' : 'potion' };
+      var preview = Look && Look.potionPreview ? Look.potionPreview(state) : null;
+      return {
+        kind: 'arm',
+        reason: p.toxicity + stats.potionTox > stats.toxThreshold ? 'toxic' : 'potion',
+        preview: preview
+      };
     }
     if (id === 'oil') {
       var fullOil = stats.oilHits + (Passives ? Passives.getOilBonusCharges(state) : 0);

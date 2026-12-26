@@ -90,7 +90,11 @@
           <div class="card-title"><span data-i18n="hud.vitals_title">Hunter Vitals</span></div>
           <div class="meter">
             <div class="meter-head"><span data-i18n="hud.hp">HP</span><span id="hp-text">42 / 42</span></div>
-            <div class="bar-track"><div id="hp-fill" class="bar-fill bar-hp" style="width:100%"></div></div>
+            <div class="bar-track">
+              <div id="hp-fill" class="bar-fill bar-hp" style="width:100%"></div>
+              <div id="hp-gain" class="bar-overlay bar-hp-gain" style="left:100%;width:0%"></div>
+              <div id="hp-spent" class="bar-overlay bar-hp-spent" style="left:100%;width:0%"></div>
+            </div>
           </div>
           <div class="meter">
             <div class="meter-head"><span data-i18n="hud.stamina">Stamina</span><span id="sta-text">10 / 10</span></div>

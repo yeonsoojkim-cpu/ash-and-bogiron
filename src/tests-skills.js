@@ -286,6 +286,125 @@
       }
     },
     {
+      name: 'Shuffle the Packs: deck deals every kind before repeating, seeded, balanced across seeds, and normal bolts survive 1 of every 2',
+      run: function () {
+        // 1. Pack deck properties per area across 120 seeds
+        Object.keys(Packs.CONFIG.kinds).forEach(function (areaId) {
+          var kinds = Packs.CONFIG.kinds[areaId];
+          var counts = {};
+          kinds.forEach(function (k) { counts[k] = 0; });
+          for (var s = 0; s < 120; s++) {
+            var dealt = Packs.dealKinds('DECK-' + s, areaId, 0, kinds.length * 4);
+            var again = Packs.dealKinds('DECK-' + s, areaId, 0, kinds.length * 4);
+            eq(dealt.join(), again.join(), areaId + ' deterministic');
+            for (var d = 0; d < 4; d++) {
+              var slice = dealt.slice(d * kinds.length, (d + 1) * kinds.length);
+              var seen = {};
+              slice.forEach(function (k) {
+                eq(!seen[k], true, areaId + ' deck ' + d + ' repeats ' + k);
+                seen[k] = true;
+                counts[k]++;
+              });
+              eq(Object.keys(seen).length, kinds.length, areaId + ' full deck');
+            }
+            for (var i = 1; i < dealt.length; i++) {
+              eq(dealt[i] !== dealt[i - 1], true, areaId + ' no back-to-back repeat at ' + i);
+            }
+          }
+          // Every kind appears the exact same number of times over full decks
+          kinds.forEach(function (k) {
+            eq(counts[k], 120 * 4, areaId + ' exact balanced average for ' + k);
+          });
+        });
+
+        // 2. Multi-floor run: Bog Ruins F3+F4 are distinct; Drowned Marsh F6+F7+F8 cover all 3 kinds twice
+        var g = Engine.createGame('DECK-RUN-1');
+        var f3 = Engine.buildFloorForState(g, 3);
+        var f4 = Engine.buildFloorForState(g, 4);
+        var k3 = f3.monsters.filter(function (m) { return m.pack; })[0];
+        var k4 = f4.monsters.filter(function (m) { return m.pack; })[0];
+        eq(!!(k3 && k4 && k3.kind !== k4.kind), true, 'Bog Ruins F3 and F4 packs have different kinds');
+
+        var f6 = Engine.buildFloorForState(g, 6);
+        var f7 = Engine.buildFloorForState(g, 7);
+        var f8 = Engine.buildFloorForState(g, 8);
+        function packKindsOf(map) {
+          var byPack = {};
+          map.monsters.forEach(function (m) {
+            if (!m.pack) return;
+            var pid = m.id.split('_').slice(0, 3).join('_');
+            byPack[pid] = m.kind;
+          });
+          return Object.keys(byPack).sort().map(function (k) { return byPack[k]; });
+        }
+        var marshKinds = packKindsOf(f6).concat(packKindsOf(f7), packKindsOf(f8));
+        if (marshKinds.length === 6) {
+          var firstThree = marshKinds.slice(0, 3).sort().join(',');
+          var nextThree = marshKinds.slice(3, 6).sort().join(',');
+          eq(firstThree, 'drowned,leech,wolf', 'Marsh first 3 packs cover every kind');
+          eq(nextThree, 'drowned,leech,wolf', 'Marsh next 3 packs cover every kind');
+        }
+
+        // 3. Normal bolts: exactly 1 of every 2 survives, seeded, balanced 50/50 first-shot, survives save mid-pair
+        var firstSurvivals = 0;
+        for (var bs = 0; bs < 60; bs++) {
+          var st = arena('prisoner');
+          st.seed = 'BOLT-DECK-' + bs;
+          st.rng = NS.RNG.createRng(st.seed);
+          st.player.x = 2;
+          st.player.y = 7;
+          st.player.facing = { dx: 1, dy: 0 };
+          var results = [];
+          for (var shot = 0; shot < 12; shot++) {
+            st.player.crossbowLoaded = true;
+            st.player.loadedBolt = 'normal';
+            st.map.items = [];
+            Engine.stepTurn(st, { type: 'crossbow' });
+            results.push(st.map.items.length > 0 ? 1 : 0);
+          }
+          if (results[0]) firstSurvivals++;
+          for (var pair = 0; pair < 6; pair++) {
+            eq(results[pair * 2] + results[pair * 2 + 1], 1, 'seed ' + bs + ' pair ' + pair + ' must have exact 1 survivor');
+          }
+          // Same seed gives identical sequence
+          var st2 = arena('prisoner');
+          st2.seed = 'BOLT-DECK-' + bs;
+          st2.rng = NS.RNG.createRng(st2.seed);
+          st2.player.x = 2;
+          st2.player.y = 7;
+          st2.player.facing = { dx: 1, dy: 0 };
+          var results2 = [];
+          for (var shot2 = 0; shot2 < 12; shot2++) {
+            st2.player.crossbowLoaded = true;
+            st2.player.loadedBolt = 'normal';
+            st2.map.items = [];
+            Engine.stepTurn(st2, { type: 'crossbow' });
+            results2.push(st2.map.items.length > 0 ? 1 : 0);
+          }
+          eq(results2.join(), results.join(), 'normal bolt deck is deterministic for seed ' + bs);
+        }
+        eq(firstSurvivals >= 18 && firstSurvivals <= 42, true, 'first-shot split stays balanced around 50%: ' + firstSurvivals + '/60');
+
+        // Mid-pair save/reload preserves the remaining card
+        var sv = arena('prisoner');
+        sv.player.x = 2;
+        sv.player.y = 7;
+        sv.player.facing = { dx: 1, dy: 0 };
+        sv.player.crossbowLoaded = true;
+        sv.player.loadedBolt = 'normal';
+        sv.map.items = [];
+        Engine.stepTurn(sv, { type: 'crossbow' });
+        var shotOneSurvived = sv.map.items.length > 0 ? 1 : 0;
+        var reloaded = Save.deserializeState(JSON.stringify(Save.serializeState(sv)));
+        reloaded.player.crossbowLoaded = true;
+        reloaded.player.loadedBolt = 'normal';
+        reloaded.map.items = [];
+        Engine.stepTurn(reloaded, { type: 'crossbow' });
+        var shotTwoSurvived = reloaded.map.items.length > 0 ? 1 : 0;
+        eq(shotOneSurvived + shotTwoSurvived, 1, 'mid-pair save/reload completes exact 1-of-2 pair');
+      }
+    },
+    {
       name: 'Skill upgrades: one choice of two after each of the first two area bosses, kept in the save',
       run: function () {
         ['prisoner', 'swordsman', 'firekeeper', 'crossbowman'].forEach(function (kit) {

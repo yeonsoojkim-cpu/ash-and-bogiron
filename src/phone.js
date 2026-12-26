@@ -365,9 +365,11 @@
     // ---- Tap again ----
 
     function disarm() {
+      var wasPotion = !!(armed && armed.key === 'button potion');
       if (armed && armed.node) armed.node.classList.remove('ph-armed');
       if (armed) hush();
       armed = null;
+      if (wasPotion && api.setPotionPreview) api.setPotionPreview(false);
     }
 
     // True on the second tap. The first one only marks what was asked for.
@@ -441,8 +443,23 @@
       if (plan.kind === 'act') act({ type: id });
       else if (plan.kind === 'aim') startAim(id);
       else if (plan.kind === 'arm') {
-        var text = id === 'skill' ? t('again_skill', { name: b.querySelector('span').textContent }) : t('again_' + plan.reason);
-        if (confirmTap('button ' + id, text, { node: b, tiles: plan.aim ? [].concat.apply([], plan.aim.lines) : null })) act({ type: id });
+        var text;
+        if (id === 'skill') {
+          text = t('again_skill', { name: b.querySelector('span').textContent });
+        } else if (id === 'potion' && plan.preview) {
+          var pv = plan.preview;
+          var netStr = (pv.netFromHp > 0 ? '+' : '') + pv.netFromHp;
+          text = pv.overLimit
+            ? pv.fatal
+              ? t('again_toxic_fatal', { healed: pv.healed, loss: pv.toxLoss, max: pv.maxHp })
+              : t('again_toxic_kept', { healed: pv.healed, loss: pv.toxLoss, net: netStr, kept: pv.keptHp, max: pv.maxHp })
+            : t('again_potion_kept', { healed: pv.healed, kept: pv.keptHp, max: pv.maxHp });
+        } else {
+          text = t('again_' + plan.reason);
+        }
+        var confirmed = confirmTap('button ' + id, text, { node: b, tiles: plan.aim ? [].concat.apply([], plan.aim.lines) : null });
+        if (id === 'potion' && api.setPotionPreview) api.setPotionPreview(!confirmed);
+        if (confirmed) act({ type: id });
       }
     }
 

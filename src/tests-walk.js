@@ -5,6 +5,7 @@
   var NS = (root.AshBogiron = root.AshBogiron || {});
   var req = typeof require === 'function' ? require : null;
   var Walk = NS.Walk || (req ? req('./walk.js') : null);
+  var Input = NS.Input || (req ? req('./input.js') : null);
   var Engine = NS.Engine || (req ? req('./engine.js') : null);
   var Sprites = NS.Sprites || (req ? req('./sprites.js') : null);
   var MapGen = NS.MapGen || (req ? req('./mapgen.js') : null);
@@ -239,6 +240,103 @@
         }
         drive(false);
         drive(true);
+      }
+    },
+    {
+      name: 'Footsteps: dust on dry ground, splashes in water, floating skips, reduced-effects respected, and renders cleanly',
+      run: function () {
+        var dry = Walk.stepBurst({ kind: 'hunter', inWater: false, areaId: 'bog_ruins', mode: 'full', reducedMotion: false, isPlayer: true });
+        ok(dry && dry.type === 'dust' && dry.count > 0 && !dry.ring, 'hunter dry dust');
+        var wet = Walk.stepBurst({ kind: 'hunter', inWater: true, areaId: 'drowned_marsh', mode: 'full', reducedMotion: false, isPlayer: true });
+        ok(wet && wet.type === 'splash' && wet.count >= 3 && wet.ring, 'hunter water splash with ring');
+        var ash = Walk.stepBurst({ kind: 'hunter', inWater: false, areaId: 'ash_forest', mode: 'full', reducedMotion: false, isPlayer: true });
+        ok(ash && ash.colors[0] !== dry.colors[0], 'ash forest uses ash palette');
+
+        // Light mode: player keeps smaller puffs without ring; non-player monsters skip
+        var lightP = Walk.stepBurst({ kind: 'hunter', inWater: true, areaId: 'drowned_marsh', mode: 'light', reducedMotion: false, isPlayer: true });
+        ok(lightP && lightP.count < wet.count && !lightP.ring, 'light mode trims player splash');
+        eq(Walk.stepBurst({ kind: 'wolf', inWater: false, areaId: 'bog_ruins', mode: 'light', reducedMotion: false, isPlayer: false }), null, 'light mode skips monster dust');
+
+        // Reduced motion, effects off, and floating kinds emit nothing
+        eq(Walk.stepBurst({ kind: 'hunter', inWater: true, areaId: 'drowned_marsh', mode: 'full', reducedMotion: true, isPlayer: true }), null, 'reduced motion off');
+        eq(Walk.stepBurst({ kind: 'hunter', inWater: true, areaId: 'drowned_marsh', mode: 'off', reducedMotion: false, isPlayer: true }), null, 'effects off');
+        ['wraith', 'wisp', 'cinder'].forEach(function (k) {
+          eq(Walk.stepBurst({ kind: k, inWater: true, areaId: 'drowned_marsh', mode: 'full', reducedMotion: false, isPlayer: false }), null, k + ' floats');
+        });
+
+        // Renderer smoke across dry step, water step, toxic player bar, and burning monster & boss bars
+        ['full', 'light', 'off'].forEach(function (mode) {
+          var r = Renderer.createRenderer(mockCanvas());
+          r.setVisuals({ mode: mode, reducedMotion: false });
+          var st = Engine.createGame('STEP-SMOKE-' + mode);
+          st.player.hp = 24;
+          st.player.toxicity = 75;
+          var px = st.player.x;
+          var py = st.player.y;
+          var w = st.map.width;
+          if (px + 2 < w - 1) {
+            st.map.tiles[py * w + px + 1] = MapGen.TILE.FLOOR;
+            st.map.tiles[py * w + px + 2] = MapGen.TILE.WATER;
+            st.map.monsters = [];
+            var wolf = MapGen.makeMonster('wolf', 'sw_1', px + 1, py + 1 < st.map.height - 1 ? py + 1 : py - 1, 1);
+            wolf.hp = Math.max(1, wolf.maxHp - 3);
+            wolf.burnTurns = 2;
+            var boss = MapGen.makeMonster('boss', 'sb_1', Math.max(1, px - 3), Math.max(1, py - 1), 5);
+            boss.burnTurns = 3;
+            st.map.monsters.push(wolf, boss);
+            Engine.recomputeFov(st);
+            r.render(st, 1000, 'en', {});
+            Engine.stepTurn(st, { type: 'move', dx: 1, dy: 0 });
+            r.render(st, 1050, 'en', {});
+            Engine.stepTurn(st, { type: 'move', dx: 1, dy: 0 });
+            var snap = JSON.stringify(st);
+            for (var t = 1100; t <= 1500; t += 40) r.render(st, t, 'ko', {});
+            eq(JSON.stringify(st), snap, mode + ' rendering never mutates state');
+          }
+        });
+      }
+    },
+    {
+      name: 'Held keys: fresh presses act at once without delay, OS repeats are ignored, held keys walk steadily, and halt/keyup stop',
+      run: function () {
+        var pacer = Input.createKeyPacer({ holdDelayMs: 220, stepMs: 135 });
+        var right = { type: 'move', dx: 1, dy: 0 };
+        var down = { type: 'move', dx: 0, dy: 1 };
+
+        // Fresh press acts immediately (0ms delay)
+        eq(pacer.onKeyDown('ArrowRight', right, false, 1000), true, 'fresh press acts immediately');
+        eq(pacer.onKeyDown('ArrowRight', right, true, 1030), false, 'OS repeat ignored');
+        eq(pacer.tick(1100), null, 'not due before hold delay');
+        eq(pacer.tick(1219), null, 'still not due');
+        var step2 = pacer.tick(1220);
+        ok(step2 && step2.dx === 1 && step2.dy === 0, 'first held step at holdDelayMs');
+        eq(pacer.tick(1354), null, 'steady pace waits stepMs');
+        var step3 = pacer.tick(1355);
+        ok(step3 && step3.dx === 1, 'second held step at +stepMs');
+        // Frame hitch produces at most one step
+        var step4 = pacer.tick(2000);
+        ok(step4 && step4.dx === 1, 'hitch fires once');
+        eq(pacer.tick(2010), null, 'next step paced from now');
+
+        // Switching direction acts immediately; releasing old key does not cancel new key
+        eq(pacer.onKeyDown('ArrowDown', down, false, 2020), true, 'direction switch immediate');
+        pacer.onKeyUp('ArrowRight');
+        eq(pacer.isHeld(), true, 'old key release keeps new hold');
+        var downStep = pacer.tick(2240);
+        ok(downStep && downStep.dy === 1, 'held walks in new direction');
+
+        // Halt stops held steps while still ignoring OS repeats until keyup
+        pacer.halt();
+        eq(pacer.tick(3000), null, 'halted produces no steps');
+        eq(pacer.onKeyDown('ArrowDown', down, true, 3010), false, 'repeat ignored while halted');
+        pacer.onKeyUp('ArrowDown');
+        eq(pacer.isHeld(), false, 'released');
+
+        // Rapid manual tapping never delays input
+        for (var k = 0; k < 5; k++) {
+          eq(pacer.onKeyDown('KeyD', right, false, 4000 + k * 40), true, 'rapid tap ' + k + ' immediate');
+          pacer.onKeyUp('KeyD');
+        }
       }
     }
   ];
