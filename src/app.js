@@ -36,6 +36,11 @@
       contractBest: document.getElementById('contract-best'),
       seedInput: document.getElementById('seed-input'),
       startBtn: document.getElementById('start-btn'),
+      titleFront: document.getElementById('title-front'),
+      titleSetup: document.getElementById('title-setup'),
+      newHuntBtn: document.getElementById('new-hunt-btn'),
+      setupBackBtn: document.getElementById('setup-back-btn'),
+      setupContract: document.getElementById('setup-contract'),
       tutorialBtn: document.getElementById('tutorial-btn'),
       rerollBtn: document.getElementById('reroll-btn'),
       diffNormalBtn: document.getElementById('diff-normal-btn'),
@@ -262,6 +267,8 @@
     var leaveConfirmOpen = false;
     var pendingNewSeed = null;
     var pendingTitleSeed = null;
+    var titleStep = 'front'; // 'setup' while a new hunt is being prepared
+    var setupOpenedAt = 0;
     var tutSkipConfirmOpen = false;
     var walkOn = null; // the walk under way on a computer
     var walkAsk = null; // the tile waiting for its second click
@@ -1050,6 +1057,13 @@
         ) +
         '</span>';
       els.contractBest.textContent = formatBestRun(NS.Storage.loadBestRun());
+      // The setup step shows what a reroll or a typed seed changes
+      els.setupContract.textContent = [
+        contract.title,
+        t('title.quarry') + ' ' + contract.bossName,
+        t('title.pay') + ' ' + contract.reward,
+        t('title.gift') + ' ' + t('contract.gift.' + rawContract.rewardIndex)
+      ].join(' · ');
     }
 
     function renderEndScreen(animateMeritBar) {
@@ -1969,7 +1983,8 @@
           seed: existing.seed
         });
         els.overwriteConfirm.classList.remove('hidden');
-        if (els.overwriteConfirmBtn) els.overwriteConfirmBtn.focus();
+        // Cancel holds the focus, so that pressing Enter again never erases the saved run
+        if (els.overwriteCancelBtn) els.overwriteCancelBtn.focus();
         return;
       }
       startNewRun(chosenSeed, selectedDifficulty);
@@ -2084,7 +2099,30 @@
       }
     }
 
+    function setTitleStep(step) {
+      titleStep = step;
+      els.titleOverlay.classList.toggle('setup', step === 'setup');
+      els.titleFront.classList.toggle('hidden', step === 'setup');
+      els.titleSetup.classList.toggle('hidden', step !== 'setup');
+      els.titleOverlay.querySelector('.modal-box').scrollTop = 0;
+    }
+
+    function openSetup() {
+      setTitleStep('setup');
+      setupOpenedAt = Date.now();
+      els.startBtn.focus({ preventScroll: true });
+    }
+
+    // Back keeps the seed and every choice
+    function closeSetup() {
+      pendingNewSeed = null;
+      els.overwriteConfirm.classList.add('hidden');
+      setTitleStep('front');
+      els.newHuntBtn.focus({ preventScroll: true });
+    }
+
     function showTitleScreen() {
+      setTitleStep('front');
       cancelVillageDelay();
       clearCutsceneOverlay();
       leaveConfirmOpen = false;
@@ -3573,7 +3611,11 @@
       updateContractPreview(val || previewSeed);
     });
 
-    els.startBtn.addEventListener('click', function () {
+    els.newHuntBtn.addEventListener('click', openSetup);
+    els.setupBackBtn.addEventListener('click', closeSetup);
+    els.startBtn.addEventListener('click', function (ev) {
+      // The second half of a double tap on "Take the Job" must not start the hunt
+      if (ev.detail > 0 && Date.now() - setupOpenedAt < 350) return;
       requestNewRun();
     });
 
@@ -4116,8 +4158,12 @@
         }
       }
 
+      var focused = document.activeElement;
       var mapped = NS.Input.mapKeyEvent(ev, {
         screen: screen,
+        titleStep: titleStep,
+        buttonFocused: screen === 'title' && !!focused && focused.tagName === 'BUTTON' &&
+          els.titleOverlay.contains(focused) && focused.matches(':focus-visible'),
         helpOpen: helpOpen,
         bestiaryOpen: bestiaryOpen,
         isTutorial: !!(state && state.isTutorial),
@@ -4167,6 +4213,12 @@
         lookKeyId = NS.Look.nextId(state, lookId);
       } else if (mapped.type === 'cycle_bolt') {
         handleCycleBolt();
+      } else if (mapped.type === 'open_setup') {
+        openSetup();
+      } else if (mapped.type === 'setup_back') {
+        // Escape answers the open question first
+        if (!els.overwriteConfirm.classList.contains('hidden')) els.overwriteCancelBtn.click();
+        else closeSetup();
       } else if (mapped.type === 'start_game') {
         requestNewRun();
       } else if (mapped.type === 'restart') {
@@ -4222,6 +4274,7 @@
         [!!activeCutscene, closeCutscene],
         [tutSkipConfirmOpen, function () { tutSkipConfirmOpen = false; updateTutorialPanel(); }],
         [getCurrentScreen() === 'title' && !els.overwriteConfirm.classList.contains('hidden'), function () { els.overwriteCancelBtn.click(); }],
+        [getCurrentScreen() === 'title' && titleStep === 'setup', closeSetup],
         [getCurrentScreen() === 'tutorial_complete', function () { finishOrSkipTutorial(false); }],
         [leaveConfirmOpen, function () { els.villageLeaveConfirmNo.click(); }],
         [!!(state && state.status === 'shrine2' && state.pendingShrine2 && state.pendingShrine2.stage === 'pact_pick') && getCurrentScreen() === 'waypoint', handleShrine2Back],

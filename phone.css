@@ -963,29 +963,36 @@ html.phone #title-overlay {
   font-family: inherit;
 }
 
-/* Playing comes first on a phone; the notice and settings follow */
-html.phone #title-overlay .modal-box > * {
-  order: 5;
+html.phone #title-overlay .title-pane:not(.hidden),
+html.phone #title-overlay .front-main,
+html.phone #title-overlay .front-menu,
+html.phone #title-overlay .setup-cols {
+  display: flex;
+  flex-direction: column;
+}
+
+html.phone #title-overlay .title-pane > * {
   flex: none;
 }
 
-html.phone #title-overlay .continue-box { order: 1; }
-html.phone #title-overlay .kit-row { order: 2; }
-html.phone #title-overlay .kit-info { order: 3; }
-html.phone #title-overlay .overwrite-confirm,
-html.phone #title-overlay #overwrite-confirm { order: 3; margin: 4px 0 8px; }
-html.phone #title-overlay .title-actions { order: 4; }
-html.phone #title-overlay .title-quick-line { order: 4; margin: 8px 0; padding: 7px 9px; font-size: 12.5px; }
-html.phone #title-overlay .title-top-row { order: 6; justify-content: space-between; margin: 6px 0 2px; }
-html.phone #title-overlay .contract-notice { order: 6; margin: 6px 0; }
-html.phone #title-overlay .seed-row { order: 7; }
-html.phone #title-overlay .best-line { order: 8; font-size: 12px; font-family: inherit; }
-html.phone #title-overlay .ph-ios-tip { order: 9; margin: 8px 0 0; }
+/* The way into the game comes before the sound and picture settings */
+html.phone #title-overlay .title-top-row { order: 1; justify-content: space-between; margin: 8px 0 2px; }
+html.phone #title-overlay .title-view-row { justify-content: space-between; margin-top: 8px; }
+html.phone #title-overlay .title-top-row .lang-toggle { padding: 4px 7px; margin-left: 0; font-size: 12.5px; }
+html.phone #title-overlay .title-top-row .volume-bar { flex: 1 1 40px; width: 40px; }
+html.phone #title-overlay .best-line { order: 2; font-size: 12px; font-family: inherit; }
+html.phone #title-overlay .ph-ios-tip { order: 3; margin: 8px 0 0; }
+html.phone #title-overlay .contract-notice { margin: 0 0 8px; }
+html.phone #title-overlay .title-quick-line { margin: 8px 0 0; padding: 7px 9px; font-size: 12.5px; }
 
 html.phone #title-overlay .title-actions {
   flex-direction: column-reverse;
   align-items: stretch;
   gap: 8px;
+}
+
+html.phone #title-overlay #new-hunt-btn {
+  min-height: 52px;
 }
 
 html.phone .title-actions-left .btn {
@@ -994,25 +1001,23 @@ html.phone .title-actions-left .btn {
   font-size: 13.5px;
 }
 
-/* On its side: classes on the left, the way into the game on the right */
+/* Setup: the painted name gives its room to the choices */
+html.phone #title-overlay.setup .title-header {
+  display: none;
+}
+
+/* On its side or unfolded: two columns */
 html.phone.ph-roomy #title-overlay .modal-box {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  align-content: start;
-  column-gap: 14px;
   max-width: 860px;
 }
 
-html.phone.ph-roomy #title-overlay .modal-box > * {
-  grid-column: 1 / -1;
+html.phone.ph-roomy #title-overlay .front-main,
+html.phone.ph-roomy #title-overlay .setup-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  column-gap: 14px;
 }
-
-html.phone.ph-roomy #title-overlay .kit-row { grid-area: 1 / 1 / 3 / 2; }
-html.phone.ph-roomy #title-overlay .kit-info { grid-area: 3 / 1; }
-html.phone.ph-roomy #title-overlay .continue-box { grid-area: 1 / 2; }
-html.phone.ph-roomy #title-overlay .title-actions { grid-area: 2 / 2 / 4 / 3; align-self: start; }
-html.phone.ph-roomy #title-overlay .continue-box.hidden ~ .title-actions { grid-row: 1 / 4; }
-html.phone.ph-roomy #title-overlay .title-actions-left { flex-wrap: wrap; }
 
 html.phone.ph-low #title-overlay .title-header {
   display: flex;
@@ -1035,11 +1040,16 @@ html.phone .continue-meta {
   text-align: right;
 }
 
-html.phone #title-overlay .kit-buttons {
+html.phone #title-overlay .kit-row .kit-buttons {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
   flex: 1 1 100%;
+}
+
+html.phone #title-overlay .kit-row .kit-btn {
+  padding: 4px 2px;
+  line-height: 1.2;
 }
 
 html.phone .kit-btn {
@@ -1055,8 +1065,10 @@ html.phone .kit-buttons {
   order: 3;
 }
 
-html.phone .replay-intro-btn {
-  margin: 0 0 0 auto;
+html.phone .kit-side .replay-intro-btn {
+  width: 66px;
+  padding: 4px 2px;
+  font-size: 12px;
 }
 
 html.phone .kit-row {
@@ -1093,16 +1105,25 @@ html.phone #title-overlay .title-options-bar {
 }
 
 html.phone .curse-row .kit-buttons:not(.hidden) {
-  grid-template-columns: 1fr;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  flex: 1 1 100%;
 }
 
-/* A curse says what it does without hovering */
-html.phone .curse-btn {
+html.phone #title-overlay .curse-btn:not(.active) {
+  padding: 4px 2px;
+  line-height: 1.2;
+}
+
+/* A chosen curse says what it does without hovering */
+html.phone .curse-btn.active {
+  grid-column: 1 / -1;
   display: block;
   text-align: left;
 }
 
-html.phone .curse-btn::after {
+html.phone .curse-btn.active::after {
   content: attr(title);
   display: block;
   margin-top: 2px;
@@ -1280,10 +1301,38 @@ html.phone.ph-roomy .village-place-card:nth-child(2) {
   grid-row: 2;
 }
 
+/* Short phones such as the iPhone SE: less air, the same controls */
+@media (max-height: 700px) {
+  html.phone #title-overlay .continue-btn,
+  html.phone #title-overlay #new-hunt-btn { min-height: 46px; }
+  html.phone #title-overlay .title-top-row { margin: 4px 0 0; }
+  html.phone #title-overlay .title-view-row { margin-top: 4px; }
+  html.phone #title-overlay .modal-box { padding: 6px 10px; }
+  html.phone #title-overlay .contract-notice { margin-bottom: 5px; padding: 5px 9px; }
+  html.phone #title-overlay #title-front .contract-summary { font-size: 12px; line-height: 1.32; margin-bottom: 4px; }
+  html.phone #title-overlay .title-quick-line { margin-top: 5px; padding: 4px 8px; font-size: 11.5px; }
+  html.phone #title-overlay .setup-head { margin-bottom: 5px; }
+  html.phone #title-overlay .setup-contract { margin-bottom: 4px; padding: 4px 8px; }
+  html.phone #title-overlay .kit-row > .opt-label { display: none; }
+  html.phone #title-overlay .kit-info { margin: 3px 0; gap: 8px; }
+  html.phone #title-overlay #title-setup .kit-desc { font-size: 12px; line-height: 1.3; margin-bottom: 2px; }
+  html.phone #title-overlay .title-options-bar { gap: 4px; margin: 0 0 3px; }
+  html.phone #title-overlay #title-setup .diff-desc { font-size: 12px; line-height: 1.3; }
+  html.phone #title-overlay .curse-row { gap: 3px 6px; margin: 0 0 4px; }
+  html.phone #title-overlay #title-setup .seed-row { margin-bottom: 2px; }
+  html.phone #title-overlay #title-setup .opt-label,
+  html.phone #title-overlay #title-setup .curse-bonus { font-size: 12px; }
+}
+
 /* The narrowest phones, or the largest display size setting */
 @media (max-width: 359px) {
   html.phone #village-items-smith {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  html.phone #title-overlay .kit-row .kit-buttons,
+  html.phone #title-overlay .curse-row .kit-buttons:not(.hidden) {
+    grid-template-columns: 1fr 1fr;
   }
 
   html.phone #title-overlay .seed-row {

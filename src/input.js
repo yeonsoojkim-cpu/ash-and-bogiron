@@ -30,7 +30,7 @@
    * falling back to ev.key when ev.code is missing/unmapped.
    *
    * @param {object} ev - { code, key, keyCode, shiftKey, ctrlKey, altKey, metaKey, isComposing }
-   * @param {object} ctx - { screen: 'title'|'playing'|'levelup'|'end', helpOpen: boolean, inTextInput: boolean }
+   * @param {object} ctx - { screen: 'title'|'playing'|'levelup'|'end', titleStep: 'front'|'setup', buttonFocused: boolean, helpOpen: boolean, inTextInput: boolean }
    * @returns {object|null}
    */
   function mapKeyEvent(ev, ctx) {
@@ -48,6 +48,9 @@
     // Inside text input (seed field): do not hijack typing or IME composition confirmation
     if (ctx.inTextInput) {
       if (composing) return null;
+      if (ctx.titleStep === 'setup' && (code === 'Escape' || key === 'Escape')) {
+        return { type: 'setup_back', preventDefault: true };
+      }
       if (code === 'Enter' || code === 'NumpadEnter' || key === 'Enter') {
         return { type: 'start_game', preventDefault: true };
       }
@@ -114,8 +117,16 @@
     }
 
     if (ctx.screen === 'title') {
+      // Two steps: the front door, then the setup of a new hunt
       if (!composing && (code === 'Enter' || code === 'NumpadEnter' || key === 'Enter')) {
-        return { type: 'start_game', preventDefault: true };
+        // A held key must not run through both steps
+        if (ev.repeat) return { type: 'noop', preventDefault: true };
+        // A button reached with the keyboard presses itself
+        if (ctx.buttonFocused) return null;
+        return { type: ctx.titleStep === 'front' ? 'open_setup' : 'start_game', preventDefault: true };
+      }
+      if (!composing && ctx.titleStep === 'setup' && (code === 'Escape' || key === 'Escape')) {
+        return { type: 'setup_back', preventDefault: true };
       }
       return null;
     }

@@ -13,8 +13,8 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="assets/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="style.css?v=38" />
-  <link rel="stylesheet" href="phone.css?v=38" />
+  <link rel="stylesheet" href="style.css?v=39" />
+  <link rel="stylesheet" href="phone.css?v=39" />
 </head>
 <body>
   <div class="app-shell">
@@ -195,88 +195,114 @@
         <p data-i18n="game.tagline">A grim turn-based contract dungeon. Death is permanent.</p>
       </div>
     <div class="modal-box">
-      <div class="title-top-row">
-        <button id="sound-toggle-title" class="btn lang-toggle" type="button" aria-pressed="true">♪</button>
-        <input id="volume-title" class="volume-bar" type="range" min="0" max="100" step="5" value="100" data-i18n-aria="ui.volume_aria" data-i18n-title="ui.volume_aria" />
-        <button id="lang-toggle-title" class="btn lang-toggle" type="button" data-i18n-aria="ui.lang_aria">
-          <span data-lang-opt="ko">한국어</span> / <span data-lang-opt="en">English</span>
-        </button>
-      </div>
-      <div class="contract-notice">
-        <h2 id="contract-title">Notice from Siltford</h2>
-        <p id="contract-summary" class="contract-summary"></p>
-        <div id="contract-meta" class="contract-meta"></div>
-      </div>
-      <div class="seed-row">
-        <label for="seed-input" data-i18n="title.seed_label">Contract Seed (optional):</label>
-        <input id="seed-input" type="text" data-i18n-placeholder="title.seed_placeholder" placeholder="Leave blank for random seed" maxlength="32" />
-        <button id="reroll-btn" class="btn" type="button" data-i18n="title.reroll">Reroll</button>
-      </div>
-      <div class="title-options-bar">
-        <div class="diff-group" role="group" aria-label="Difficulty">
-          <span class="opt-label" data-i18n="title.difficulty_label">Difficulty:</span>
-          <button id="diff-normal-btn" class="btn opt-toggle active" type="button" data-diff="normal" aria-pressed="true" data-i18n="title.diff_normal">Normal</button>
-          <button id="diff-easy-btn" class="btn opt-toggle" type="button" data-diff="easy" aria-pressed="false" data-i18n="title.diff_easy">Easy</button>
+      <div id="title-front" class="title-pane">
+        <div class="title-top-row">
+          <button id="sound-toggle-title" class="btn lang-toggle" type="button" aria-pressed="true">♪</button>
+          <input id="volume-title" class="volume-bar" type="range" min="0" max="100" step="5" value="100" data-i18n-aria="ui.volume_aria" data-i18n-title="ui.volume_aria" />
+          <button id="lang-toggle-title" class="btn lang-toggle" type="button" data-i18n-aria="ui.lang_aria">
+            <span data-lang-opt="ko">한국어</span> / <span data-lang-opt="en">English</span>
+          </button>
+          <div class="title-view-row">
+            <div class="hints-group">
+              <span class="opt-label" data-i18n="title.effects_label">Effects:</span>
+              <button id="title-effects-btn" class="btn opt-toggle active" type="button" aria-pressed="true" data-i18n="title.effects_full">Full</button>
+            </div>
+            <div class="hints-group">
+              <span class="opt-label" data-i18n="title.motion_label">Reduced motion:</span>
+              <button id="title-motion-btn" class="btn opt-toggle" type="button" aria-pressed="false" data-i18n="title.hints_off">Off</button>
+            </div>
+          </div>
         </div>
-        <div class="hints-group">
-          <span class="opt-label" data-i18n="title.checkpoint_label">Checkpoints:</span>
-          <button id="title-checkpoint-btn" class="btn opt-toggle" type="button" aria-pressed="false" data-i18n-title="title.checkpoint_desc">Off</button>
+        <div class="front-main">
+          <div class="contract-notice">
+            <h2 id="contract-title">Notice from Siltford</h2>
+            <p id="contract-summary" class="contract-summary"></p>
+            <div id="contract-meta" class="contract-meta"></div>
+          </div>
+          <div class="front-menu">
+            <div id="continue-wrap" class="continue-box hidden">
+              <button id="continue-btn" class="btn btn-primary continue-btn" type="button">
+                <span data-i18n="title.continue">Continue</span>
+                <small id="continue-meta" class="continue-meta"></small>
+              </button>
+            </div>
+            <div class="title-actions">
+              <div class="title-actions-left">
+                <button id="tutorial-btn" class="btn tut-launch-btn" type="button">Tutorial</button>
+                <button id="title-bestiary-btn" class="btn" type="button" data-i18n="title.bestiary_btn">Bestiary</button>
+                <button id="title-scores-btn" class="btn" type="button" data-i18n="title.scores_btn">Scores</button>
+              </div>
+              <button id="new-hunt-btn" class="btn btn-primary" type="button" data-i18n="title.new_hunt">Take the Job</button>
+            </div>
+            <div class="title-quick-line" data-i18n="title.quick_keys">Walk into an enemy to attack it · Arrows/WASD move · 1/2 blades · X/C crossbow · Q potion · O oil · F fire · Z skill · ? help</div>
+          </div>
         </div>
-        <div class="hints-group">
-          <span class="opt-label" data-i18n="title.hints_label">Hints:</span>
-          <button id="title-hints-btn" class="btn opt-toggle active" type="button" aria-pressed="true" data-i18n="title.hints_on">On</button>
+        <div id="contract-best" class="best-line"></div>
+      </div>
+      <div id="title-setup" class="title-pane hidden">
+        <div class="setup-head">
+          <button id="setup-back-btn" class="btn" type="button" data-i18n="title.back">← Back</button>
+          <h2 data-i18n="title.setup_heading">Prepare the Hunt</h2>
         </div>
-        <div class="hints-group">
-          <span class="opt-label" data-i18n="title.effects_label">Effects:</span>
-          <button id="title-effects-btn" class="btn opt-toggle active" type="button" aria-pressed="true" data-i18n="title.effects_full">Full</button>
+        <div id="setup-contract" class="setup-contract"></div>
+        <div class="setup-cols">
+          <div class="setup-col">
+            <div class="kit-row" role="group" aria-label="Starting Kit">
+              <span class="opt-label" data-i18n="title.kit_label">Start as:</span>
+              <div id="kit-buttons" class="kit-buttons"></div>
+            </div>
+            <div class="kit-info">
+              <div class="kit-side">
+                <img id="kit-portrait" class="kit-portrait" alt="" />
+                <button id="replay-intro-btn" class="btn replay-intro-btn" type="button" data-i18n="cutscene.replay_btn">Replay Intro</button>
+              </div>
+              <div>
+                <div id="kit-desc" class="kit-desc"></div>
+                <div id="kit-skill" class="kit-desc kit-skill"></div>
+                <div id="kit-passive" class="kit-desc kit-skill kit-passive"></div>
+              </div>
+            </div>
+          </div>
+          <div class="setup-col">
+            <div class="title-options-bar">
+              <div class="diff-group" role="group" aria-label="Difficulty">
+                <span class="opt-label" data-i18n="title.difficulty_label">Difficulty:</span>
+                <button id="diff-normal-btn" class="btn opt-toggle active" type="button" data-diff="normal" aria-pressed="true" data-i18n="title.diff_normal">Normal</button>
+                <button id="diff-easy-btn" class="btn opt-toggle" type="button" data-diff="easy" aria-pressed="false" data-i18n="title.diff_easy">Easy</button>
+              </div>
+              <div class="hints-group">
+                <span class="opt-label" data-i18n="title.checkpoint_label">Checkpoints:</span>
+                <button id="title-checkpoint-btn" class="btn opt-toggle" type="button" aria-pressed="false" data-i18n-title="title.checkpoint_desc">Off</button>
+              </div>
+              <div class="hints-group">
+                <span class="opt-label" data-i18n="title.hints_label">Hints:</span>
+                <button id="title-hints-btn" class="btn opt-toggle active" type="button" aria-pressed="true" data-i18n="title.hints_on">On</button>
+              </div>
+            </div>
+            <div id="diff-desc" class="diff-desc" data-i18n="title.diff_normal_desc">Standard rules: 42 starting HP, full enemy damage.</div>
+            <div class="curse-row" role="group" data-i18n-aria="title.curses_label">
+              <span class="opt-label" data-i18n="title.curses_label">Contract Curses:</span>
+              <div id="curse-buttons" class="kit-buttons"></div>
+              <span id="curse-bonus" class="curse-bonus"></span>
+            </div>
+            <div class="seed-row">
+              <label for="seed-input" data-i18n="title.seed_label">Contract Seed (optional):</label>
+              <input id="seed-input" type="text" data-i18n-placeholder="title.seed_placeholder" placeholder="Random" maxlength="32" />
+              <button id="reroll-btn" class="btn" type="button" data-i18n="title.reroll">Reroll</button>
+            </div>
+          </div>
         </div>
-        <div class="hints-group">
-          <span class="opt-label" data-i18n="title.motion_label">Reduced motion:</span>
-          <button id="title-motion-btn" class="btn opt-toggle" type="button" aria-pressed="false" data-i18n="title.hints_off">Off</button>
+        <div class="setup-foot">
+          <div id="overwrite-confirm" class="confirm-bar hidden">
+            <span id="overwrite-msg" class="confirm-msg"></span>
+            <div class="confirm-actions">
+              <button id="overwrite-confirm-btn" class="btn btn-danger" type="button" data-i18n="title.overwrite_confirm">Overwrite &amp; Start</button>
+              <button id="overwrite-cancel-btn" class="btn" type="button" data-i18n="title.overwrite_cancel">Cancel</button>
+            </div>
+          </div>
+          <button id="start-btn" class="btn btn-primary" type="button" data-i18n="title.start">Begin the Hunt</button>
         </div>
       </div>
-      <div id="diff-desc" class="diff-desc" data-i18n="title.diff_normal_desc">Standard rules: 42 starting HP, full enemy damage.</div>
-      <div class="kit-row" role="group" aria-label="Starting Kit">
-        <span class="opt-label" data-i18n="title.kit_label">Start as:</span>
-        <div id="kit-buttons" class="kit-buttons"></div>
-        <button id="replay-intro-btn" class="btn replay-intro-btn" type="button" data-i18n="cutscene.replay_btn">Replay Intro</button>
-      </div>
-      <div class="kit-info">
-        <img id="kit-portrait" class="kit-portrait" alt="" />
-        <div>
-          <div id="kit-desc" class="kit-desc"></div>
-          <div id="kit-skill" class="kit-desc kit-skill"></div>
-          <div id="kit-passive" class="kit-desc kit-skill kit-passive"></div>
-        </div>
-      </div>
-      <div class="curse-row" role="group" data-i18n-aria="title.curses_label">
-        <span class="opt-label" data-i18n="title.curses_label">Contract Curses:</span>
-        <div id="curse-buttons" class="kit-buttons"></div>
-        <span id="curse-bonus" class="curse-bonus"></span>
-      </div>
-      <div id="continue-wrap" class="continue-box hidden">
-        <button id="continue-btn" class="btn btn-primary continue-btn" type="button">
-          <span data-i18n="title.continue">Continue</span>
-          <small id="continue-meta" class="continue-meta"></small>
-        </button>
-      </div>
-      <div class="title-quick-line" data-i18n="title.quick_keys">Walk into an enemy to attack it · Arrows/WASD move · 1/2 blades · X/C crossbow · Q potion · O oil · F fire · Z skill · ? help</div>
-      <div class="title-actions">
-        <div class="title-actions-left">
-          <button id="tutorial-btn" class="btn tut-launch-btn" type="button">Tutorial</button>
-          <button id="title-bestiary-btn" class="btn" type="button" data-i18n="title.bestiary_btn">Bestiary</button>
-          <button id="title-scores-btn" class="btn" type="button" data-i18n="title.scores_btn">Scores</button>
-        </div>
-        <button id="start-btn" class="btn btn-primary" type="button" data-i18n="title.start">Take the Job (Start)</button>
-      </div>
-      <div id="overwrite-confirm" class="confirm-bar hidden">
-        <span id="overwrite-msg" class="confirm-msg"></span>
-        <div class="confirm-actions">
-          <button id="overwrite-confirm-btn" class="btn btn-danger" type="button" data-i18n="title.overwrite_confirm">Overwrite &amp; Start</button>
-          <button id="overwrite-cancel-btn" class="btn" type="button" data-i18n="title.overwrite_cancel">Cancel</button>
-        </div>
-      </div>
-      <div id="contract-best" class="best-line"></div>
     </div>
   </div>
 
@@ -629,69 +655,69 @@
     </div>
   </div>
 
-  <script src="src/rng.js?v=38"></script>
-  <script src="src/i18n.js?v=38"></script>
-  <script src="src/input.js?v=38"></script>
-  <script src="src/content.js?v=38"></script>
-  <script src="src/curses.js?v=38"></script>
-  <script src="src/progress.js?v=38"></script>
-  <script src="src/passives.js?v=38"></script>
-  <script src="src/waypoint.js?v=38"></script>
-  <script src="src/bestiary.js?v=38"></script>
-  <script src="src/fov.js?v=38"></script>
-  <script src="src/mapgen.js?v=38"></script>
-  <script src="src/marsh.js?v=38"></script>
-  <script src="src/marsh-rules.js?v=38"></script>
-  <script src="src/ferryman.js?v=38"></script>
-  <script src="src/forest.js?v=38"></script>
-  <script src="src/forest-rules.js?v=38"></script>
-  <script src="src/smith.js?v=38"></script>
-  <script src="src/route.js?v=38"></script>
-  <script src="src/packs.js?v=38"></script>
-  <script src="src/skills.js?v=38"></script>
-  <script src="src/elites.js?v=38"></script>
-  <script src="src/shrine2.js?v=38"></script>
-  <script src="src/strongroom.js?v=38"></script>
-  <script src="src/props.js?v=38"></script>
-  <script src="src/sites.js?v=38"></script>
-  <script src="src/themes.js?v=38"></script>
-  <script src="src/camp.js?v=38"></script>
-  <script src="src/curios.js?v=38"></script>
-  <script src="src/office.js?v=38"></script>
-  <script src="src/bailiff.js?v=38"></script>
-  <script src="src/cutscenes.js?v=38"></script>
-  <script src="src/cutscene-art.js?v=38"></script>
-  <script src="src/feel.js?v=38"></script>
-  <script src="src/ledger.js?v=38"></script>
-  <script src="src/engine.js?v=38"></script>
-  <script src="src/look.js?v=38"></script>
-  <script src="src/village.js?v=38"></script>
-  <script src="src/storage.js?v=38"></script>
-  <script src="src/save.js?v=38"></script>
-  <script src="src/records.js?v=38"></script>
-  <script src="src/hints.js?v=38"></script>
-  <script src="src/tutorial.js?v=38"></script>
-  <script src="src/sprite-data.js?v=38"></script>
-  <script src="src/sprite-act4.js?v=38"></script>
-  <script src="src/sprite-stages.js?v=38"></script>
-  <script src="src/sprite-looks.js?v=38"></script>
-  <script src="src/walk.js?v=38"></script>
-  <script src="src/sprites.js?v=38"></script>
-  <script src="src/shoreline.js?v=38"></script>
-  <script src="src/decor.js?v=38"></script>
-  <script src="src/decor-draw.js?v=38"></script>
-  <script src="src/visuals.js?v=38"></script>
-  <script src="src/props-draw.js?v=38"></script>
-  <script src="src/renderer.js?v=38"></script>
-  <script src="src/sound.js?v=38"></script>
-  <script src="src/touch.js?v=38"></script>
-  <script src="src/i18n-stages.js?v=38"></script>
-  <script src="src/i18n-phone.js?v=38"></script>
-  <script src="src/i18n-heard.js?v=38"></script>
-  <script src="src/village-heard.js?v=38"></script>
-  <script src="src/walk-on.js?v=38"></script>
-  <script src="src/offline.js?v=38"></script>
-  <script src="src/phone.js?v=38"></script>
-  <script src="src/app.js?v=38"></script>
+  <script src="src/rng.js?v=39"></script>
+  <script src="src/i18n.js?v=39"></script>
+  <script src="src/input.js?v=39"></script>
+  <script src="src/content.js?v=39"></script>
+  <script src="src/curses.js?v=39"></script>
+  <script src="src/progress.js?v=39"></script>
+  <script src="src/passives.js?v=39"></script>
+  <script src="src/waypoint.js?v=39"></script>
+  <script src="src/bestiary.js?v=39"></script>
+  <script src="src/fov.js?v=39"></script>
+  <script src="src/mapgen.js?v=39"></script>
+  <script src="src/marsh.js?v=39"></script>
+  <script src="src/marsh-rules.js?v=39"></script>
+  <script src="src/ferryman.js?v=39"></script>
+  <script src="src/forest.js?v=39"></script>
+  <script src="src/forest-rules.js?v=39"></script>
+  <script src="src/smith.js?v=39"></script>
+  <script src="src/route.js?v=39"></script>
+  <script src="src/packs.js?v=39"></script>
+  <script src="src/skills.js?v=39"></script>
+  <script src="src/elites.js?v=39"></script>
+  <script src="src/shrine2.js?v=39"></script>
+  <script src="src/strongroom.js?v=39"></script>
+  <script src="src/props.js?v=39"></script>
+  <script src="src/sites.js?v=39"></script>
+  <script src="src/themes.js?v=39"></script>
+  <script src="src/camp.js?v=39"></script>
+  <script src="src/curios.js?v=39"></script>
+  <script src="src/office.js?v=39"></script>
+  <script src="src/bailiff.js?v=39"></script>
+  <script src="src/cutscenes.js?v=39"></script>
+  <script src="src/cutscene-art.js?v=39"></script>
+  <script src="src/feel.js?v=39"></script>
+  <script src="src/ledger.js?v=39"></script>
+  <script src="src/engine.js?v=39"></script>
+  <script src="src/look.js?v=39"></script>
+  <script src="src/village.js?v=39"></script>
+  <script src="src/storage.js?v=39"></script>
+  <script src="src/save.js?v=39"></script>
+  <script src="src/records.js?v=39"></script>
+  <script src="src/hints.js?v=39"></script>
+  <script src="src/tutorial.js?v=39"></script>
+  <script src="src/sprite-data.js?v=39"></script>
+  <script src="src/sprite-act4.js?v=39"></script>
+  <script src="src/sprite-stages.js?v=39"></script>
+  <script src="src/sprite-looks.js?v=39"></script>
+  <script src="src/walk.js?v=39"></script>
+  <script src="src/sprites.js?v=39"></script>
+  <script src="src/shoreline.js?v=39"></script>
+  <script src="src/decor.js?v=39"></script>
+  <script src="src/decor-draw.js?v=39"></script>
+  <script src="src/visuals.js?v=39"></script>
+  <script src="src/props-draw.js?v=39"></script>
+  <script src="src/renderer.js?v=39"></script>
+  <script src="src/sound.js?v=39"></script>
+  <script src="src/touch.js?v=39"></script>
+  <script src="src/i18n-stages.js?v=39"></script>
+  <script src="src/i18n-phone.js?v=39"></script>
+  <script src="src/i18n-heard.js?v=39"></script>
+  <script src="src/village-heard.js?v=39"></script>
+  <script src="src/walk-on.js?v=39"></script>
+  <script src="src/offline.js?v=39"></script>
+  <script src="src/phone.js?v=39"></script>
+  <script src="src/app.js?v=39"></script>
 </body>
 </html>

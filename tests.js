@@ -24,6 +24,7 @@ var TestsWalk = require('./src/tests-walk.js');
 var TestsStages = require('./src/tests-stages.js');
 var TestsOffice = require('./src/tests-office.js');
 var TestsVillageHeard = require('./src/tests-village-heard.js');
+var TestsTitle = require('./src/tests-title.js');
 
 var suites = [
   TestsCore.runAllTests(),
@@ -48,7 +49,8 @@ var suites = [
   TestsWalk.runAllTests(),
   TestsStages.runAllTests(),
   TestsOffice.runAllTests(),
-  TestsVillageHeard.runAllTests()
+  TestsVillageHeard.runAllTests(),
+  TestsTitle.runAllTests()
 ];
 var total = 0;
 var passed = 0;

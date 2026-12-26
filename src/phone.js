@@ -241,7 +241,7 @@
       if (isApple() && !isInstalled()) {
         iosTip = iosTip || el('p', 'ph-note ph-ios-tip');
         iosTip.setAttribute('data-ph-text', 'ios_home');
-        document.querySelector('#title-overlay .modal-box').appendChild(iosTip);
+        document.getElementById('title-front').appendChild(iosTip);
       }
       NS.PhoneText.use(true);
       NS.PhoneText.mode(controls.mode);

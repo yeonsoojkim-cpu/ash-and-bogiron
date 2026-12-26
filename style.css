@@ -3390,3 +3390,91 @@ html.reduced-motion .title-embers i {
   line-height: 1.4;
   color: #e0cfa8;
 }
+
+/* Title screen in two steps: the front door, then the setup of a new hunt */
+.title-view-row {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  flex-basis: 100%;
+  margin-top: 5px;
+}
+
+#title-overlay .title-top-row {
+  flex-wrap: wrap;
+}
+
+.setup-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.setup-head h2 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: 1px;
+  color: var(--gold);
+}
+
+.setup-contract {
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border: 1px dashed var(--border-bright);
+  border-radius: 4px;
+  background: #14110d;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #f2d59b;
+}
+
+#title-setup .seed-row input {
+  min-width: 0;
+}
+
+#title-setup .confirm-bar {
+  margin: 0;
+}
+
+/* The question takes the place of the Start button */
+#title-setup #overwrite-confirm:not(.hidden) + #start-btn {
+  display: none;
+}
+
+.setup-foot {
+  position: sticky;
+  bottom: -10px;
+  margin: 0 -2px -4px;
+  padding: 6px 2px 4px;
+  background: #15120e;
+}
+
+.setup-foot #start-btn {
+  display: block;
+  width: 100%;
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+
+.kit-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.kit-side .replay-intro-btn {
+  width: 84px;
+  margin: 0;
+  padding: 3px 4px;
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+
+#title-overlay .front-menu .title-quick-line {
+  margin: 6px 0 0;
+}
