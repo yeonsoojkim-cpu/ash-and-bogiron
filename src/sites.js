@@ -21,7 +21,7 @@
       w: 7,
       h: 5,
       minStartDistance: 8,
-      guards: 2, // Bog Slingers posted outside, taken from the floor's own monsters
+      guards: 3, // Bog Slingers posted outside, taken from the floor's own monsters
       guardRange: 5,
       rimTurns: 2, // the outer boards go under first
       middleTurns: 4,
@@ -34,13 +34,13 @@
       minStartDistance: 6,
       turns: 20,
       // Who comes to the light, and how many turns in
-      guests: [[1, 'drowned'], [3, 'wisp'], [7, 'drowned'], [10, 'wisp']],
+      guests: [[1, 'drowned'], [3, 'wisp'], [6, 'drowned'], [9, 'wisp'], [12, 'drowned']],
       guestMin: 4, // steps from the middle of the chapel
       guestMax: 7
     },
     fare: {
       floor: 9,
-      cost: 45
+      cost: 60
     }
   };
 
