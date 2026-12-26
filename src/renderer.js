@@ -13,7 +13,6 @@
   var MINIMAP_TILE = 4;
   var TILE_TEXTURE_SPAN = 4;
   var PUSH_MS = 110;
-  var CAMERA_MS = 60; // the view trails the hunter by about this much, so it starts and stops softly
   var FOOT_OFFSET_Y = 5;
   var ITEM_ICON_H = 34;
   var SWORD_REST_RAD = (38 * Math.PI) / 180;
@@ -141,7 +140,6 @@
       floor: -1,
       x: 0,
       y: 0,
-      at: 0,
       lastHoriz: 1
     };
     var hunterWalk = Walk.createWalker(0, 0);
@@ -418,10 +416,8 @@
       if (blow && (blow.tileX !== state.player.x || blow.tileY !== state.player.y)) playerAnim.attack = null;
 
       var want = cameraFor(state, hunterWalk.worldX, hunterWalk.worldY);
-      var follow = 1 - Math.exp(-Math.max(0, now - cam.at) / CAMERA_MS);
-      cam.at = now;
-      cam.x = Math.abs(want.x - cam.x) < 0.2 ? want.x : cam.x + (want.x - cam.x) * follow;
-      cam.y = Math.abs(want.y - cam.y) < 0.2 ? want.y : cam.y + (want.y - cam.y) * follow;
+      cam.x = want.x;
+      cam.y = want.y;
 
       return {
         camX: toScreenPixel(cam.x),
@@ -4896,10 +4892,10 @@
                 var oilPulse = reduced ? 0.52 : 0.42 + 0.2 * Math.sin(now * 0.01);
                 ctx.save();
                 ctx.strokeStyle = 'rgba(255, 185, 50, ' + oilPulse.toFixed(2) + ')';
-                ctx.lineWidth = Math.max(5, sMetrics.drawW * 0.55);
+                ctx.lineWidth = Math.max(3, sMetrics.drawW * 0.36);
                 ctx.lineCap = 'round';
                 ctx.beginPath();
-                ctx.moveTo(0, -2);
+                ctx.moveTo(0, -(gy - sMetrics.drawH * 0.66)); // above the guard: the hilt stays in plain sight
                 ctx.lineTo(0, -gy + 4);
                 ctx.stroke();
                 ctx.restore();
@@ -4911,7 +4907,9 @@
                   sScratch.ctx.drawImage(sCanvas, 0, 0);
                   sScratch.ctx.globalCompositeOperation = 'source-atop';
                   sScratch.ctx.fillStyle = '#ffbe42';
-                  sScratch.ctx.fillRect(0, 0, sCanvas.width, sCanvas.height);
+                  sScratch.ctx.fillRect(0, 0, sCanvas.width, sCanvas.height * 0.7); // the blade only
+                  sScratch.ctx.globalCompositeOperation = 'destination-out';
+                  sScratch.ctx.fillRect(0, sCanvas.height * 0.7, sCanvas.width, sCanvas.height * 0.3);
                   ctx.save();
                   ctx.globalAlpha *= reduced ? 0.34 : 0.26 + 0.14 * Math.sin(now * 0.01);
                   ctx.drawImage(
@@ -4951,7 +4949,6 @@
         // When facing up, weapon (sword or upward shot) is drawn BEHIND the body
         if (isUp) {
           drawActiveWeapon();
-          drawFist();
         }
 
         // 1. Body
@@ -4994,9 +4991,8 @@
           }
         }
 
-        if (!isUp) {
-          drawFist();
-        }
+        // The hand always goes over the sleeve: every body picture ends at the wrist, facing up too
+        drawFist();
 
         // 5. Flint-spark ring glow at hands.back of that direction
         if (hasGearItem(p, 'flint_ring')) {
@@ -5374,7 +5370,7 @@
           if (reduced || jump > 2 * TILE_SIZE || !(existing.seenLastFrame || vis)) {
             Walk.place(existing, targetWx, targetWy);
           } else if (jump > 0) {
-            Walk.walkTo(existing, targetWx, targetWy, now, stride);
+            Walk.walkTo(existing, targetWx, targetWy, now, stride, m.kind);
             existing.dustSpawned = false;
             if (existing.attack && (existing.attack.tileX !== m.x || existing.attack.tileY !== m.y)) existing.attack = null;
           }

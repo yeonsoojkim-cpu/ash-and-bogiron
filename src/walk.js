@@ -5,12 +5,18 @@
   // decides where it is drawn until it catches up. Nothing here is saved, waited for or random.
   var NS = (root.AshBogiron = root.AshBogiron || {});
 
-  var REST_MS = 300; // a single step from standing still
+  // Two clocks. The figure reaches its tile quickly, so nothing waits on the walk; the legs take
+  // longer, so the step can still be seen.
+  var GLIDE_MS = 120; // time on the way, soft at the end
+  var GLIDE = {
+    drowned: 130, wolf: 90, wraith: 120, slinger: 115, boss: 145, ferryman: 145, leech: 95,
+    toad: 135, wisp: 110, hound: 92, bounty: 115, cinder: 120, smith: 145
+  };
+  var REST_MS = 200; // the legs' step from standing still
   var REST_KNEE = 0.6;
-  var MAX_MS = 240; // a step while walking on
-  var MIN_MS = 70; // with fast key repeat the figure trails a little instead of jerking
+  var MAX_MS = 200; // the legs' step while walking on
   var KNEE = 0.75;
-  var OVERLAP = 1.3; // each step lasts a bit longer than the gap between steps, so the next one catches it still moving
+  var OVERLAP = 1.1; // a step of the legs outlasts the gap between steps a little, so they never stop in between
   var PAUSE_MS = 400; // longer than this between turns means standing still
   var LEG_MS = 110; // feet never go faster than this per tile, or they would only flicker
   var LEAN_MS = 55;
@@ -55,7 +61,7 @@
     var walking = gap >= 0 && gap < PAUSE_MS;
     stride.at = stride.key === null ? -1e9 : now; // the first look at a run is not a step
     stride.key = key;
-    stride.ms = walking ? Math.max(MIN_MS, Math.min(MAX_MS, gap * OVERLAP)) : REST_MS;
+    stride.ms = walking ? Math.max(LEG_MS, Math.min(MAX_MS, gap * OVERLAP)) : REST_MS;
     stride.knee = walking ? KNEE : REST_KNEE;
   }
 
@@ -69,6 +75,7 @@
     w.dirX = w.dirY = 0;
     w.feet = w.feetFrom = w.feetTo = 0;
     w.feetMs = 0;
+    w.feetKnee = REST_KNEE;
     w.lean = 0;
     w.leanAt = 0;
     return w;
@@ -88,18 +95,19 @@
     w.knee = knee;
   }
 
-  function walkTo(w, x, y, now, stride) {
+  function walkTo(w, x, y, now, stride, kind) {
     advance(w, now); // the old step up to this very moment, or every new step would lose a frame
     var dx = x - w.toX;
     var dy = y - w.toY;
-    glide(w, x, y, now, stride.ms, stride.knee);
+    glide(w, x, y, now, GLIDE[kind] || GLIDE_MS, 0);
     // Sideways wins on a diagonal: the pictures lean and step sideways better
     w.dirX = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0;
     w.dirY = w.dirX ? 0 : Math.sign(dy);
     w.feetFrom = w.feet;
     // Feet always come to rest on a whole number: one tile is one step, left and right in turn
     if (w.feetTo - w.feet < 0.5) w.feetTo += 1;
-    w.feetMs = Math.max(LEG_MS, stride.ms);
+    w.feetMs = stride.ms;
+    w.feetKnee = stride.knee;
   }
 
   // Dragged or pushed: the feet do not step
@@ -117,7 +125,7 @@
       if (p === 1) w.moveDuration = 0;
     }
     if (w.feetMs > 0) {
-      w.feet = w.feetFrom + (w.feetTo - w.feetFrom) * strideProgress(age / w.feetMs, w.knee);
+      w.feet = w.feetFrom + (w.feetTo - w.feetFrom) * strideProgress(age / w.feetMs, w.feetKnee);
       if (age >= w.feetMs) {
         w.feet = w.feetFrom = w.feetTo = w.feetTo % 2;
         w.feetMs = 0;
@@ -204,6 +212,7 @@
   }
 
   NS.Walk = {
+    GLIDE_MS: GLIDE_MS,
     REST_MS: REST_MS,
     MAX_MS: MAX_MS,
     LEG_MS: LEG_MS,

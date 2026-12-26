@@ -635,16 +635,17 @@
     };
   }
 
-  // Lengths of one blow, and when it lands. sinceLast: ms since this figure's last blow.
+  // Lengths of one blow, and when its effects show. sinceLast: ms since this figure's last blow.
+  // The hit shows at once; the draw-back is only the first few frames of the swing.
   function attackTiming(kind, sinceLast) {
     var boss = kind === 'boss' || kind === 'ferryman' || kind === 'smith';
-    var wind = kind === 'hunter' ? 80 : boss ? 140 : WIND_MS;
+    var wind = kind === 'hunter' ? 34 : boss ? 70 : 50;
     var duration = wind + STRIKE_MS + HOLD_MS + 110;
     if (sinceLast >= 0 && sinceLast < QUICK_AGAIN_MS) {
-      wind = 35;
+      wind = 20;
       duration = 200;
     }
-    return { wind: wind, duration: duration, impact: wind + 40 };
+    return { wind: wind, duration: duration, impact: 0 };
   }
 
   function computeHurtTransform(kind, elapsedMs, dir, opts) {

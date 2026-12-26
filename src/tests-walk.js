@@ -79,20 +79,22 @@
       }
     },
     {
-      name: 'Walk: tapping, the held stick and held keys all walk on without a stop between tiles',
+      name: 'Walk: the figure is on its tile at once, and the legs never stop while walking on',
       run: function () {
         // walk to a tapped tile, held stick, slow and fast key repeat
         [135, 185, 90, 33].forEach(function (gap) {
           var steps = Math.ceil(2000 / gap);
-          var xs = walkRight(gap, steps, 1000 / 120);
-          var even = T / gap;
-          // From the third step to the last one the speed stays near one tile per gap
-          var from = Math.ceil((2 * gap) / (1000 / 120));
-          var to = Math.floor(((steps - 1) * gap) / (1000 / 120));
-          for (var i = from; i < to; i++) {
-            var speed = (xs[i] - xs[i - 1]) / (1000 / 120);
-            ok(speed > even * 0.6 && speed < even * 1.5, gap + ' ms steps: speed ' + speed.toFixed(3) + ' instead of ' + even.toFixed(3));
-          }
+          var at = 0;
+          var last = -1;
+          walkRight(gap, steps, 1000 / 120, function (w, now) {
+            if (w.toX !== last) {
+              last = w.toX;
+              at = now;
+            }
+            if (now - at >= Walk.GLIDE_MS) eq(w.worldX, w.toX, gap + ' ms steps: there after ' + Walk.GLIDE_MS + ' ms');
+            var n = w.toX / T;
+            if (n >= 2 && n < steps) ok(w.feetMs > 0, gap + ' ms steps: legs still going at step ' + n);
+          });
         });
       }
     },
@@ -200,8 +202,8 @@
         ['hunter', 'wolf', 'boss'].forEach(function (kind) {
           var first = Sprites.attackTiming(kind, 1e9);
           var again = Sprites.attackTiming(kind, 185);
-          ok(again.wind < first.wind && again.duration < first.duration && again.impact < first.impact, kind + ' shorter');
-          ok(first.impact < 200, kind + ' lands soon: ' + first.impact);
+          ok(again.wind < first.wind && again.duration < first.duration, kind + ' shorter');
+          eq(first.impact + again.impact, 0, kind + ' hits show at once');
           [first, again].forEach(function (t) {
             [{ dx: 1, dy: 0 }, { dx: -1, dy: 0 }, { dx: 0, dy: 1 }, { dx: 0, dy: -1 }].forEach(function (d) {
               var o = { durationMs: t.duration, windMs: t.wind };
