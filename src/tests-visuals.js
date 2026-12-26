@@ -311,9 +311,9 @@
         var fs = req('fs');
         var html = fs.readFileSync(__dirname + '/../index.html', 'utf8');
         var sw = fs.readFileSync(__dirname + '/../sw.js', 'utf8');
-        ok(html.indexOf('src/visuals.js?v=37') !== -1, 'index.html loads visuals.js?v=37');
+        ok(html.indexOf('src/visuals.js?v=38') !== -1, 'index.html loads visuals.js?v=38');
         ok(!/\?v=28\b/.test(html), 'no leftover ?v=28 in index.html');
-        ok(sw.indexOf("ash-bogiron-files-v37") !== -1, 'sw.js cache bumped to v37');
+        ok(sw.indexOf("ash-bogiron-files-v38") !== -1, 'sw.js cache bumped to v38');
       }
     }
   ];

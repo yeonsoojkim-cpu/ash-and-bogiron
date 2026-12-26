@@ -385,6 +385,34 @@
       }
     },
     {
+      name: 'Offline copy: every picture the page, styles and code name is on the list, address for address',
+      run: function () {
+        if (!req) return; // file check needs the command line
+        var fs = req('fs');
+        var read = function (f) {
+          return fs.readFileSync(__dirname + '/../' + f, 'utf8');
+        };
+        // The buttons ask for their pictures without ?v=, so the same file saved under ?v= does not count
+        var list = Offline.listPictures();
+        var named = ['index.html', 'style.css', 'phone.css'].concat(
+          fs.readdirSync(__dirname).filter(function (f) {
+            return /\.js$/.test(f) && !/^tests-/.test(f);
+          }).map(function (f) {
+            return 'src/' + f;
+          })
+        );
+        named.forEach(function (file) {
+          (read(file).match(/assets\/(sprites|portraits|intros)\/[\w-]+\.(webp|png|jpg|svg)(\?v=\d+)?/g) || []).forEach(function (url) {
+            ok(list.indexOf(url) !== -1, file + ' uses ' + url + ', which is not saved for offline play');
+          });
+        });
+        // app.js builds these names from the class
+        fs.readdirSync(__dirname + '/../assets/sprites').forEach(function (f) {
+          if (/^portrait_/.test(f)) ok(list.indexOf('assets/sprites/' + f) !== -1, f + ' is not saved for offline play');
+        });
+      }
+    },
+    {
       name: 'Touch: Strongroom can be walked to and opened by tapping any of its bars',
       run: function () {
         var s = room();

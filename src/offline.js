@@ -5,8 +5,9 @@
   var NS = (root.AshBogiron = root.AshBogiron || {});
   var req = typeof require === 'function' ? require : null;
   var READY_KEY = 'ash_bogiron_offline_ready_v1';
-  // Pictures named only in index.html, the stylesheet or app.js
+  // Pictures named only in index.html, the stylesheet or app.js, written exactly as they are asked for
   var EXTRA = [
+    'crossbow.webp', 'item_bolts.webp', 'item_oil.webp', 'item_potion.webp', 't_stairs.webp',
     'icon_flame.svg', 'icon_skill.svg', 'icon_sword_silver.webp', 'icon_sword_steel.webp', 'portrait_firekeeper.webp',
     'portrait_hunter.webp', 'portrait_rogue.webp', 'portrait_swordsman.webp', 'title.webp?v=23'
   ];
@@ -21,7 +22,8 @@
       EXTRA.map(function (f) {
         return 'assets/sprites/' + f;
       }),
-      JSON.stringify(Cutscenes).match(/assets\/[^"]+/g) || []
+      JSON.stringify(Cutscenes).match(/assets\/[^"]+/g) || [],
+      'assets/intros/end_account_closed.webp' // the true ending, named in app.js
     );
     return out.filter(function (u, i) {
       return out.indexOf(u) === i;
