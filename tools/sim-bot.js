@@ -14,9 +14,9 @@ function path(s,goal,avoid,thru){const DD=rnd()<.5?D:D.slice().reverse();if(rnd(
 let LK='',SAME=0,WIN=[],COM=0,COMS=0;function stalled(s){const k=s.floor+'|'+s.map.items.length+'|'+s.map.monsters.length+'|'+s.map.monsters.reduce((a,m)=>a+m.hp,0)+'|'+s.player.level;WIN.push([k,s.player.x+','+s.player.y]);if(WIN.length>40)WIN.shift();if(k!==LK){LK=k;SAME=0}else SAME++;if(SAME>=150){SAME=0;return true}return WIN.length===40&&WIN.every(q=>q[0]===k)&&new Set(WIN.map(q=>q[1])).size<=12}
 // Which things on the floor the bot walks up to, and what it picks there. SKIP=kind,kind leaves some alone
 const SKIP=(process.env.SKIP||'').split(',');const tried={};
-function wantProp(s,ms){if(ms.length)return null;return NS.Props.list(s.map).find(q=>!q.used&&!SKIP.includes(q.kind)&&!tried[s.seed+s.floor+q.id]&&BOTWANT(s,q))||null}
-function BOTWANT(s,q){const p=s.player,h=p.hp/p.maxHp;if(q.kind==='scale')return h>+(process.env.SCALEHP||.5);if(q.kind==='marfa')return h>.6;if(q.kind==='fare')return (p.coins||0)>=+(process.env.FAREMIN||0);if(q.kind==='captive')return process.env.CAPT==='key'?!!s.story.captainDead:p.potions>0;return false}
-function BOTPICK(s,o){if(o.kind==='captive'&&process.env.CAPT==='key')return 1;const i=o.choices.findIndex(c=>!c.disabled);return i}
+function wantProp(s,ms){return NS.Props.list(s.map).find(q=>!q.used&&!SKIP.includes(q.kind)&&!tried[s.seed+s.floor+q.id]&&BOTWANT(s,q))||null}
+function BOTWANT(s,q){const p=s.player,h=p.hp/p.maxHp;const CU=NS.Curios&&NS.Curios.CONFIG.kinds[q.kind];if(CU)return process.env.CURIO!=='0'&&h>.5&&!(CU.needsTox&&p.toxicity<20);if(q.kind==='scale')return h>+(process.env.SCALEHP||.5);if(q.kind==='marfa')return h>.6;if(q.kind==='fare')return (p.coins||0)>=+(process.env.FAREMIN||0);if(q.kind==='captive')return process.env.CAPT==='key'?!!s.story.captainDead:p.potions>0;return false}
+function BOTPICK(s,o){if(NS.Curios&&NS.Curios.CONFIG.kinds[o.kind]){const g=process.env.CURIO==='gamble';return !g&&!o.choices[0].disabled?0:o.choices[1].disabled?-1:1}if(o.kind==='captive'&&process.env.CAPT==='key')return 1;const i=o.choices.findIndex(c=>!c.disabled);return i}
 function act(s){if(COM>0)COM--;else if(stalled(s)){COM=60;COMS++;WIN=[]}const p=s.player,st=E.getStats(p),ms=s.map.monsters.filter(m=>m.hp>0&&vis(s,m));
  const tr=new Set();for(const r of s.pendingRoots)for(const t of (r.tiles||[r]))tr.add(t.x+','+t.y);
  if(DODGE)for(const a of s.pendingAims||[])for(const t of a.tiles)tr.add(t.x+','+t.y);for(const b of s.pendingBursts||[])for(const t of b.tiles)tr.add(t.x+','+t.y);const FR=NS.ForestRules,mp0=s.map;if(FR&&mp0.fire)for(let y=p.y-7;y<=p.y+7;y++)for(let x=p.x-9;x<=p.x+9;x++)if(FR.hasFireAt(mp0,x,y)||FR.willGrassCatchAt(mp0,x,y))tr.add(x+','+y);
@@ -39,9 +39,9 @@ function act(s){if(COM>0)COM--;else if(stalled(s)){COM=60;COMS++;WIN=[]}const p=
  if(t&&!(t.fleeing)){if(mdist(t,p.x,p.y)===2&&!t.isBoss&&t.kind!=='slinger'&&t.kind!=='wisp'&&t.kind!=='toad'&&t.kind!=='bounty')return{type:'wait'};if(t.isBoss||mdist(t,p.x,p.y)<=6){const d=path(s,(x,y)=>mdist(t,x,y)===1,bad);if(d)return{type:'move',dx:d[0],dy:d[1]}}}
  if(!ms.length&&(p.stamina<st.maxStamina&&BF(s)&&p.toxicity>0))return{type:'wait'};
  const R=mp0.strongroom;if(R&&!R.taken&&p.oils>0){if(p.y===R.y+1&&p.x>=R.x&&p.x<R.x+4)return{type:'move',dx:0,dy:-1};const g=path(s,(x,y)=>y===R.y+1&&x>=R.x&&x<R.x+4,bad);if(g)return{type:'move',dx:g[0],dy:g[1]}}
- const P=NS.Props&&wantProp(s,ms);if(P){if(mdist(P,p.x,p.y)===1)return{type:'move',dx:P.x-p.x,dy:P.y-p.y};const g=path(s,(x,y)=>Math.abs(x-P.x)+Math.abs(y-P.y)===1,bad);if(g)return{type:'move',dx:g[0],dy:g[1]}}
  if(mp0.vigil&&mp0.vigil.on&&!ms.length)return{type:'wait'};
  const it=s.map.items.filter(i=>i.type!=='bolts'||(BOW&&(i.boltType&&i.boltType!=='normal'?p[i.boltType==='fire'?'boltsFire':'boltsBarbed']<9:p.bolts<10)));let d=it.length&&path(s,(x,y)=>it.some(i=>i.x===x&&i.y===y),bad);if(d)return{type:'move',dx:d[0],dy:d[1]};
+ const P=NS.Props&&wantProp(s,ms);if(P){if(mdist(P,p.x,p.y)===1)return{type:'move',dx:P.x-p.x,dy:P.y-p.y};const g=path(s,(x,y)=>Math.abs(x-P.x)+Math.abs(y-P.y)===1,bad);if(g)return{type:'move',dx:g[0],dy:g[1]}}
  if(!BF(s)){if(s.map.tiles[p.y*s.map.width+p.x]===M.TILE.STAIRS)return{type:'stairs'};d=path(s,(x,y)=>s.map.tiles[y*s.map.width+x]===M.TILE.STAIRS)}
  else{const b=s.map.monsters.find(m=>m.isBoss);d=b&&path(s,(x,y)=>mdist(b,x,y)===1,bad)}
  if(!d)d=path(s,!BF(s)?(x,y)=>s.map.tiles[y*s.map.width+x]===M.TILE.STAIRS:(x,y)=>{const b=s.map.monsters.find(m=>m.isBoss);return mdist(b,x,y)===1},null,true);

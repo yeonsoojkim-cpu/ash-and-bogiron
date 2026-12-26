@@ -15,6 +15,7 @@
   var Sites = NS.Sites || (req ? req('./sites.js') : null);
   var Ferryman = NS.Ferryman || (req ? req('./ferryman.js') : null);
   var Camp = NS.Camp || (req ? req('./camp.js') : null);
+  var Curios = NS.Curios || (req ? req('./curios.js') : null);
   var Cutscenes = NS.Cutscenes || (req ? req('./cutscenes.js') : null);
   if (!NS.StageText && req) req('./i18n-stages.js');
   var T = MapGen.TILE;
@@ -151,7 +152,7 @@
           ok(s.map.monsters.filter(function (m) { return m.kind === 'slinger'; }).length >= 1, tag + ' slingers');
           eq(s.map.monsters.some(function (m) { return m.x === p.x && m.y === p.y; }), false, tag + ' free pan');
           checkOpen(s, tag);
-          eq(JSON.stringify(Engine.buildFloorForState(onFloor(tag, 8), 8).props), JSON.stringify(s.map.props), tag + ' same seed');
+          eq(JSON.stringify(onFloor(tag, 8).map.props), JSON.stringify(s.map.props), tag + ' same seed');
         }
         eq(!!onFloor('HOUSE-1', 7).map.house, false, 'only floor 8');
       }
@@ -417,6 +418,64 @@
         eq(line('swordsman', { captainDead: true }), 'cutscene.act4_forge.swordsman.captain_dead', 'dead');
         eq(line('swordsman', {}), 'cutscene.act4_forge.swordsman', 'alive');
         eq(line('prisoner', { captainDead: true }), 'cutscene.act4_forge.prisoner', 'others');
+      }
+    },
+    {
+      name: 'Curios: two different ones on every normal floor, none on boss floors, nothing cut off (40 seeds)',
+      run: function () {
+        for (var i = 0; i < 40; i++) {
+          for (var f = 1; f <= 12; f++) {
+            var tag = 'CURIO-' + i;
+            var s = onFloor(tag, f);
+            var got = Props.list(s.map).filter(function (p) { return Curios.CONFIG.kinds[p.kind]; });
+            eq(got.length, f === 5 || f === 9 || f === 12 ? 0 : 2, tag + ' floor ' + f);
+            if (got.length) ok(got[0].kind !== got[1].kind, tag + ' different');
+            checkOpen(s, tag + ' floor ' + f);
+          }
+        }
+      }
+    },
+    {
+      name: 'Curios: odds before anything is spent, sure results are sure, gambles match their odds, nothing kills',
+      run: function () {
+        Object.keys(Curios.CONFIG.kinds).forEach(function (kind) {
+          var def = Curios.CONFIG.kinds[kind];
+          function scene(seed, setup) {
+            var s = onFloor(seed, 7);
+            s.map.props = [];
+            s.map.monsters = [];
+            var at = Props.nearestOpen(s, s.player.x, s.player.y, 1);
+            Props.add(s.map, kind, at.x, at.y);
+            s.player.toxicity = 30;
+            s.player.coins = 0;
+            s.player.hp = 1;
+            s.player.oils = 1;
+            if (setup) setup(s.player);
+            Engine.stepTurn(s, { type: 'move', dx: at.x - s.player.x, dy: at.y - s.player.y });
+            eq(s.status, 'prop', kind + ' opens');
+            return s;
+          }
+          var s = scene('SURE', function (p) { if (def.sure.cost === 'silver' || def.sure.cost === 'steel') p.blade = def.sure.cost; });
+          var offer = Props.getOffer(s);
+          eq(Props.odds(offer.choices[1]), 60, kind + ' odds shown');
+          ok(!offer.choices[0].disabled, kind + ' sure is open');
+          Engine.stepTurn(s, { type: 'prop', index: 0 });
+          ok(logged(s, 'log.' + kind + '.sure'), kind + ' sure');
+          eq(s.player.coins, def.sure.gives.coins || 0, kind + ' coins');
+          eq(s.map.props[0].used, true, kind + ' once only');
+          var poor = scene('POOR', function (p) { p.oils = 0; p.stamina = 0; p.blade = def.sure.cost === 'silver' ? 'steel' : 'silver'; });
+          ok(Props.getOffer(poor).choices[0].disabled, kind + ' shortcut needs its supply');
+          eq(Engine.stepTurn(poor, { type: 'prop', index: 0 }).acted, false, kind + ' cannot be forced');
+          var won = 0;
+          for (var i = 0; i < 100; i++) {
+            var g = scene('G' + i);
+            Engine.stepTurn(g, { type: 'prop', index: 1 });
+            if (logged(g, 'log.' + kind + '.good')) won++;
+            else if (def.bad.rise) ok(g.map.monsters.some(function (m) { return m.kind === def.bad.rise && !m.xp; }), kind + ' rises');
+            ok(g.player.hp >= 1, kind + ' does not kill');
+          }
+          ok(won > 45 && won < 75, kind + ' won ' + won);
+        });
       }
     },
     {

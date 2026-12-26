@@ -14,6 +14,11 @@
     captive: ['p_captive'],
     captive_gone: ['p_cart'],
     ally: ['p_ally'],
+    tallow_saint: ['p_tallow_saint'],
+    sealed_coffin: ['p_sealed_coffin'],
+    rusted_strongbox: ['p_rusted_strongbox'],
+    toll_basket: ['p_toll_basket'],
+    ash_jar: ['p_ash_jar'],
     candle: ['p_candle'],
     candle_out: ['p_candle_out']
   };
@@ -347,7 +352,31 @@
     });
   }
 
+  // Simple boxes and jars until their pictures are there: [width, height, colour, lid, band]
+  function thing(w, h, body, lid, band) {
+    return function (ctx, used) {
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, w / 2 + 3, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = body;
+      ctx.fillRect(-w / 2, -h, w, h);
+      ctx.fillStyle = used ? '#0f0c09' : lid;
+      ctx.fillRect(-w / 2 - 1, -h - 3, w + 2, 7);
+      ctx.fillStyle = band;
+      ctx.fillRect(-w / 2, -h * 0.55, w, 3);
+      ctx.strokeStyle = '#120d09';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-w / 2, -h, w, h);
+    };
+  }
+
   var SHAPES = {
+    tallow_saint: thing(14, 30, '#c9b98a', '#7f9468', '#5b6b48'),
+    sealed_coffin: thing(38, 18, '#6b4f33', '#7d5d3d', '#17120f'),
+    rusted_strongbox: thing(26, 18, '#7a4a30', '#8c5838', '#4a2a1a'),
+    toll_basket: thing(26, 17, '#8a7443', '#5a4a2a', '#4a3c20'),
+    ash_jar: thing(20, 20, '#9a6a48', '#2a2522', '#6f4a30'),
     captive: function (ctx) {
       drawCartShape(ctx);
       drawPerson(ctx, '#54606a', '#3d474f');

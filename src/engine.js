@@ -24,6 +24,7 @@
   var Strongroom = NS.Strongroom || (typeof require === 'function' ? require('./strongroom.js') : null);
   var Props = NS.Props || (typeof require === 'function' ? require('./props.js') : null);
   var Sites = NS.Sites || (typeof require === 'function' ? require('./sites.js') : null);
+  if (!NS.Curios && typeof require === 'function') require('./curios.js');
   var Camp = NS.Camp || (typeof require === 'function' ? require('./camp.js') : null);
   var Ledger = NS.Ledger || (typeof require === 'function' ? require('./ledger.js') : null);
   var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);

@@ -101,7 +101,7 @@
     if (x === map.startPos.x && y === map.startPos.y) return false;
     if (map.stairsPos && x === map.stairsPos.x && y === map.stairsPos.y) return false;
     if (map.strongroom && Strongroom.isRoomTile(map, x, y - 1)) return false;
-    if (map.house && inRect(map.house, x, y)) return false;
+    if ([map.house, map.chapel].some(function (r) { return r && inRect(r, x, y); })) return false;
     return !solidAt(map, x, y) &&
       !(map.items || []).some(function (it) { return it.x === x && it.y === y; }) &&
       !(map.cisterns || []).some(function (c) { return c.x === x && c.y === y; }) &&
