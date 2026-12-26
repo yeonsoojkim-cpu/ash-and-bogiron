@@ -6,6 +6,7 @@
   var NS = (root.AshBogiron = root.AshBogiron || {});
   var req = typeof require === 'function' ? require : null;
   var RNG = NS.RNG || (req ? req('./rng.js') : null);
+  var Content = NS.Content || (req ? req('./content.js') : null);
   var MapGen = NS.MapGen || (req ? req('./mapgen.js') : null);
   var Marsh = NS.Marsh || (req ? req('./marsh.js') : null);
   var Forest = NS.Forest || (req ? req('./forest.js') : null);
@@ -29,6 +30,63 @@
       ash_forest: ['wolf', 'cinder', 'hound']
     }
   };
+
+  function areaIdForFloor(state, floor) {
+    var areas = state && state.areas && state.areas.length ? state.areas : Content ? Content.AREAS : null;
+    if (areas && Content && Content.getAreaForFloor) {
+      var a = Content.getAreaForFloor(floor, areas);
+      if (a && a.id) return a.id;
+    }
+    if (floor >= 10) return 'ash_forest';
+    if (floor >= 6) return 'drowned_marsh';
+    return 'bog_ruins';
+  }
+
+  function packOffsetForFloor(state, areaId, floor) {
+    var offset = 0;
+    var floors = Object.keys(CONFIG.floors)
+      .map(Number)
+      .sort(function (a, b) {
+        return a - b;
+      });
+    for (var i = 0; i < floors.length; i++) {
+      var f = floors[i];
+      if (f >= floor) break;
+      if (areaIdForFloor(state, f) === areaId) {
+        offset += countForFloor(state, areaId, f);
+      }
+    }
+    return offset;
+  }
+
+  // Shuffled deck per area: every kind appears once before reshuffling, and the next deck never
+  // starts with the kind that ended the last one. Deterministic from seed; average mix stays equal.
+  function dealKinds(seed, areaId, startIndex, count) {
+    var kinds = CONFIG.kinds[areaId];
+    if (!kinds || kinds.length === 0 || count <= 0) return [];
+    var rng = RNG.createRng(String(seed || 'BOG-101') + ':packs:deck:' + areaId);
+    var out = [];
+    var deck = [];
+    var lastKind = null;
+    var total = Math.max(0, startIndex || 0) + count;
+    for (var i = 0; i < total; i++) {
+      if (deck.length === 0) {
+        deck = rng.shuffle(kinds);
+        if (lastKind !== null && deck.length > 1 && deck[0] === lastKind) {
+          var swapIdx = rng.int(1, deck.length - 1);
+          var tmp = deck[0];
+          deck[0] = deck[swapIdx];
+          deck[swapIdx] = tmp;
+        }
+      }
+      var next = deck.shift();
+      lastKind = next;
+      if (i >= (startIndex || 0)) {
+        out.push(next);
+      }
+    }
+    return out;
+  }
 
   function countForFloor(state, areaId, floor) {
     var n = CONFIG.floors[floor] || 0;
@@ -90,6 +148,8 @@
       }
     }
 
+    var offset = packOffsetForFloor(state, areaId, floor);
+    var dealtKinds = dealKinds(state.seed, areaId, offset, count);
     var centres = [];
     for (var p = 0; p < count; p++) {
       var spots = [];
@@ -117,7 +177,7 @@
       }
       if (spots.length < CONFIG.size) break;
       centres.push(spots[0]);
-      var kind = rng.pick(kinds);
+      var kind = dealtKinds[p] || rng.pick(kinds);
       for (var s = 0; s < spots.length; s++) {
         var mon = makePackMonster(map, areaId, kind, 'm_' + floor + '_p' + (p + 1) + '_' + (s + 1), spots[s].x, spots[s].y, floor);
         map.monsters.push(mon);
@@ -128,7 +188,13 @@
     return added;
   }
 
-  NS.Packs = { CONFIG: CONFIG, countForFloor: countForFloor, healForKill: healForKill, applyToFloor: applyToFloor };
+  NS.Packs = {
+    CONFIG: CONFIG,
+    countForFloor: countForFloor,
+    healForKill: healForKill,
+    dealKinds: dealKinds,
+    applyToFloor: applyToFloor
+  };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = NS.Packs;
