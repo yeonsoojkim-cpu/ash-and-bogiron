@@ -7770,6 +7770,11 @@
       var reducedHud = reduced;
       // Before the monsters' tags, so every warning, aim mark and look bracket stays on top
       drawPlayerBar(state, view.playerWorldX - camX, view.playerWorldY - camY);
+      NS.PropsDraw.getTags(state, lang).forEach(function (tag) {
+        var tagX = tag.x * TILE_SIZE + TILE_SIZE * 0.5 - camX;
+        var tagY = tag.y * TILE_SIZE - camY;
+        drawStateTag(tagX, tagY - 8, tagY + TILE_SIZE, tag.text, tag.bg, tag.fg);
+      });
       for (var mo = 0; mo < monsterOverlays.length; mo++) {
         var mObj = monsterOverlays[mo].monster;
         var inf = monsterOverlays[mo].info;
@@ -7995,6 +8000,9 @@
           tagTop -= 17;
         } else if (mObj.kind === 'ferryman' && mObj.aim) {
           drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.hook_aim'), '#142f42', '#a8e2ff');
+          tagTop -= 17;
+        } else if (mObj.reaching) {
+          drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.reaching'), '#523008', '#ffe169');
           tagTop -= 17;
         } else if (mObj.kind === 'bounty' && mObj.aim) {
           drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.bounty_aim'), '#52180c', '#ffaa66');

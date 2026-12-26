@@ -8,7 +8,11 @@
   // Object -> its own picture, then the older picture that stands in while that one is missing.
   // To swap art, replace the file or the first name; nothing else depends on it.
   var ART = {
-    scale: ['p_scale', 'd_rack']
+    scale: ['p_scale', 'd_rack'],
+    marfa: ['p_marfa'],
+    fare: ['p_fare'],
+    candle: ['p_candle'],
+    candle_out: ['p_candle_out']
   };
 
   function spriteFor(name) {
@@ -81,17 +85,55 @@
     });
   }
 
+  // Worn chapel flagstones with a broken wall line around them
+  function drawChapel(ctx, state, camX, camY) {
+    var r = state.map.chapel;
+    eachTile(state, r, camX, camY, function (x, y, px, py, lit) {
+      ctx.save();
+      ctx.globalAlpha = lit ? 0.9 : 0.38;
+      ctx.fillStyle = (x + y) % 2 ? '#3f4240' : '#393c3b';
+      ctx.fillRect(px, py, TILE, TILE);
+      ctx.strokeStyle = 'rgba(12,14,13,0.7)';
+      ctx.lineWidth = 1.5;
+      var cut = 14 + ((x * 13 + y * 7) % 20);
+      ctx.strokeRect(px + 0.5, py + 0.5, TILE - 1, TILE - 1);
+      ctx.beginPath();
+      ctx.moveTo(px + cut, py);
+      ctx.lineTo(px + cut, py + TILE);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(92,118,78,0.22)';
+      ctx.fillRect(px + ((x * 23 + y * 31) % 34), py + ((x * 11 + y * 17) % 34), 12, 8);
+      // Rubble where the walls stood
+      ctx.fillStyle = '#5a5c56';
+      for (var k = 0; k < 3; k++) {
+        var q = ((x * 37 + y * 53 + k * 19) % 36) + 4;
+        var s = 5 + ((x + y + k) % 3) * 2;
+        if (y === r.y && x !== r.x + 2) ctx.fillRect(px + q, py + 1 + k, s, 5);
+        if (y === r.y + r.h - 1 && x !== r.x + 2) ctx.fillRect(px + q, py + TILE - 7 - k, s, 5);
+        if (x === r.x && y !== r.y + 2) ctx.fillRect(px + 1 + k, py + q, 5, s);
+        if (x === r.x + r.w - 1 && y !== r.y + 2) ctx.fillRect(px + TILE - 7 - k, py + q, 5, s);
+      }
+      ctx.restore();
+    });
+  }
+
   function drawGround(ctx, state, camX, camY, now) {
     if (state.map.house) drawHouse(ctx, state, camX, camY);
+    if (state.map.chapel) drawChapel(ctx, state, camX, camY);
   }
 
   // Everything standing: for the renderer's depth sorting
   function listStanding(state) {
-    return NS.Props.list(state.map).filter(function (p) {
+    var out = NS.Props.list(state.map).filter(function (p) {
       return !p.gone && seen(state, p.x, p.y);
     }).map(function (p) {
       return { kind: p.kind, x: p.x, y: p.y, used: p.used, prop: p };
     });
+    var v = state.map.vigil;
+    (v ? v.candles : []).forEach(function (c) {
+      if (seen(state, c.x, c.y)) out.push({ kind: c.lit ? 'candle' : 'candle_out', x: c.x, y: c.y, plain: true });
+    });
+    return out;
   }
 
   function drawScaleShape(ctx, used) {
@@ -118,21 +160,98 @@
     ctx.restore();
   }
 
+  function drawCandleShape(ctx, used, now, lit, reduced) {
+    ctx.fillStyle = '#2c2620';
+    ctx.beginPath();
+    ctx.ellipse(0, -1, 10, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#d9c79a';
+    ctx.fillRect(-4, -24, 8, 23);
+    ctx.fillStyle = '#b8a272';
+    ctx.fillRect(2, -20, 2, 19);
+    ctx.fillStyle = '#e8dcb8';
+    ctx.fillRect(-5, -25, 5, 6);
+    ctx.fillStyle = '#1a1410';
+    ctx.fillRect(-0.5, -28, 1.5, 4);
+    if (!lit) return;
+    var f = reduced ? 0 : Math.sin(now * 0.013) * 1.4;
+    glow(ctx, 0, -30, 58, '255,190,96', 0.36);
+    ctx.fillStyle = '#ff9a34';
+    ctx.beginPath();
+    ctx.moveTo(f * 0.6, -42 - f);
+    ctx.quadraticCurveTo(6, -32, 0, -26);
+    ctx.quadraticCurveTo(-6, -32, f * 0.6, -42 - f);
+    ctx.fill();
+    ctx.fillStyle = '#fff0b8';
+    ctx.beginPath();
+    ctx.ellipse(0, -30, 1.8, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // A bent old woman in a shawl, holding a taper
+  function drawMarfaShape(ctx) {
+    ctx.fillStyle = '#2d2a33';
+    ctx.beginPath();
+    ctx.moveTo(-15, 0);
+    ctx.quadraticCurveTo(-15, -34, -5, -46);
+    ctx.lineTo(7, -46);
+    ctx.quadraticCurveTo(16, -30, 15, 0);
+    ctx.fill();
+    ctx.fillStyle = '#5b3d38';
+    ctx.beginPath();
+    ctx.moveTo(-11, -26);
+    ctx.quadraticCurveTo(-10, -56, 2, -57);
+    ctx.quadraticCurveTo(13, -54, 13, -26);
+    ctx.quadraticCurveTo(2, -18, -11, -26);
+    ctx.fill();
+    ctx.fillStyle = '#c9a98a';
+    ctx.beginPath();
+    ctx.ellipse(4, -46, 5.5, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawFareShape(ctx, used) {
+    ctx.fillStyle = '#3a2c1d';
+    ctx.fillRect(-3, -50, 6, 50);
+    ctx.fillStyle = '#4b3a26';
+    ctx.fillRect(-13, -46, 26, 20);
+    ctx.strokeStyle = '#8b7a55';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-13, -46, 26, 20);
+    ctx.fillStyle = used ? '#8b7a55' : '#0d0a07';
+    ctx.fillRect(-7, -41, 14, 3);
+  }
+
   var SHAPES = {
-    scale: drawScaleShape
+    scale: drawScaleShape,
+    marfa: drawMarfaShape,
+    fare: drawFareShape,
+    candle: function (ctx, used, now, prop, reduced) { drawCandleShape(ctx, used, now, true, reduced); },
+    candle_out: function (ctx, used, now) { drawCandleShape(ctx, used, now, false); }
   };
+
+  // What the stage is counting, said above the one who counts it
+  function getTags(state, lang) {
+    var out = [];
+    var v = state.map.vigil;
+    if (v && v.on) {
+      var m = NS.Props.find(state.map, 'marfa');
+      out.push({ x: m.x, y: m.y, text: NS.I18n.t(lang, 'canvas.vigil', { turns: v.left }), bg: '#3d2a12', fg: '#ffd98a' });
+    }
+    return out;
+  }
 
   // One object, its feet at the bottom middle of its tile
   function drawStanding(ctx, state, item, camX, camY, now, backingScale, reduced) {
     var fx = item.x * TILE + TILE / 2 - camX;
     var fy = (item.y + 1) * TILE - 5 - camY;
     var lit = seen(state, item.x, item.y) === 2;
-    var near = !item.used && Math.abs(item.x - state.player.x) + Math.abs(item.y - state.player.y) === 1;
+    var near = !item.used && !item.plain && Math.abs(item.x - state.player.x) + Math.abs(item.y - state.player.y) === 1;
     var name = spriteFor(item.kind);
     ctx.save();
     if (!lit) ctx.globalAlpha = 0.45;
     // A ring on the ground says "this one can be touched"
-    if (!item.used && lit) {
+    if (!item.used && !item.plain && lit) {
       var pulse = reduced ? 0.7 : 0.55 + 0.3 * Math.sin(now * 0.004);
       ctx.strokeStyle = 'rgba(245, 208, 107, ' + (near ? 0.95 : pulse * 0.6).toFixed(2) + ')';
       ctx.lineWidth = near ? 2.5 : 1.6;
@@ -143,12 +262,12 @@
     if (name) {
       NS.Sprites.drawSingleSprite(ctx, name, fx, fy, {
         backingScale: backingScale,
-        tintColor: item.used ? '#14100c' : null,
-        tintAlpha: item.used ? 0.45 : 0
+        tintColor: item.used && item.kind !== 'marfa' ? '#14100c' : null,
+        tintAlpha: item.used && item.kind !== 'marfa' ? 0.45 : 0
       });
     } else if (SHAPES[item.kind]) {
       ctx.translate(fx, fy);
-      SHAPES[item.kind](ctx, item.used, now, item.prop);
+      SHAPES[item.kind](ctx, item.used, now, item.prop, reduced);
     }
     ctx.restore();
     if (item.prop && item.prop.relic && !item.used && lit) {
@@ -161,6 +280,7 @@
     ART: ART,
     drawGround: drawGround,
     listStanding: listStanding,
+    getTags: getTags,
     drawStanding: drawStanding
   };
 

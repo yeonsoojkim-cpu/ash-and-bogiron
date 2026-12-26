@@ -227,6 +227,7 @@
       pendingAims: [],
       pendingBursts: [],
       pendingFloods: [],
+      story: {},
       pendingBells: [],
       log: [],
       player: {

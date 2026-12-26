@@ -575,6 +575,7 @@
         gear: [],
         perks: []
       },
+      story: {}, // what the stages remember (sites.js)
       map: null,
       visible: null,
       distMap: null
@@ -1084,7 +1085,8 @@
       var routeApi = NS.Route || Route;
       var routeBonusCoins =
         routeApi && curArea ? routeApi.claimVillageBonusCoins(state, curArea.id) : 0;
-      var totalEarned = contractCoins + killCoins + routeBonusCoins;
+      var fareCoins = monster.kind === 'ferryman' ? Sites.settleFare(state, contractCoins + killCoins + routeBonusCoins) : 0;
+      var totalEarned = contractCoins + killCoins + routeBonusCoins - fareCoins;
       state.player.coins = (state.player.coins || 0) + totalEarned;
       // The contract itself is paid once, at the first village
       if (!(curArea && typeof curArea.bossCoins === 'number')) giveContractGift(state);
@@ -1103,6 +1105,7 @@
         areaUnlockId: areaUnlockId,
         earnedUnlockId: earnedUnlockId
       };
+      if (fareCoins) state.village.fareCoins = fareCoins;
       state.status = 'village';
       var defeatKey = monster.kind === 'ferryman' ? 'log.ferryman_defeated' : 'log.boss_defeated';
       addLog(state, defeatKey, monsterParams(monster), 'victory');
@@ -3315,7 +3318,9 @@
       }
     }
 
-    if (monster.kind === 'slinger') {
+    if (monster.guest) {
+      Sites.guestAct(state, monster, events, isPinned, getMarshHooks());
+    } else if (monster.kind === 'slinger') {
       slingerAct(state, monster, events, isPinned);
     } else if (monster.kind === 'leech' && MarshRules) {
       MarshRules.leechAct(state, monster, events, isPinned, getMarshHooks());

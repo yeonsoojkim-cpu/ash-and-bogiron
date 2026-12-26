@@ -1,8 +1,12 @@
 (function (root) {
   'use strict';
 
-  // The marsh stages. Weighing House (floor 8): the crown's ore scale on stilts with one relic in
-  // the pan. Lift it and the boards flood in two waves and the Drowned Ones come up. Leaving it is free.
+  // The marsh stages.
+  // Weighing House (floor 8): the crown's ore scale on stilts with one relic in the pan. Lift it and
+  // the boards flood in two waves and the Drowned Ones come up. Leaving it is free.
+  // Candle Vigil (floor 7): keep Marfa's three candles lit until the bell stops. Every candle left
+  // means one Drowned One fewer answers the Ferryman.
+  // The Ferryman's fare (floor 9): pay him what the crown never did, and the water does not rise.
   var NS = (root.AshBogiron = root.AshBogiron || {});
   var Content = NS.Content || (typeof require === 'function' ? require('./content.js') : null);
   var MapGen = NS.MapGen || (typeof require === 'function' ? require('./mapgen.js') : null);
@@ -22,6 +26,21 @@
       rimTurns: 2, // the outer boards go under first
       middleTurns: 4,
       rising: [2, 2] // Drowned Ones coming up with each wave
+    },
+    vigil: {
+      floor: 7,
+      w: 5,
+      h: 5,
+      minStartDistance: 6,
+      turns: 20,
+      // Who comes to the light, and how many turns in
+      guests: [[1, 'drowned'], [3, 'wisp'], [7, 'drowned'], [10, 'wisp']],
+      guestMin: 4, // steps from the middle of the chapel
+      guestMax: 7
+    },
+    fare: {
+      floor: 9,
+      cost: 45
     }
   };
 
@@ -83,10 +102,36 @@
     return done;
   }
 
-  // ---- Weighing House ----
+  function mid(r) {
+    return { x: r.x + (r.w >> 1), y: r.y + (r.h >> 1) };
+  }
 
-  function houseSites(map) {
-    var c = CONFIG.house;
+  // Lays a platform of dry floor over the marsh. It only ever adds ground, so it blocks nothing
+  function layFloor(map, r) {
+    for (var y = r.y; y < r.y + r.h; y++) {
+      for (var x = r.x; x < r.x + r.w; x++) {
+        map.tiles[y * map.width + x] = MapGen.TILE.FLOOR;
+        if (map.gas) map.gas[y * map.width + x] = 0;
+      }
+    }
+  }
+
+  // Moves whoever sleeps where an object is going to stand
+  function clearTile(map, x, y) {
+    map.monsters.forEach(function (m) {
+      if (MapGen.monsterOccupies(m, x, y)) {
+        [[1, 0], [-1, 0], [0, 1], [0, -1]].some(function (d) {
+          if (!Props.isFree(map, x + d[0], y + d[1])) return false;
+          m.x = x + d[0];
+          m.y = y + d[1];
+          return true;
+        });
+      }
+    });
+  }
+
+  // Places for a w x h platform, the wettest first
+  function findSites(map, c) {
     var T = MapGen.TILE;
     var dist = MapGen.bfsDistances(map.tiles, map.width, map.height, map.startPos.x, map.startPos.y);
     var sites = [];
@@ -116,26 +161,20 @@
     return sites;
   }
 
+  // ---- Weighing House ----
+
   function buildHouse(state, map, floor, rng) {
     var c = CONFIG.house;
     if (floor !== c.floor) return;
     var relic = Strongroom.pickRelics(state, map, floor, rng)[0];
-    var sites = houseSites(map);
+    var sites = findSites(map, c);
     if (!relic || !sites.length) return;
     var site = rng.pick(sites.slice(0, 6));
-    for (var y = site.y; y < site.y + c.h; y++) {
-      for (var x = site.x; x < site.x + c.w; x++) {
-        map.tiles[y * map.width + x] = MapGen.TILE.FLOOR;
-        if (map.gas) map.gas[y * map.width + x] = 0;
-      }
-    }
-    var mid = { x: site.x + (c.w >> 1), y: site.y + (c.h >> 1) };
-    // Nobody sleeps on the scale
-    map.monsters.forEach(function (m) {
-      if (MapGen.monsterOccupies(m, mid.x, mid.y)) m.x += 1;
-    });
+    layFloor(map, site);
+    var at = mid(site);
+    clearTile(map, at.x, at.y);
     map.house = { x: site.x, y: site.y, w: c.w, h: c.h, wave: 0 };
-    Props.add(map, 'scale', mid.x, mid.y, { relic: relic });
+    Props.add(map, 'scale', at.x, at.y, { relic: relic });
     state.spawnedGearIds[relic] = true;
     repost(map, 'slinger', c.guards, rng, function (kind, id, x, y) {
       var m = Marsh.makeMarshMonster(kind, id, x, y, floor, true);
@@ -233,16 +272,209 @@
 
   Props.addBuilder({ name: 'house', build: buildHouse });
 
+  // ---- Candle Vigil ----
+
+  function buildVigil(state, map, floor, rng) {
+    var c = CONFIG.vigil;
+    if (floor !== c.floor) return;
+    var sites = findSites(map, c);
+    if (!sites.length) return;
+    var site = rng.pick(sites.slice(0, 6));
+    layFloor(map, site);
+    var at = mid(site);
+    clearTile(map, at.x, at.y);
+    map.chapel = { x: site.x, y: site.y, w: c.w, h: c.h };
+    map.vigil = {
+      on: false,
+      left: c.turns,
+      candles: [[0, 3], [4, 3], [2, 0]].map(function (d) {
+        return { x: site.x + d[0], y: site.y + d[1], lit: true };
+      })
+    };
+    Props.add(map, 'marfa', at.x, at.y);
+  }
+
+  Props.register('marfa', {
+    getOffer: function (state) {
+      var c = CONFIG.vigil;
+      return {
+        story: state.contract.employerIndex === 1 ? 'prop.marfa.story_employer' : 'prop.marfa.story',
+        lines: [{ key: 'prop.marfa.rule', params: { turns: c.turns } }],
+        choices: [{ id: 'hold', result: { key: 'prop.marfa.hold.result' } }]
+      };
+    },
+    choose: function (state, prop, id, events, hooks) {
+      prop.used = true;
+      state.map.vigil.on = true;
+      state.map.vigil.left = CONFIG.vigil.turns + 1; // this turn's end takes the first one off
+      hooks.addLog(state, 'log.vigil_start', { turns: CONFIG.vigil.turns }, 'story');
+      hooks.pushEvent(events, 'bell_ring', { x: prop.x, y: prop.y, size: 1, tiles: [] });
+    }
+  });
+
+  function litCandles(state) {
+    var v = state.map.vigil;
+    return v ? v.candles.filter(function (c) { return c.lit; }) : [];
+  }
+
+  // A guest comes out of the water some way off, or out of the reeds where there is no water
+  function guestTile(state) {
+    var c = CONFIG.vigil;
+    var map = state.map;
+    var at = mid(map.chapel);
+    var dist = MapGen.bfsDistances(map.tiles, map.width, map.height, at.x, at.y);
+    var wet = [];
+    var dry = [];
+    for (var i = 0; i < dist.length; i++) {
+      if (dist[i] < c.guestMin || dist[i] > c.guestMax) continue;
+      var x = i % map.width;
+      var y = (i / map.width) | 0;
+      if (Math.abs(x - state.player.x) + Math.abs(y - state.player.y) < 2 || Props.solidAt(map, x, y)) continue;
+      if (map.monsters.some(function (m) { return m.hp > 0 && MapGen.monsterOccupies(m, x, y); })) continue;
+      (isWater(map.tiles[i]) ? wet : dry).push({ x: x, y: y });
+    }
+    return state.rng.pick(wet.length ? wet : dry);
+  }
+
+  function tickVigil(state, events, hooks) {
+    var v = state.map.vigil;
+    if (!v || !v.on) return;
+    v.left -= 1;
+    var gone = CONFIG.vigil.turns - v.left;
+    var lit = litCandles(state).length;
+    if (v.left > 0 && lit > 0) {
+      CONFIG.vigil.guests.forEach(function (g) {
+        var at = g[0] === gone ? guestTile(state) : null;
+        var m = at && rise(state, g[1], at.x, at.y, 2, null, events, hooks);
+        if (m) m.guest = true;
+      });
+      if (gone % 5 === 0) {
+        var at = Props.find(state.map, 'marfa');
+        hooks.pushEvent(events, 'bell_ring', { x: at.x, y: at.y, size: 1, tiles: [] });
+      }
+      return;
+    }
+    v.on = false;
+    v.left = 0;
+    state.story.vigil = true;
+    state.story.rested = lit;
+    hooks.addLog(state, lit === 3 ? 'log.vigil_all' : lit ? 'log.vigil_some' : 'log.vigil_none', { count: lit }, lit ? 'level' : 'story');
+    // Whoever is still on the way home gets there
+    state.map.monsters.forEach(function (m) {
+      if (!m.guest || m.hp <= 0) return;
+      hooks.clearAim(state, m);
+      m.hp = 0;
+      hooks.pushEvent(events, 'monster_die', {
+        monsterId: m.id, x: m.x, y: m.y, size: 1, kind: m.kind, bossIndex: null, isBoss: false,
+        countKill: false, phase: 1, intangibleTurns: 0, fromX: m.x, fromY: m.y
+      });
+    });
+    state.pendingBursts = (state.pendingBursts || []).filter(function (b) {
+      return !state.map.monsters.some(function (m) { return m.id === b.monsterId && m.hp <= 0; });
+    });
+  }
+
+  // They come for the light and strike only at whoever struck them
+  function guestAct(state, m, events, isPinned, hooks) {
+    var p = state.player;
+    if (m.hp < m.maxHp && Math.abs(m.x - p.x) + Math.abs(m.y - p.y) === 1) {
+      hooks.monsterMeleePlayer(state, m, events, m.kind === 'wisp' ? Content.MONSTERS.wisp.weakAtk : undefined);
+      return;
+    }
+    var goal = litCandles(state).sort(function (a, b) {
+      return Math.abs(a.x - m.x) + Math.abs(a.y - m.y) - Math.abs(b.x - m.x) - Math.abs(b.y - m.y);
+    })[0];
+    if (!goal) return;
+    if (Math.abs(goal.x - m.x) + Math.abs(goal.y - m.y) <= 1) {
+      // Reaching out takes a turn of its own: time to stop them
+      if (m.reaching !== goal.x + ',' + goal.y) {
+        m.reaching = goal.x + ',' + goal.y;
+        hooks.addLog(state, 'log.vigil_reach', hooks.monsterParams(m), 'warn');
+        return;
+      }
+      delete m.reaching;
+      goal.lit = false;
+      hooks.addLog(state, 'log.vigil_candle_out', { left: litCandles(state).length }, 'danger');
+      hooks.pushEvent(events, 'float_text', { x: goal.x, y: goal.y, textKey: 'canvas.candle_out', tone: 'warn' });
+      return;
+    }
+    delete m.reaching;
+    if (!isPinned) hooks.stepMonsterToward(state, m, goal.x, goal.y, false);
+  }
+
+  Props.addBuilder({ name: 'vigil', build: buildVigil });
+
+  // True when the diggers at rest keep one of the Ferryman's Drowned from coming
+  function answersNoBell(state) {
+    if (!(state.story.rested > 0)) return false;
+    state.story.rested -= 1;
+    return true;
+  }
+
+  // ---- The Ferryman's fare ----
+
+  function buildFare(state, map, floor) {
+    if (floor !== CONFIG.fare.floor || !map.ferrymanMeta) return;
+    // In the middle of the causeway: walked past, not walked into by accident
+    Props.add(map, 'fare', 9, map.startPos.y);
+  }
+
+  Props.register('fare', {
+    getOffer: function (state) {
+      var cost = CONFIG.fare.cost;
+      var purse = Math.min(cost, state.player.coins || 0);
+      return {
+        params: { cost: cost },
+        choices: [{
+          id: 'pay',
+          params: { cost: cost },
+          result: {
+            key: purse === cost ? 'prop.fare.pay.purse' : purse ? 'prop.fare.pay.both' : 'prop.fare.pay.owed',
+            params: { purse: purse, owed: cost - purse }
+          }
+        }]
+      };
+    },
+    choose: function (state, prop, id, events, hooks) {
+      var cost = CONFIG.fare.cost;
+      var purse = Math.min(cost, state.player.coins || 0);
+      state.player.coins -= purse;
+      state.story.farePaid = true;
+      if (cost > purse) state.story.fareOwed = cost - purse;
+      prop.used = true;
+      hooks.addLog(state, 'log.fare_paid', {}, 'story');
+      hooks.addLog(state, 'log.fare_effect', {}, 'level');
+    }
+  });
+
+  Props.addBuilder({ name: 'fare', build: buildFare });
+
+  // Taken out of the crossing's pay at the Far Landing, once
+  function settleFare(state, earned) {
+    var owed = Math.min(earned, state.story.fareOwed || 0);
+    delete state.story.fareOwed;
+    return owed;
+  }
+
   // ---- Called by the engine ----
 
   // Before the monsters move. True when this floor's floods are ours and not the Ferryman's
   function beforeMonsters(state, events, hooks) {
     if (state.map.house) tickHouse(state, events, hooks);
+    if (state.map.vigil) tickVigil(state, events, hooks);
+    // Once he is up, the time for paying is over
+    var fare = Props.find(state.map, 'fare');
+    if (fare && !fare.used && state.map.monsters.some(function (m) { return m.kind === 'ferryman' && m.awake; })) {
+      fare.used = true;
+      hooks.addLog(state, 'log.fare_late', {}, 'story');
+    }
     return !!state.map.house;
   }
 
   function onEnter(state, addLog) {
     if (Props.find(state.map, 'scale')) addLog(state, 'log.scale_here', {}, 'story');
+    if (Props.find(state.map, 'marfa')) addLog(state, 'log.vigil_here', {}, 'story');
+    if (Props.find(state.map, 'fare')) addLog(state, 'log.fare_here', {}, 'story');
   }
 
   // ---- Saves ----
@@ -257,9 +489,24 @@
     return { x: r.x, y: r.y, w: r.w, h: r.h };
   }
 
+  // What the run remembers between floors
+  var STORY = { vigil: 'flag', rested: 'count', farePaid: 'flag', fareOwed: 'count' };
+
+  function cleanStory(raw) {
+    var out = {};
+    for (var k in STORY) {
+      if (!raw || !raw[k]) continue;
+      if (STORY[k] === 'flag') out[k] = true;
+      else if (isInt(raw[k]) && raw[k] > 0) out[k] = raw[k];
+    }
+    return out;
+  }
+
   function pack(map) {
     var out = {};
     if (map.house) out.house = Object.assign({}, map.house);
+    if (map.chapel) out.chapel = Object.assign({}, map.chapel);
+    if (map.vigil) out.vigil = { on: map.vigil.on, left: map.vigil.left, candles: map.vigil.candles.map(function (c) { return { x: c.x, y: c.y, lit: c.lit }; }) };
     if (map.risen) out.risen = map.risen;
     return out;
   }
@@ -271,6 +518,18 @@
       house.wave = isInt(raw.house.wave) ? raw.house.wave : 0;
       map.house = house;
     }
+    var chapel = cleanRect(raw.chapel, map.width, map.height);
+    var v = raw.vigil;
+    if (chapel && v && isInt(v.left) && Array.isArray(v.candles) && Props.find(map, 'marfa')) {
+      map.chapel = chapel;
+      map.vigil = {
+        on: !!v.on,
+        left: v.left,
+        candles: v.candles.filter(function (c) {
+          return c && isInt(c.x) && isInt(c.y) && MapGen.inBounds(c.x, c.y, map.width, map.height);
+        }).map(function (c) { return { x: c.x, y: c.y, lit: !!c.lit }; })
+      };
+    }
     if (isInt(raw.risen) && raw.risen > 0) map.risen = raw.risen;
   }
 
@@ -279,6 +538,12 @@
     giveGear: giveGear,
     repost: repost,
     rise: rise,
+    STORY: STORY,
+    cleanStory: cleanStory,
+    litCandles: litCandles,
+    guestAct: guestAct,
+    answersNoBell: answersNoBell,
+    settleFare: settleFare,
     beforeMonsters: beforeMonsters,
     onEnter: onEnter,
     pack: pack,

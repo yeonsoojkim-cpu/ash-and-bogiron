@@ -13,6 +13,7 @@
   var Touch = NS.Touch || (req ? req('./touch.js') : null);
   var Props = NS.Props || (req ? req('./props.js') : null);
   var Sites = NS.Sites || (req ? req('./sites.js') : null);
+  var Ferryman = NS.Ferryman || (req ? req('./ferryman.js') : null);
   if (!NS.StageText && req) req('./i18n-stages.js');
   var T = MapGen.TILE;
 
@@ -198,6 +199,94 @@
         wait(s, 8);
         eq(s.map.house.wave, 0, 'no flood');
         eq(s.player.gear.length, 0, 'no relic');
+      }
+    },
+    {
+      name: 'Candle Vigil: one on every floor 7 with three candles, nothing cut off (120 seeds)',
+      run: function () {
+        for (var i = 0; i < 120; i++) {
+          var tag = 'VIGIL-' + i;
+          var s = onFloor(tag, 7);
+          ok(Props.find(s.map, 'marfa') && s.map.vigil, tag + ' built');
+          eq(Sites.litCandles(s).length, 3, tag + ' candles');
+          s.map.vigil.candles.forEach(function (c) { eq(s.map.tiles[c.y * s.map.width + c.x], T.FLOOR, tag + ' candle on dry ground'); });
+          checkOpen(s, tag);
+        }
+      }
+    },
+    {
+      name: 'Candle Vigil: guests put candles out after a warning turn, and what still burns when the bell stops is the reward',
+      run: function () {
+        var c = Sites.CONFIG.vigil;
+        var kept = 0;
+        for (var i = 0; i < 20; i++) {
+          var s = onFloor('BELL-' + i, 7);
+          Engine.stepTurn(s, beside(s, Props.find(s.map, 'marfa')));
+          var hold = i % 2 === 0;
+          Engine.stepTurn(s, { type: 'prop', index: 0 });
+          eq(s.map.vigil.left, c.turns, 'the full count');
+          var hp = s.player.hp;
+          for (var t = 0; t < c.turns; t++) {
+            if (t === 6) s = reload(s);
+            eq(s.map.vigil.left, c.turns - t, 'counts down');
+            var lit = Sites.litCandles(s).length;
+            var warned = s.map.monsters.some(function (m) { return m.reaching; });
+            // Every other run nobody ever gets there
+            if (hold) s.map.monsters = s.map.monsters.filter(function (m) { return !m.guest; });
+            Engine.stepTurn(s, { type: 'wait' });
+            if (Sites.litCandles(s).length < lit) ok(warned, 'warned first');
+            if (!s.map.vigil.on) break;
+          }
+          eq(s.map.vigil.on, false, 'over');
+          eq(s.story.vigil, true, 'remembered');
+          eq(s.story.rested || 0, Sites.litCandles(s).length, 'reward');
+          eq(s.map.monsters.some(function (m) { return m.guest && m.hp > 0; }), false, 'guests go home');
+          eq(s.player.hp, hp, 'they leave you alone');
+          if (hold) eq(s.story.rested, 3, 'all three');
+          else if (s.story.rested) kept++;
+          eq(reload(s).story.rested || 0, s.story.rested || 0, 'saved');
+        }
+        ok(kept < 10, 'doing nothing costs candles');
+      }
+    },
+    {
+      name: 'Candle Vigil: each digger at rest leaves one bell unanswered, and no more',
+      run: function () {
+        var s = onFloor('REST', 9);
+        s.story.rested = 2;
+        eq(Sites.answersNoBell(s), true, 'first');
+        eq(Sites.answersNoBell(s), true, 'second');
+        eq(Sites.answersNoBell(s), false, 'third rises');
+      }
+    },
+    {
+      name: 'The fare: out of the purse, the rest out of the pay, never twice, and too late once he is up',
+      run: function () {
+        var cost = Sites.CONFIG.fare.cost;
+        [0, 10, cost, cost + 30].forEach(function (coins) {
+          var s = onFloor('FARE-' + coins, 9);
+          checkOpen(s, 'fare');
+          s.player.coins = coins;
+          Engine.stepTurn(s, beside(s, Props.find(s.map, 'fare')));
+          eq(s.status, 'prop', 'card');
+          Engine.stepTurn(s, { type: 'prop', index: 0 });
+          eq(s.player.coins, Math.max(0, coins - cost), 'purse');
+          s = reload(s);
+          eq(s.story.farePaid, true, 'paid');
+          eq(s.story.fareOwed || 0, Math.max(0, cost - coins), 'owed');
+          eq(Sites.settleFare(s, 500), Math.max(0, cost - coins), 'settled');
+          eq(Sites.settleFare(s, 500), 0, 'once');
+          // Half dead he still keeps the water where it is
+          var boss = s.map.monsters.filter(function (m) { return m.kind === 'ferryman'; })[0];
+          boss.hp = 5;
+          eq(Ferryman.onFerrymanPhase2(s, boss, [], { addLog: function () {}, pushEvent: function () {}, monsterParams: function () { return {}; } }), false, 'no rising water');
+          eq(boss.phase === 2, false, 'phase');
+        });
+        var late = onFloor('FARE-LATE', 9);
+        late.map.monsters[0].awake = true;
+        wait(late, 1);
+        eq(Props.find(late.map, 'fare').used, true, 'late');
+        eq(!!late.story.farePaid, false, 'not paid');
       }
     },
     {

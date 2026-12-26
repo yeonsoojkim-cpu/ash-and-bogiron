@@ -144,6 +144,8 @@
       out.shackleCooldown = m.shackleCooldown || 0;
     }
     if (m.summoned) out.summoned = true;
+    if (m.guest) out.guest = true;
+    if (m.reaching) out.reaching = m.reaching;
     if (m.noCoin) out.noCoin = true;
     if (m.burnTurns > 0) out.burnTurns = m.burnTurns;
     if (m.burnByPlayer === false) out.burnByPlayer = false;
@@ -357,6 +359,7 @@
         areaUnlockId: state.village.areaUnlockId || null,
         earnedUnlockId: state.village.earnedUnlockId || null
       };
+      if (state.village.fareCoins) villageCopy.fareCoins = state.village.fareCoins;
     }
 
     var routesCopy = {};
@@ -582,6 +585,8 @@
         taken: map.strongroom.taken
       };
     }
+    var story = Sites.cleanStory(state.story);
+    if (Object.keys(story).length > 0) payload.story = story;
     if (Props.list(map).length > 0) payload.map.props = Props.pack(map);
     var sites = Sites.pack(map);
     if (Object.keys(sites).length > 0) payload.map.sites = sites;
@@ -815,6 +820,7 @@
         areaUnlockId: typeof data.village.areaUnlockId === 'string' ? data.village.areaUnlockId : null,
         earnedUnlockId: typeof data.village.earnedUnlockId === 'string' ? data.village.earnedUnlockId : null
       };
+      if (isFiniteInt(data.village.fareCoins) && data.village.fareCoins > 0) village.fareCoins = data.village.fareCoins;
     }
 
     // Validate pendingRoute when status === 'route'
@@ -953,6 +959,8 @@
       if (rawM.veteran) {
         mon.veteran = true;
       }
+      if (rawM.guest) mon.guest = true;
+      if (typeof rawM.reaching === 'string') mon.reaching = rawM.reaching;
       if (rawM.summoned) {
         mon.summoned = true;
       }
@@ -1330,6 +1338,7 @@
         items: items,
         monsters: monsters
       },
+      story: Sites.cleanStory(data.story),
       visible: null,
       distMap: null
     };

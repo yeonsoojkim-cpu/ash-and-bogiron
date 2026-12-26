@@ -15,7 +15,7 @@ let LK='',SAME=0,WIN=[],COM=0,COMS=0;function stalled(s){const k=s.floor+'|'+s.m
 // Which things on the floor the bot walks up to, and what it picks there. SKIP=kind,kind leaves some alone
 const SKIP=(process.env.SKIP||'').split(',');const tried={};
 function wantProp(s,ms){if(ms.length)return null;return NS.Props.list(s.map).find(q=>!q.used&&!SKIP.includes(q.kind)&&!tried[s.seed+s.floor+q.id]&&BOTWANT(s,q))||null}
-function BOTWANT(s,q){const p=s.player,h=p.hp/p.maxHp;if(q.kind==='scale')return h>+(process.env.SCALEHP||.7);return false}
+function BOTWANT(s,q){const p=s.player,h=p.hp/p.maxHp;if(q.kind==='scale')return h>+(process.env.SCALEHP||.5);if(q.kind==='marfa')return h>.6;if(q.kind==='fare')return (p.coins||0)>=+(process.env.FAREMIN||0);return false}
 function BOTPICK(s,o){return 0}
 function act(s){if(COM>0)COM--;else if(stalled(s)){COM=60;COMS++;WIN=[]}const p=s.player,st=E.getStats(p),ms=s.map.monsters.filter(m=>m.hp>0&&vis(s,m));
  const tr=new Set();for(const r of s.pendingRoots)for(const t of (r.tiles||[r]))tr.add(t.x+','+t.y);
@@ -26,6 +26,7 @@ function act(s){if(COM>0)COM--;else if(stalled(s)){COM=60;COMS++;WIN=[]}const p=
  if(COM&&!ms.some(m=>mdist(m,p.x,p.y)===1)){const boss=mp0.monsters.find(m=>m.isBoss),T=M.TILE.STAIRS;if(!BF(s)&&mp0.tiles[p.y*mp0.width+p.x]===T)return{type:'stairs'};const g=BF(s)?(x,y)=>boss&&mdist(boss,x,y)===1:(x,y)=>mp0.tiles[y*mp0.width+x]===T;const d=COMS%2===0&&path(s,g,null,true)||path(s,g,bad)||path(s,g)||path(s,g,null,true);if(d)return{type:'move',dx:d[0],dy:d[1]}}
  const sm=ms.find(m=>m.kind==='smith');if(process.env.LURE!=='0'&&sm&&!(sm.cooledTurns>0)&&!p.rootedTurns){const near=(x,y)=>mp0.troughs.some(t=>!(t.refillTurns>0)&&Math.max(Math.abs(t.x-x),Math.abs(t.y-y))===1);if(!near(p.x,p.y)&&!(s.pendingBursts||[]).length){const d=path(s,(x,y)=>near(x,y),bad);if(d)return{type:'move',dx:d[0],dy:d[1]}}}
  if(process.env.SKILL==='1'){const q=NS.Skills.getStatus(s,E);if(q&&!q.reason){const T=q.aim.targets,d=mdist(T[0],p.x,p.y),bs=T.some(m=>m.isBoss);if(q.id==='chain'?(!T[0].isBoss&&(d>1||p.stamina>=6)):(T.length>=2||(bs&&p.stamina>=q.cost+3)))return{type:'skill'}}}
+ if(mp0.vigil&&mp0.vigil.on){const gs=ms.filter(m=>m.guest),far=m=>Math.min(...mp0.vigil.candles.filter(c=>c.lit).map(c=>Math.abs(c.x-m.x)+Math.abs(c.y-m.y)));const g=gs.sort((a,b)=>far(a)-far(b))[0];if(g){if(p.blade!=='silver')return{type:'swap_blade',blade:'silver'};if(mdist(g,p.x,p.y)>1){const d=path(s,(x,y)=>mdist(g,x,y)===1,bad);if(d)return{type:'move',dx:d[0],dy:d[1]}}else for(const[a,b]of D)if(E.monsterAt(s,p.x+a,p.y+b)===g)return{type:'move',dx:a,dy:b}}}
  const adj=ms.filter(m=>mdist(m,p.x,p.y)===1).sort((a,b)=>a.hp-b.hp);const boss=ms.find(m=>m.isBoss);
  const sl=ms.filter(m=>m.kind==='slinger'||m.kind==='bounty').sort((a,b)=>mdist(a,p.x,p.y)-mdist(b,p.x,p.y))[0];
  if(BOW&&!p.crossbowLoaded&&p.bolts&&!ms.some(m=>mdist(m,p.x,p.y)<=3&&m.awake))return{type:'crossbow'};
@@ -39,6 +40,7 @@ function act(s){if(COM>0)COM--;else if(stalled(s)){COM=60;COMS++;WIN=[]}const p=
  if(!ms.length&&(p.stamina<st.maxStamina&&BF(s)&&p.toxicity>0))return{type:'wait'};
  const R=mp0.strongroom;if(R&&!R.taken&&p.oils>0){if(p.y===R.y+1&&p.x>=R.x&&p.x<R.x+4)return{type:'move',dx:0,dy:-1};const g=path(s,(x,y)=>y===R.y+1&&x>=R.x&&x<R.x+4,bad);if(g)return{type:'move',dx:g[0],dy:g[1]}}
  const P=NS.Props&&wantProp(s,ms);if(P){if(mdist(P,p.x,p.y)===1)return{type:'move',dx:P.x-p.x,dy:P.y-p.y};const g=path(s,(x,y)=>Math.abs(x-P.x)+Math.abs(y-P.y)===1,bad);if(g)return{type:'move',dx:g[0],dy:g[1]}}
+ if(mp0.vigil&&mp0.vigil.on&&!ms.length)return{type:'wait'};
  const it=s.map.items.filter(i=>i.type!=='bolts'||(BOW&&(i.boltType&&i.boltType!=='normal'?p[i.boltType==='fire'?'boltsFire':'boltsBarbed']<9:p.bolts<10)));let d=it.length&&path(s,(x,y)=>it.some(i=>i.x===x&&i.y===y),bad);if(d)return{type:'move',dx:d[0],dy:d[1]};
  if(!BF(s)){if(s.map.tiles[p.y*s.map.width+p.x]===M.TILE.STAIRS)return{type:'stairs'};d=path(s,(x,y)=>s.map.tiles[y*s.map.width+x]===M.TILE.STAIRS)}
  else{const b=s.map.monsters.find(m=>m.isBoss);d=b&&path(s,(x,y)=>mdist(b,x,y)===1,bad)}
@@ -58,6 +60,7 @@ const f=s.floor,g=s.player.gear.length,l=s.player.level,po=s.player.potions;cons
 add(f,'turns',s.turns-t0);if(a.type==='potion')add(f,'potUsed',1);if(a.type==='skill')add(f,'skill',1);if(a.type==='fire')add(f,'fire',1);if(a.type==='crossbow')add(f,'bow',1);if(a.type==='swap_blade')add(f,'swap',1);
 if(s.player.gear.length>g)add(f,'gear',s.player.gear.length-g);add(f,'lv',s.player.level-l);for(const v of e.events)if(v.type==='player_hit')add(f,'dmg',v.amount);
 if(s.status==='dead')add(f,'dead',1);
+if(s.map.vigil&&!s.map.vigil.on&&s.story.vigil&&f===7&&!tried[s.seed+'v']){tried[s.seed+'v']=1;add('prop','vigil lit '+(s.story.rested||0),1)}
 if(s.floor!==f||s.status==='village'||s.status==='victory'){add(f,'n',1);add(f,'hpEnd',s.player.hp/s.player.maxHp);add(f,'pots',s.player.potions);add(f,'lvl',s.player.level)}}
 deep.push(s.floor);if(!['dead','victory'].includes(s.status))stuckRuns.push((process.env.PRE||'s')+'-'+i+' floor '+s.floor);gearN.push(s.player.gear.length);if(s.floor>=10||s.status==='victory'){setsF[s.player.gear.slice().sort().join()]=1}turnsEnd.push(s.turns);if(s.status==='victory'){win++;lvEnd.push(s.player.level)}}
 console.log('JSON'+JSON.stringify({stuck:stuckRuns,win,runs,deep,gearN,rooms,sets:Object.keys(setsF),by:F}));if(0)console.log('runs',runs,'win',win,'avg turns win/all',turnsEnd.reduce((a,b)=>a+b)/N|0,'lvl at win',(lvEnd.reduce((a,b)=>a+b,0)/lvEnd.length).toFixed(1),'levelups without perks',perkEmpty);

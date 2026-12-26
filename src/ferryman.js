@@ -850,6 +850,12 @@
       }
       if (!hasLivingFerryman(state)) continue;
       if (countSummonedDrowned(state) >= spec.maxSummons) continue;
+      // Diggers laid to rest at the Candle Vigil stay down (sites.js)
+      if (NS.Sites && NS.Sites.answersNoBell(state)) {
+        hooks.addLog(state, 'log.bell_unanswered', {}, 'good');
+        hooks.pushEvent(events, 'float_text', { x: b.x, y: b.y, textKey: 'canvas.at_rest', tone: 'good' });
+        continue;
+      }
 
       var sx = b.x;
       var sy = b.y;
@@ -1233,6 +1239,8 @@
 
   function onFerrymanPhase2(state, boss, events, hooks) {
     if (!boss || boss.kind !== 'ferryman' || boss.hp <= 0 || boss.phase === 2) return false;
+    // Paid what he is owed, he lets the water lie
+    if (state.story && state.story.farePaid) return false;
     if (boss.hp > Math.floor(boss.maxHp * Curses.getBossPhaseThreshold(state))) return false;
 
     var spec = Content.MONSTERS.ferryman;

@@ -1348,6 +1348,10 @@
           }
         );
       }
+      if (vInfo.fareCoins) {
+        els.villageBreakdown.innerHTML += '<div class="village-breakdown-route">' +
+          escapeHtml(t('village.breakdown_fare', { owed: vInfo.fareCoins })) + '</div>';
+      }
 
       if (vInfo.earnedUnlockId && els.villageUnlockBanner) {
         els.villageUnlockBanner.textContent = t('village.unlock_banner', {
@@ -2084,7 +2088,7 @@
         '<div class="perk-card-head"><span class="perk-key">[' + (offer.choices.length + 1) + ']</span></div>' +
         '<div class="perk-card-title">' + escapeHtml(t(base + '.leave')) + '</div></button>';
       showShrine(base, cards, offer.choices.length === 1);
-      if (offer.story) els.waypointStory.textContent = t(offer.story, offer.params);
+      els.waypointStory.textContent = t(offer.story || base + '.story', offer.params);
     }
 
     function buildStrongroomCards() {
