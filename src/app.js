@@ -2955,7 +2955,7 @@
         cursesJustUnlocked = false;
         houseJustUnlocked = false;
         var won = NS.Office.hasWon(state);
-        if (won && state.floor >= 12) houseJustUnlocked = !knowsHouse(NS.Storage.loadUnlocks());
+        if (won && state.floor >= 12 && !(state.story && state.story.trapdoor)) houseJustUnlocked = !knowsHouse(NS.Storage.loadUnlocks());
         if (won && state.floor >= 12) NS.Storage.grantUnlock(NS.Office.UNLOCK_ID);
         if (won && state.difficulty !== 'easy' && state.floor >= NS.Curses.CURSE_CONFIG.unlockFloor) {
           cursesJustUnlocked = !NS.Curses.isUnlocked();

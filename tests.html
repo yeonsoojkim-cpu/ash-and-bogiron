@@ -149,7 +149,7 @@
   <script>
     (function () {
       var summary = { total: 0, passed: 0, failed: 0, results: [] };
-      ['Core', 'Decor', 'Tutorial', 'Progress', 'Forest', 'Route', 'Sound', 'Skills', 'Records', 'Curses', 'Passives', 'Shrine2', 'Elites', 'Cutscenes', 'Omens', 'Touch', 'Strongroom', 'Visuals', 'Ledger', 'Walk', 'Stages'].forEach(function (name) {
+      ['Core', 'Decor', 'Tutorial', 'Progress', 'Forest', 'Route', 'Sound', 'Skills', 'Records', 'Curses', 'Passives', 'Shrine2', 'Elites', 'Cutscenes', 'Omens', 'Touch', 'Strongroom', 'Visuals', 'Ledger', 'Walk', 'Stages', 'Office'].forEach(function (name) {
         var s = window.AshBogiron['Tests' + name].runAllTests();
         summary.total += s.total;
         summary.passed += s.passed;
