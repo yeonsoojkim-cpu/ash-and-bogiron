@@ -276,14 +276,14 @@
     var fxSlider = document.getElementById('sound-fx');
     var volumeBars = [document.getElementById('volume-top'), document.getElementById('volume-title')];
 
+    var osMotionQuery = null; // live, so it is made only once
     function prefersReducedMotion() {
       if (visualSettings && visualSettings.reducedMotion) return true;
       try {
-        return !!(
-          typeof window !== 'undefined' &&
-          window.matchMedia &&
-          window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        );
+        if (!osMotionQuery && typeof window !== 'undefined' && window.matchMedia) {
+          osMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+        }
+        return !!(osMotionQuery && osMotionQuery.matches);
       } catch (err) {
         return false;
       }

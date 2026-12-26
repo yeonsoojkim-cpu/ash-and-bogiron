@@ -39,13 +39,17 @@
     return { x: Math.round(target.x), y: Math.round(target.y) };
   }
 
+  // Asked many times a frame: the browser's query object stays live, so it is made only once
+  var motionQuery = null;
+  var motionFrom = null;
   function osPrefersReducedMotion() {
     try {
-      return !!(
-        typeof root !== 'undefined' &&
-        root.matchMedia &&
-        root.matchMedia('(prefers-reduced-motion: reduce)').matches
-      );
+      if (typeof root === 'undefined' || !root.matchMedia) return false;
+      if (motionFrom !== root.matchMedia) {
+        motionQuery = root.matchMedia('(prefers-reduced-motion: reduce)');
+        motionFrom = root.matchMedia;
+      }
+      return !!(motionQuery && motionQuery.matches);
     } catch (err) {
       return false;
     }
@@ -162,6 +166,7 @@
     var GROUND_H = LOGICAL_H + GROUND_MARGIN * 2;
     var padTop = 0;
     var padBottom = 0;
+    var screenScale = 0; // screen pixels per map pixel, where a phone says so (0 = no limit)
     var groundLayer = null;
     var MASK_STEPS = 6; // light samples per tile side
     var lightMask = null; // small dark picture stretched smooth over the ground
@@ -203,9 +208,11 @@
         if (!g || !g.setTransform || !g.clearRect) return null;
         groundLayer = { canvas: c, ctx: g, map: null, turns: -1, scale: 0, time: 0, camX: 0, camY: 0 };
       }
-      if (groundLayer.canvas.width !== GROUND_W * backingScale || groundLayer.canvas.height !== GROUND_H * backingScale) {
-        groundLayer.canvas.width = GROUND_W * backingScale;
-        groundLayer.canvas.height = GROUND_H * backingScale;
+      var gw = Math.ceil(GROUND_W * backingScale);
+      var gh = Math.ceil(GROUND_H * backingScale);
+      if (groundLayer.canvas.width !== gw || groundLayer.canvas.height !== gh) {
+        groundLayer.canvas.width = gw;
+        groundLayer.canvas.height = gh;
         groundLayer.ctx.imageSmoothingEnabled = true;
         groundLayer.ctx.imageSmoothingQuality = 'high';
         groundLayer.map = null;
@@ -302,8 +309,19 @@
       var dpr = typeof root !== 'undefined' && root.devicePixelRatio ? root.devicePixelRatio : 1;
       var nextScale = S ? S.computeBackingScale(dpr) : Math.max(2, Math.min(3, Math.ceil(dpr * 1.5)));
       nextScale = Math.max(dpr > 1 ? 2 : 1, nextScale - scaleDrop);
-      var targetW = LOGICAL_W * nextScale;
-      var targetH = LOGICAL_H * nextScale;
+      // Pixels finer than the screen's own cannot be seen and only cost time and battery. A tile must stay a
+      // whole number of pixels, or thin seams show between tiles. Only worth it for a real saving: a scale
+      // just under a whole one draws slower than the whole one (measured on the Fold's inner screen size).
+      if (screenScale > 0) {
+        var fit = Math.ceil(screenScale * TILE_SIZE - 0.001) / TILE_SIZE;
+        if (fit <= nextScale * 0.9) nextScale = fit;
+      }
+      // The margin of the ground's offscreen copy must be whole pixels too
+      GROUND_MARGIN = Number.isInteger(32 * nextScale) ? 32 : TILE_SIZE;
+      GROUND_W = LOGICAL_W + GROUND_MARGIN * 2;
+      GROUND_H = LOGICAL_H + GROUND_MARGIN * 2;
+      var targetW = Math.round(LOGICAL_W * nextScale);
+      var targetH = Math.round(LOGICAL_H * nextScale);
       if (backingScale !== nextScale || canvas.width !== targetW || canvas.height !== targetH) {
         backingScale = nextScale;
         canvas.width = targetW;
@@ -7372,11 +7390,10 @@
     }
 
     // Phones choose their own view size (in map pixels); everything else keeps 864x528
-    function setView(w, h, top, bottom) {
+    function setView(w, h, top, bottom, pixels) {
+      screenScale = pixels > 0 ? pixels : 0;
       LOGICAL_W = NS.Renderer.LOGICAL_W = w;
       LOGICAL_H = NS.Renderer.LOGICAL_H = h;
-      GROUND_W = w + GROUND_MARGIN * 2;
-      GROUND_H = h + GROUND_MARGIN * 2;
       padTop = top || 0;
       padBottom = bottom || 0;
       cam.initialized = false;
@@ -7441,8 +7458,8 @@
         }
       }
 
-      var camX = view.camX + shakeX;
-      var camY = view.camY + shakeY;
+      var camX = toScreenPixel(view.camX + shakeX);
+      var camY = toScreenPixel(view.camY + shakeY);
 
       var areaId = getAreaId(map, state.floor);
       var isMarsh = areaId === 'drowned_marsh';
@@ -7610,8 +7627,8 @@
           layer.canvas,
           Math.round((layer.camX - camX - GROUND_MARGIN) * backingScale) / backingScale,
           Math.round((layer.camY - camY - GROUND_MARGIN) * backingScale) / backingScale,
-          GROUND_W,
-          GROUND_H
+          layer.canvas.width / backingScale,
+          layer.canvas.height / backingScale
         );
         ctx.imageSmoothingEnabled = true;
       }

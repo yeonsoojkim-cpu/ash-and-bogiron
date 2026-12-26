@@ -34,13 +34,17 @@
     toad_tongue: '255,96,150'
   };
 
+  // Asked many times a frame: the browser's query object stays live, so it is made only once
+  var motionQuery = null;
+  var motionFrom = null;
   function osPrefersReducedMotion() {
     try {
-      return !!(
-        typeof root !== 'undefined' &&
-        root.matchMedia &&
-        root.matchMedia('(prefers-reduced-motion: reduce)').matches
-      );
+      if (typeof root === 'undefined' || !root.matchMedia) return false;
+      if (motionFrom !== root.matchMedia) {
+        motionQuery = root.matchMedia('(prefers-reduced-motion: reduce)');
+        motionFrom = root.matchMedia;
+      }
+      return !!(motionQuery && motionQuery.matches);
     } catch (err) {
       return false;
     }

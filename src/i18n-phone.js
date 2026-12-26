@@ -55,10 +55,19 @@
       'phone.menu_effects': 'Effects: {mode}',
       'phone.menu_motion': 'Reduced motion: {state}',
       'phone.menu_zoom': 'Tile size: {size}',
-      'phone.menu_stick': 'Move stick: {side}',
+      'phone.menu_controls': 'Controls: {mode}',
+      'phone.menu_stick': 'Joystick side: {side}',
       'phone.stick_side_left': 'left',
       'phone.stick_side_right': 'right',
-      'phone.stick_side_off': 'off',
+      'phone.choose_title': 'How do you want to move?',
+      'phone.choose_note': 'You can change this, and the joystick\'s side, in the menu. Press and hold a monster to read about it in any mode.',
+      'phone.ctl_touch': 'Touch',
+      'phone.ctl_touch_desc': 'Tap a tile to step, strike or walk there.',
+      'phone.ctl_stick': 'Joystick',
+      'phone.ctl_stick_desc': 'Tilt the joystick to step or strike. Tapping the map never moves you.',
+      'phone.ctl_both': 'Both',
+      'phone.ctl_both_desc': 'Tap tiles or tilt the joystick, whichever suits the moment.',
+      'phone.tap_off': 'You move with the joystick. Change the controls in the menu.',
       'phone.stick_marked': 'That ground is marked for a blow. Let go and tilt again to step there anyway.',
       'phone.stick_aimed': 'Something is aiming along that line. Let go and tilt again to step there anyway.',
       'phone.stick_fire': 'Fire there. Let go and tilt again to step in anyway.',
@@ -122,10 +131,19 @@
       'phone.menu_effects': '화면 효과: {mode}',
       'phone.menu_motion': '움직임 줄이기: {state}',
       'phone.menu_zoom': '칸 크기: {size}',
-      'phone.menu_stick': '이동 스틱: {side}',
+      'phone.menu_controls': '조작: {mode}',
+      'phone.menu_stick': '스틱 위치: {side}',
       'phone.stick_side_left': '왼쪽',
       'phone.stick_side_right': '오른쪽',
-      'phone.stick_side_off': '끄기',
+      'phone.choose_title': '어떻게 움직일까요?',
+      'phone.choose_note': '조작 방식과 스틱 위치는 메뉴에서 바꿀 수 있어요. 어느 방식이든 괴물을 길게 누르면 살펴볼 수 있어요.',
+      'phone.ctl_touch': '터치',
+      'phone.ctl_touch_desc': '칸을 눌러 이동·공격하고, 먼 칸은 걸어가요.',
+      'phone.ctl_stick': '조이스틱',
+      'phone.ctl_stick_desc': '스틱을 밀어 이동·공격해요. 지도를 눌러도 움직이지 않아요.',
+      'phone.ctl_both': '둘 다',
+      'phone.ctl_both_desc': '칸 누르기와 스틱을 상황에 맞게 함께 써요.',
+      'phone.tap_off': '지금은 스틱으로 움직여요. 조작 방식은 메뉴에서 바꿀 수 있어요.',
       'phone.stick_marked': '곧 공격이 떨어질 자리예요. 그래도 가려면 스틱을 놓았다가 다시 미세요.',
       'phone.stick_aimed': '적이 겨누고 있는 줄이에요. 그래도 가려면 스틱을 놓았다가 다시 미세요.',
       'phone.stick_fire': '불이 붙은 자리예요. 그래도 가려면 스틱을 놓았다가 다시 미세요.',
@@ -165,7 +183,7 @@
       'levelup.subtitle': 'Tap a card, then tap it again to claim it.',
       'help.tab_hint': 'Tap a tab to switch.',
       'help.attack_banner': 'Tap an enemy next to you to attack it.',
-      'help.ctrl_move': 'Tap a tile: next to you is one step or a strike. Farther away you walk there on safe ground and stop when anything appears. With a foe in sight each tap is one step. Stick: one tilt is one step or strike, hold it to keep walking; it stops when a new foe appears or you are hurt. Move it or turn it off in the menu',
+      'help.ctrl_move': 'Tap a tile: next to you is one step or a strike. Farther away you walk there on safe ground and stop when anything appears. With a foe in sight each tap is one step. Joystick: one tilt is one step or strike, hold it to keep walking; it stops when a new foe appears or you are hurt. Choose Touch, Joystick or Both in the menu',
       'help.ctrl_wait': 'Wait: pass a turn (+stamina)',
       'help.ctrl_blades': 'Steel / Silver: change blade (1 turn)',
       'help.ctrl_potion': 'Potion: tap twice to drink (+HP, +Toxicity)',
@@ -257,7 +275,7 @@
       'levelup.subtitle': '카드를 누르고, 한 번 더 누르면 익힌다.',
       'help.tab_hint': '탭을 누르면 바뀌어요.',
       'help.attack_banner': '옆에 있는 적을 누르면 공격해요.',
-      'help.ctrl_move': '칸 누르기: 옆 칸은 한 걸음 이동 또는 공격. 먼 칸은 안전한 길로 걸어가고, 무언가 나타나면 멈춘다. 적이 보일 때는 한 번에 한 걸음. 스틱: 한 번 밀면 한 걸음 또는 공격, 밀고 있으면 계속 걷고, 새 적이 나타나거나 다치면 멈춘다. 메뉴에서 위치를 바꾸거나 끌 수 있다',
+      'help.ctrl_move': '칸 누르기: 옆 칸은 한 걸음 이동 또는 공격. 먼 칸은 안전한 길로 걸어가고, 무언가 나타나면 멈춘다. 적이 보일 때는 한 번에 한 걸음. 스틱: 한 번 밀면 한 걸음 또는 공격, 밀고 있으면 계속 걷고, 새 적이 나타나거나 다치면 멈춘다. 메뉴에서 터치·조이스틱·둘 다 가운데 고를 수 있다',
       'help.ctrl_wait': '대기: 1턴 쉬기 (기력 추가 회복)',
       'help.ctrl_blades': '강철검 / 은검: 검 교체 (1턴 소모)',
       'help.ctrl_potion': '물약: 두 번 누르면 마신다 (체력 회복, 독성 증가)',
@@ -335,12 +353,60 @@
   ['en', 'ko'].forEach(function (lang) {
     Object.assign(TOUCH[lang], StageText.PHONE[lang]);
   });
+  // Lines that name a way of moving the player has not chosen. 'both' needs none.
+  var BY_MODE = {
+    touch: {
+      en: {
+        'title.quick_keys': 'Tap next to you to step or strike · Tap far away to walk · Hold a monster to inspect it',
+        'help.ctrl_move': 'Tap a tile: next to you is one step or a strike. Farther away you walk there on safe ground and stop when anything appears. With a foe in sight each tap is one step. A joystick can be turned on in the menu',
+        'tut.step.0': 'Your shackles broke in the cell! Tap the glowing tile to walk there.'
+      },
+      ko: {
+        'title.quick_keys': '옆 칸을 누르면 이동·공격 · 먼 칸을 누르면 걸어가기 · 괴물을 길게 누르면 살피기',
+        'help.ctrl_move': '칸 누르기: 옆 칸은 한 걸음 이동 또는 공격. 먼 칸은 안전한 길로 걸어가고, 무언가 나타나면 멈춘다. 적이 보일 때는 한 번에 한 걸음. 메뉴에서 조이스틱을 켤 수 있다',
+        'tut.step.0': '감옥에서 족쇄가 풀렸어요! 반짝이는 칸을 눌러 걸어가 보세요.'
+      }
+    },
+    stick: {
+      en: {
+        'title.quick_keys': 'Tilt the joystick to step or strike · Hold it to keep walking · Hold a monster to inspect it',
+        'help.attack_banner': 'Tilt the joystick into an enemy next to you to attack it.',
+        'help.ctrl_move': 'Joystick: one tilt is one step or strike, hold it to keep walking; it stops when a new foe appears or you are hurt. Tapping the map does not move you; Touch or Both can be chosen in the menu',
+        'tut.step.0': 'Your shackles broke in the cell! Tilt the joystick to walk to the glowing tile.',
+        'tut.step.1': 'Walk up to the wolf, then tilt into it to attack. Steel is in hand; 2 hits will finish it.',
+        'tut.step.2_hit': 'A cursed Drowned One! Strike it once with your Steel blade and watch how weak the damage is.',
+        'tut.step.2_silver': 'Silver cuts cursed foes (drowned, wraith). Tilt into the Drowned One to finish it!',
+        'tut.step.6': 'The last gate is open! Walk to the stairs (▼), then tap Stairs to escape.',
+        'tut.hint.move_only': 'Tilt the joystick towards the glowing tile.',
+        'tut.hint.bump_wolf': 'Stand next to the wolf and tilt into it to attack!',
+        'tut.hint.bump_drowned': 'Stand next to the Drowned One and tilt into it to attack.',
+        'tut.complete.r1': 'Tilt into an enemy next to you to attack it'
+      },
+      ko: {
+        'title.quick_keys': '스틱을 밀면 이동·공격 · 밀고 있으면 계속 걷기 · 괴물을 길게 누르면 살피기',
+        'help.attack_banner': '옆에 있는 적 쪽으로 스틱을 밀면 공격해요.',
+        'help.ctrl_move': '조이스틱: 한 번 밀면 한 걸음 또는 공격, 밀고 있으면 계속 걷고, 새 적이 나타나거나 다치면 멈춘다. 지도를 눌러도 움직이지 않으며, 메뉴에서 터치나 둘 다를 고를 수 있다',
+        'tut.step.0': '감옥에서 족쇄가 풀렸어요! 스틱을 밀어 반짝이는 칸까지 걸어가 보세요.',
+        'tut.step.1': '늑대 옆까지 걸어간 뒤 늑대 쪽으로 스틱을 밀면 공격해요. 강철검을 들고 있으니 2번 때리면 쓰러져요.',
+        'tut.step.2_hit': '저주받은 익사체예요! 일단 강철검으로 한 번 때리고 피해가 얼마나 약한지 확인해 보세요.',
+        'tut.step.2_silver': '은검은 저주받은 적(익사체·망령)에게 강해요. 익사체 쪽으로 스틱을 밀어 마무리해 보세요!',
+        'tut.step.6': '마지막 문이 열렸어요! 계단(▼)까지 걸어간 뒤 계단 단추를 누르면 탈옥 성공이에요.',
+        'tut.hint.move_only': '반짝이는 칸 쪽으로 스틱을 밀어 보세요.',
+        'tut.hint.bump_wolf': '늑대 바로 옆에 서서 늑대 쪽으로 스틱을 밀면 공격해요!',
+        'tut.hint.bump_drowned': '익사체 바로 옆에 서서 익사체 쪽으로 스틱을 밀면 공격해요.',
+        'tut.complete.r1': '옆에 있는 적 쪽으로 스틱을 밀면 공격해요'
+      }
+    }
+  };
+  var mode = 'both';
 
   // " [2]", "[Q] ", " [Esc]" and so on. Slot names such as "[Cloak]" are longer and stay.
   var KEY_CAP = / ?\[(?:[0-9A-Z?]|Esc|Enter)\]/g;
   var cache = {};
 
   function adapt(lang, key, text) {
+    var own = BY_MODE[mode] && BY_MODE[mode][lang];
+    if (own && Object.prototype.hasOwnProperty.call(own, key)) return own[key];
     if (TOUCH[lang] && Object.prototype.hasOwnProperty.call(TOUCH[lang], key)) return TOUCH[lang][key];
     var id = lang + key;
     if (cache[id] === undefined) {
@@ -358,6 +424,10 @@
 
   NS.PhoneText = {
     TOUCH: TOUCH,
+    BY_MODE: BY_MODE,
+    mode: function (m) {
+      mode = m;
+    },
     adapt: adapt,
     // Phone wording on or off for the whole game
     use: function (on) {

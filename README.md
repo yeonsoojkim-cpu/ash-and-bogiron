@@ -118,6 +118,7 @@ On the way down you pass the village's own notice—honest work, paying silver f
 
 The same page switches to a phone layout when the main pointer is a finger. `?phone=1` or `?phone=0` in the address forces it on or off for one visit. Portrait and landscape both work; portrait shows more of the dungeon and keeps every action under one thumb. The layout follows the space available, not the phone model, so folding, rotating or splitting the screen rearranges it at once and never spends a turn.
 
+- **Controls**: on the first visit (and once for earlier players) the phone asks: **Touch** (tap tiles), **Joystick**, or **Both**. Change it, and the joystick's side, in the menu. With Joystick alone a tap on the map never moves you.
 - **Tap a tile next to you**: step, or strike the monster there.
 - **Tap a tile farther away**: walk there by a safe route while no monster is in sight. The walk stops when something appears and never enters a tile in visible danger. With a monster in sight, a far tap takes one safe step.
 - **Press and hold a monster**, or tap **Inspect**: the look line. Costs no turn.
