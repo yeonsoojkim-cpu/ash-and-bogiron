@@ -27,7 +27,7 @@
     var out = [];
     for (var g = 0; g < Content.GEAR.length; g++) {
       var def = Content.GEAR[g];
-      if (!def.marshOnly && !def.forestOnly && !owned[def.id] && !spawned[def.id]) {
+      if (!def.marshOnly && !def.forestOnly && !def.officeOnly && !owned[def.id] && !spawned[def.id]) {
         out.push(def);
       }
     }

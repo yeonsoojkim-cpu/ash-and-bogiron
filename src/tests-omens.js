@@ -225,7 +225,7 @@
       }
     },
     {
-      name: 'Look: blows to die match real fights for all 13 monsters, with armour, Easy, Stubborn and elites',
+      name: 'Look: blows to die match real fights for all monsters, with armour, Easy, Stubborn and elites',
       run: function () {
         Object.keys(Content.MONSTERS).forEach(function (kind) {
           for (var v = 0; v < 5; v++) {
@@ -245,6 +245,7 @@
               s.pendingFloods = [];
               if (m.bellCooldown !== undefined) m.bellCooldown = 9;
               p.potions = 0;
+              if (kind === 'copyist') m.pinnedTurns = 2; // would rather walk away
               Engine.stepTurn(s, { type: 'swap_blade', blade: p.blade === 'steel' ? 'silver' : 'steel' }).events.forEach(function (e) {
                 if (e.type === 'player_hit' && e.kind !== 'fire') blows++;
               });

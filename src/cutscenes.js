@@ -1,22 +1,27 @@
 (function (root) {
   'use strict';
 
-  // Story cut panels at run start (Floor 1) and stage transitions (Floors 6, 10, 12).
+  // Story cut panels at run start (Floor 1), stage transitions (Floors 6, 10, 12, 15), the trapdoor
+  // under the forge and the Bailiff's half-way turn.
   // Pure rules & data only — no DOM, no RNG usage, never blocks headless Engine turns.
   var NS = (root.AshBogiron = root.AshBogiron || {});
 
-  var STAGES = ['act1_start', 'act2_marsh', 'act3_forest', 'act4_forge'];
+  var STAGES = ['act1_start', 'act2_marsh', 'act3_forest', 'act4_forge', 'trapdoor', 'audit', 'audit_turn'];
   var STAGE_FLOORS = {
     act1_start: 1,
     act2_marsh: 6,
     act3_forest: 10,
-    act4_forge: 12
+    act4_forge: 12,
+    trapdoor: 12,
+    audit: 15,
+    audit_turn: 15
   };
   var FLOOR_TO_STAGE = {
     1: 'act1_start',
     6: 'act2_marsh',
     10: 'act3_forest',
-    12: 'act4_forge'
+    12: 'act4_forge',
+    15: 'audit'
   };
   var KITS = ['prisoner', 'swordsman', 'firekeeper', 'crossbowman'];
 
@@ -26,7 +31,8 @@
     firekeeper: 'assets/portraits/firekeeper.jpg',
     crossbowman: 'assets/portraits/rogue.jpg',
     ferryman: 'assets/portraits/ferryman.jpg',
-    smith: 'assets/portraits/smith.jpg'
+    smith: 'assets/portraits/smith.jpg',
+    bailiff: 'assets/portraits/bailiff.jpg'
   };
 
   // The Floor 1 opening is a three-scene intro, two beats each. Later stages stay single panels.
@@ -48,7 +54,8 @@
     shrine: 'assets/intros/firekeeper_past.webp',
     bridge: 'assets/intros/rogue_past.webp',
     contract: 'assets/intros/iron_contract.webp',
-    descent: 'assets/intros/keep_descent.webp'
+    descent: 'assets/intros/keep_descent.webp',
+    trapdoor: 'assets/intros/act4_trapdoor.webp'
   };
 
   function has(obj, key) {
@@ -154,6 +161,11 @@
     }
     var floor = typeof floorOverride === 'number' ? floorOverride : state.floor;
     var stageId = getStageForFloor(floor);
+    if (state.map && state.map.office && state.map.office.green) stageId = 'audit_turn';
+    if (state.status === 'prop' && NS.Props) {
+      var prop = NS.Props.pending(state);
+      if (prop && prop.kind === 'trapdoor') stageId = 'trapdoor';
+    }
     if (!stageId) return null;
     if (hasSeen(state, stageId)) return null;
     // Do not pop the Floor 1 opening monologue when resuming a legacy save already mid-floor
@@ -232,6 +244,37 @@
           role: 'player'
         }
       ];
+    } else {
+      var hero = function (lineKey) {
+        return { speaker: kit, speakerKey: playerSpeakerKey, portrait: playerPortrait, portraitKey: playerSpeakerKey, lineKey: lineKey, role: 'player' };
+      };
+      var bailiff = function (lineKey) {
+        return { speaker: 'bailiff', speakerKey: 'cutscene.speaker.bailiff', portrait: getPortraitUrl('bailiff'), lineKey: lineKey, role: 'boss' };
+      };
+      if (stageId === 'audit') {
+        beats = [bailiff('cutscene.audit.bailiff.0'), bailiff('cutscene.audit.bailiff.1'), hero('cutscene.audit.' + kit)];
+      } else if (stageId === 'audit_turn') {
+        beats = [hero('cutscene.audit_turn.hero'), bailiff('cutscene.audit_turn.bailiff')];
+      } else {
+        var narrator = hero('cutscene.trapdoor.narrator');
+        narrator.speakerKey = 'cutscene.speaker.narrator';
+        narrator.role = 'narrator';
+        beats = [narrator, hero('cutscene.trapdoor.' + kit)];
+        scenes = [{
+          id: 'trapdoor',
+          index: 0,
+          titleKey: 'cutscene.trapdoor.title',
+          placeKey: 'cutscene.trapdoor.place',
+          backdrop: 'trapdoor',
+          backdropImage: getBackdropImage(kit, 'trapdoor', 'trapdoor'),
+          heroInPainting: false,
+          beats: beats
+        }];
+      }
+      beats.forEach(function (b, i) {
+        b.index = i;
+        b.scene = 0;
+      });
     }
 
     return {

@@ -27,6 +27,8 @@
   var Themes = NS.Themes || (typeof require === 'function' ? require('./themes.js') : null);
   if (!NS.Curios && typeof require === 'function') require('./curios.js');
   var Camp = NS.Camp || (typeof require === 'function' ? require('./camp.js') : null);
+  var Office = NS.Office || (typeof require === 'function' ? require('./office.js') : null);
+  var Bailiff = NS.Bailiff || (typeof require === 'function' ? require('./bailiff.js') : null);
   var Ledger = NS.Ledger || (typeof require === 'function' ? require('./ledger.js') : null);
   var I18n = NS.I18n || (typeof require === 'function' ? require('./i18n.js') : null);
 
@@ -52,6 +54,8 @@
   function getAreas(state, areasOverride) {
     if (areasOverride && areasOverride.length) return areasOverride;
     if (state && state.areas && state.areas.length) return state.areas;
+    // Act IV is part of the run once its trapdoor has been opened
+    if (state && state.story && state.story.trapdoor) return Content.ALL_AREAS;
     return Content.AREAS;
   }
 
@@ -390,6 +394,8 @@
     var damage;
     if (effective) {
       damage = raw + (oilActive ? stats.oilDamage : 0);
+    } else if (Office.isWaxed(monster) && player.blade === 'steel') {
+      damage = Math.max(1, Math.floor((raw + (oilActive ? stats.oilDamage : 0)) * Office.CONFIG.wax.steelShare));
     } else {
       damage = Math.max(1, Math.floor(raw * 0.35)) + (oilActive ? Math.floor(stats.oilDamage * 0.5) : 0);
     }
@@ -399,9 +405,11 @@
     if (Smith && monster.kind === 'smith') {
       damage = Smith.modifySmithDamage(damage, monster, { isMelee: true, effective: effective });
     }
+    damage = Office.modifyDamage(state, damage, monster, { blade: player.blade });
     damage = Math.max(1, damage - Elites.getArmorBonus(monster));
     return {
       damage: damage,
+      blade: player.blade,
       effective: effective,
       oilActive: oilActive,
       emberMarkActive: emberMarkActive,
@@ -449,6 +457,9 @@
           runSeed: state.seed
         });
       }
+    }
+    if (!map && area && area.id === 'counting_house') {
+      map = Office.generateFloor(floorRng, floor, { kit: state.kit });
     }
     if (!map) {
       var isBossFloor = area ? !!(area.bossKind && floor === area.lastFloor) : floor === MAX_FLOOR;
@@ -579,7 +590,7 @@
         gear: [],
         perks: []
       },
-      story: {}, // what the stages remember (sites.js)
+      story: options.trapdoor ? { trapdoorKnown: true } : {}, // what the stages remember (sites.js)
       map: null,
       visible: null,
       distMap: null
@@ -710,6 +721,7 @@
 
   function cancelSlingerAimOnDamage(state, monster, events) {
     if (monster.kind === 'captain') Camp.onCaptainHurt(state, monster, events, getMarshHooks());
+    if (monster.kind === 'copyist') Office.onCopyistHurt(state, monster, events, getMarshHooks());
     if (!monster || monster.kind !== 'slinger' || !monster.aim) return;
     clearSlingerAim(state, monster);
     addLog(state, 'log.slinger_aim_cancelled', monsterParams(monster), 'info');
@@ -812,6 +824,7 @@
     if (shooter.kind === 'toad') return spec.tongueDamage;
     if (shooter.kind === 'ferryman') return spec.hookDamage;
     if (shooter.kind === 'bounty') return spec.boltDamage;
+    if (shooter.kind === 'bailiff') return spec.boltDamage;
     if (shooter.kind === 'smith') return Content.FOREST_CONFIG.smithShackleDamage;
     return shooter.atk;
   }
@@ -1008,6 +1021,7 @@
     });
     if (grantXp) payEliteCoins(state, monster);
     if (grantXp) Themes.onKill(state, monster, events, getMarshHooks());
+    Office.onMonsterGone(state, monster);
     if (monster.kind === 'captain') Camp.onCaptainDeath(state, monster, getMarshHooks());
 
     if (monster.isBoss) {
@@ -1020,6 +1034,10 @@
       var curArea = getCurrentArea(state);
       var unlockedList = Array.isArray(state.unlocked) ? state.unlocked : [];
 
+      if (monster.kind === 'bailiff') {
+        Bailiff.onDeath(state, monster, events, getMarshHooks());
+        return;
+      }
       if (curArea && curArea.finalVictory) {
         if (monster.kind === 'smith' && Smith) {
           Smith.clearSmithEffectsOnDeath(state);
@@ -1034,42 +1052,12 @@
           state.player.rootedTurns = 0;
           if (state.map && state.map.gas) state.map.gas.fill(0);
         }
-        var bossBaseCoins = typeof curArea.bossCoins === 'number' ? curArea.bossCoins : 60;
-        var fKillCoins = state.areaKills || 0;
-        var fPeltCoins = Themes.sellPelts(state);
-        var fTotalEarned = bossBaseCoins + fKillCoins + fPeltCoins;
-        state.player.coins = (state.player.coins || 0) + fTotalEarned;
-
-        var fUnlockId = curArea.unlockId || null;
-        var fEarnedUnlockId =
-          fUnlockId && unlockedList.indexOf(fUnlockId) === -1 ? fUnlockId : null;
-
-        state.victoryAreaId = curArea.id;
-        state.victoryPayout = {
-          baseCoins: bossBaseCoins,
-          killCoins: fKillCoins,
-          peltCoins: fPeltCoins,
-          totalEarned: fTotalEarned,
-          areaUnlockId: fUnlockId,
-          earnedUnlockId: fEarnedUnlockId
-        };
-        state.status = 'victory';
-        var finalDefeatKey =
-          monster.kind === 'smith'
-            ? 'log.smith_defeated'
-            : monster.kind === 'ferryman'
-              ? 'log.ferryman_defeated'
-              : 'log.boss_defeated';
-        addLog(state, finalDefeatKey, monsterParams(monster), 'victory');
-        if (monster.kind === 'boss') {
-          addLog(state, 'log.boss_defeated_after', {}, 'story');
+        if (monster.kind === 'smith' && state.story.trapdoorKnown) {
+          addLog(state, 'log.smith_defeated', monsterParams(monster), 'victory');
+          Office.openTrapdoor(state, monster.x, monster.y, events, getMarshHooks());
+          return;
         }
-        pushEvent(events, 'victory', {
-          areaId: curArea.id,
-          floor: state.floor,
-          bossKind: monster.kind,
-          payout: state.victoryPayout
-        });
+        finishRun(state, monster.kind, events, monster);
         return;
       }
 
@@ -1146,6 +1134,49 @@
     }
   }
 
+  // The last boss of the way chosen is dead: pay out and end the run
+  function finishRun(state, bossKind, events, monster) {
+    var area = getCurrentArea(state);
+    var unlockedList = Array.isArray(state.unlocked) ? state.unlocked : [];
+    var bossBaseCoins = typeof area.bossCoins === 'number' ? area.bossCoins : 60;
+    var fKillCoins = state.areaKills || 0;
+    var fPeltCoins = Themes.sellPelts(state);
+    var fTotalEarned = bossBaseCoins + fKillCoins + fPeltCoins;
+    state.player.coins = (state.player.coins || 0) + fTotalEarned;
+
+    var fUnlockId = area.unlockId || null;
+    var fEarnedUnlockId =
+      fUnlockId && unlockedList.indexOf(fUnlockId) === -1 ? fUnlockId : null;
+
+    state.victoryAreaId = area.id;
+    state.victoryPayout = {
+      baseCoins: bossBaseCoins,
+      killCoins: fKillCoins,
+      peltCoins: fPeltCoins,
+      totalEarned: fTotalEarned,
+      areaUnlockId: fUnlockId,
+      earnedUnlockId: fEarnedUnlockId
+    };
+    state.status = 'victory';
+    // Whoever fell before a last choice has already been named in the log
+    if (monster) {
+      var finalDefeatKey =
+        bossKind === 'smith'
+          ? 'log.smith_defeated'
+          : bossKind === 'ferryman'
+            ? 'log.ferryman_defeated'
+            : 'log.boss_defeated';
+      addLog(state, finalDefeatKey, monsterParams(monster), 'victory');
+      if (bossKind === 'boss') addLog(state, 'log.boss_defeated_after', {}, 'story');
+    }
+    pushEvent(events, 'victory', {
+      areaId: area.id,
+      floor: state.floor,
+      bossKind: bossKind,
+      payout: state.victoryPayout
+    });
+  }
+
   function giveContractGift(state) {
     var gift = Content.REWARD_GIFTS[state.contract.rewardIndex];
     var p = state.player;
@@ -1219,6 +1250,7 @@
     state.status = 'playing';
     addLog(state, 'log.perk_learned', { perkId: perk.id }, 'level');
     recomputeFov(state);
+    Props.reopen(state);
     return { ok: true, perk: perk };
   }
 
@@ -1227,6 +1259,10 @@
     if (monster.phase === 2) return;
     if (monster.kind === 'ferryman' && Ferryman) {
       Ferryman.onFerrymanPhase2(state, monster, events, getMarshHooks());
+      return;
+    }
+    if (monster.kind === 'bailiff') {
+      Bailiff.onPhase2(state, monster, events, getMarshHooks());
       return;
     }
     if (monster.kind === 'smith' && Smith) {
@@ -1252,6 +1288,7 @@
     if (calc.emberMarkActive) monster.emberMarkTurns = 0;
     if (calc.turningBladeActive) delete player.swapBonusTurns;
     Passives.consumeMeleeBrace(state);
+    Office.onBladeLanded(state, monster, calc.blade);
     if (calc.oilActive) {
       player.oilCharges[player.blade] = Math.max(0, player.oilCharges[player.blade] - 1);
     }
@@ -1289,6 +1326,8 @@
     if (opts && opts.damageMult) {
       calc.damage = Math.max(1, Math.round(calc.damage * opts.damageMult));
     }
+    var recBlade = monster.category === 'cursed' ? 'silver' : 'steel';
+    var waxBefore = monster.wax || 0;
     spendMeleeBonuses(state, monster, calc);
     monster.hp = Math.max(0, monster.hp - calc.damage);
     monster.awake = true;
@@ -1308,7 +1347,6 @@
       addLog(state, 'log.oil_worn_off', { bladeKey: player.blade }, 'info');
     }
 
-    var recBlade = monster.category === 'cursed' ? 'silver' : 'steel';
     var recKey = recBlade === 'silver' ? '2' : '1';
     var hitParams = monsterParams(monster);
     hitParams.bladeKey = player.blade;
@@ -1352,6 +1390,7 @@
       handleMonsterDeath(state, monster, events, { source: 'melee' });
       return;
     }
+    Office.afterStrike(state, monster, waxBefore, calc.blade, events, getMarshHooks());
 
     cancelSlingerAimOnDamage(state, monster, events);
     checkBossPhase2(state, monster, events);
@@ -1589,6 +1628,20 @@
     );
   }
 
+  // Paper shelves are walls to the flame: the ones it is stopped by catch fire
+  function getLickedShelves(state) {
+    var map = state.map;
+    var p = state.player;
+    var stats = getStats(p);
+    var out = [];
+    computeFireTiles(p.x, p.y, p.facing.dx, p.facing.dy, stats.fireRange, stats.fireWide, function (tx, ty) {
+      if (!MapGen.inBounds(tx, ty, map.width, map.height)) return true;
+      if (Office.isPaperWall(state, tx, ty)) out.push({ x: tx, y: ty });
+      return map.tiles[MapGen.idx(tx, ty, map.width)] === MapGen.TILE.WALL;
+    });
+    return out;
+  }
+
   function getFirePreviewForPerk(player, perkId) {
     var simPerks = player.perks.slice();
     if (perkId && simPerks.indexOf(perkId) === -1) {
@@ -1650,8 +1703,10 @@
       });
     }
 
+    var shelves = getLickedShelves(state);
+    if (state.map.office) Office.onFire(state, cone.concat(shelves), events, getMarshHooks());
     if (cone.length === 0) {
-      addLog(state, 'log.fire_wall', {}, 'warn');
+      if (!shelves.length) addLog(state, 'log.fire_wall', {}, 'warn');
       return true;
     }
 
@@ -1680,6 +1735,13 @@
     );
     if (burnTurns > 0) burnTurns += Passives.getExtraBurnTurns(state);
     var hasEmberMark = hasPerk(player, 'ember_mark');
+    if (opts.ring && state.map.office) {
+      var around = [];
+      for (var oy = -opts.ring; oy <= opts.ring; oy++) {
+        for (var ox = -opts.ring; ox <= opts.ring; ox++) around.push({ x: player.x + ox, y: player.y + oy });
+      }
+      Office.onFire(state, around, events, getMarshHooks());
+    }
     var hitCount = 0;
     var hitIds = {};
     for (var i = 0; i < cone.length; i++) {
@@ -1715,6 +1777,8 @@
       if (Smith && m.kind === 'smith') {
         fireDmg = Smith.modifySmithDamage(fireDmg, m, { isFire: true });
       }
+      Office.meltWax(state, m, events, getMarshHooks());
+      fireDmg = Office.modifyDamage(state, fireDmg, m, { fire: true });
       m.hp = Math.max(0, m.hp - fireDmg);
       m.awake = true;
       var fp = monsterParams(m);
@@ -1906,7 +1970,11 @@
       var ty = line ? line[step - 1].y : player.y + dy * step;
       if (!MapGen.inBounds(tx, ty, map.width, map.height)) break;
       var bTile = map.tiles[MapGen.idx(tx, ty, map.width)];
-      if (bTile === MapGen.TILE.WALL || bTile === MapGen.TILE.POST || bTile === MapGen.TILE.TROUGH) break;
+      if (bTile === MapGen.TILE.WALL || bTile === MapGen.TILE.POST || bTile === MapGen.TILE.TROUGH) {
+        // The bolt sticks in whatever stopped it
+        if (firedBolt === 'fire' && map.office) Office.igniteAt(state, tx, ty, events, getMarshHooks());
+        break;
+      }
 
       var pt = { x: tx, y: ty };
       pathTiles.push(pt);
@@ -2009,6 +2077,8 @@
     if (Smith && hitMonster.kind === 'smith') {
       dmg = Smith.modifySmithDamage(dmg, hitMonster, { isFire: false });
     }
+    if (firedBolt === 'fire') Office.meltWax(state, hitMonster, events, getMarshHooks());
+    dmg = Office.modifyDamage(state, dmg, hitMonster, { fire: firedBolt === 'fire' });
     dmg = Math.max(1, dmg - Elites.getArmorBonus(hitMonster));
     hitMonster.hp = Math.max(0, hitMonster.hp - dmg);
     hitMonster.awake = true;
@@ -3149,6 +3219,7 @@
       return false;
     }
     monster.burnTurns -= 1;
+    Office.meltWax(state, monster, events, getMarshHooks());
     monster.hp = Math.max(0, monster.hp - BURN_DAMAGE);
     monster.awake = true;
 
@@ -3232,6 +3303,8 @@
         setAim: setSlingerAim,
         clearAim: clearSlingerAim,
         act: singleMonsterAction,
+        descend: descend,
+        finishRun: finishRun,
         traceAimedShot: traceAimedShot,
         getAimedShotDamage: getAimedShotDamage
       };
@@ -3277,6 +3350,8 @@
       if (state.status !== 'playing' || monster.hp <= 0) return;
     }
 
+    if (Office.losesTurn(monster)) return;
+
     var isPinned = (monster.pinnedTurns || 0) > 0;
     if (isPinned) {
       monster.pinnedTurns -= 1;
@@ -3312,6 +3387,10 @@
         }
         return;
       }
+      if (monster.kind === 'bailiff') {
+        Bailiff.act(state, monster, events, isPinned, getMarshHooks());
+        return;
+      }
       bossAct(state, monster, events, isPinned);
       return;
     }
@@ -3332,6 +3411,8 @@
       Sites.guestAct(state, monster, events, isPinned, getMarshHooks());
     } else if (monster.kind === 'captain') {
       Camp.captainAct(state, monster, events, isPinned, getMarshHooks());
+    } else if (Office.act(state, monster, events, isPinned, getMarshHooks())) {
+      // copyists, pressmen and seal-bearers
     } else if (monster.kind === 'slinger') {
       slingerAct(state, monster, events, isPinned);
     } else if (monster.kind === 'leech' && MarshRules) {
@@ -3452,8 +3533,10 @@
     var wasBurning = ForestRules ? ForestRules.snapshotBurningTiles(map) : null;
 
     if (choosing) {
+      var floorBefore = state.floor;
       if (!Props.choose(state, action.index, events, getMarshHooks())) return { acted: false, events: events };
       acted = true;
+      descended = state.floor !== floorBefore;
     } else if (action.type === 'move') {
       var dx = action.dx || 0;
       var dy = action.dy || 0;
@@ -3485,6 +3568,7 @@
           if (turnCost > 1) {
             addLog(state, 'log.wade_deep_water', {}, 'info');
           }
+          turnCost = Math.max(turnCost, Office.onPlayerStep(state, events, getMarshHooks()));
           pickupItemIfPresent(state, events);
           if (ForestRules) {
             ForestRules.scatterAshPileAt(state, nx, ny, 'step', events, getMarshHooks());
@@ -3623,31 +3707,9 @@
           return { acted: false, events: events };
         }
       } else {
-        Ledger.onFloorLeave(state);
-        Camp.onLeaveFloor(state, addLog);
-        state.floor += 1;
-        state.pendingRoots = [];
-        state.pendingAims = [];
-        state.pendingBursts = [];
-        state.pendingFloods = [];
-        state.pendingBells = [];
-        player.rootedTurns = 0;
-        state.map = buildFloorForState(state, state.floor);
-        player.x = state.map.startPos.x;
-        player.y = state.map.startPos.y;
+        descend(state, events);
         acted = true;
         descended = true;
-        var noteKey = state.floor - 1 < Content.FLOOR_NOTES.length
-          ? 'floor.note.' + (state.floor - 1)
-          : 'floor.note.default';
-        addLog(state, noteKey, {}, 'story');
-        pushEvent(events, 'descend', { floor: state.floor });
-        var waypointApi = NS.Waypoint || Waypoint;
-        if (waypointApi && waypointApi.shouldTriggerWaypoint(state)) {
-          waypointApi.openWaypoint(state);
-          pushEvent(events, 'waypoint_open', { floor: state.floor });
-        }
-        enterFloor(state);
       }
     }
 
@@ -3678,6 +3740,7 @@
           }
           state.map.monsters = aliveAfterFire;
         }
+        Office.endOfTurn(state, events, getMarshHooks());
         // Wet/soaked turns count down after end-of-turn fire unless still standing in the cistern
         if (
           state.status === 'playing' &&
@@ -3713,6 +3776,33 @@
     return { acted: true, events: events };
   }
 
+  // Down one floor, on foot
+  function descend(state, events) {
+    Ledger.onFloorLeave(state);
+    Camp.onLeaveFloor(state, addLog);
+    state.floor += 1;
+    state.pendingRoots = [];
+    state.pendingAims = [];
+    state.pendingBursts = [];
+    state.pendingFloods = [];
+    state.pendingBells = [];
+    state.player.rootedTurns = 0;
+    state.map = buildFloorForState(state, state.floor);
+    state.player.x = state.map.startPos.x;
+    state.player.y = state.map.startPos.y;
+    var noteKey = state.floor - 1 < Content.FLOOR_NOTES.length
+      ? 'floor.note.' + (state.floor - 1)
+      : 'floor.note.default';
+    addLog(state, noteKey, {}, 'story');
+    pushEvent(events, 'descend', { floor: state.floor });
+    var waypointApi = NS.Waypoint || Waypoint;
+    if (waypointApi && waypointApi.shouldTriggerWaypoint(state)) {
+      waypointApi.openWaypoint(state);
+      pushEvent(events, 'waypoint_open', { floor: state.floor });
+    }
+    enterFloor(state);
+  }
+
   function normalizeKitId(kitId) {
     return kitId === 'swordsman' || kitId === 'firekeeper' || kitId === 'crossbowman' ? kitId : 'prisoner';
   }
@@ -3727,6 +3817,7 @@
     if (state.map.strongroom) addLog(state, 'log.strongroom_here', {}, 'story');
     Sites.onEnter(state, addLog);
     Camp.onEnter(state, addLog);
+    Office.onEnter(state, addLog);
     Ledger.onFloorEnter(state);
     if (Shrine2.shouldOfferShrine2(state)) Shrine2.openShrine2(state);
   }

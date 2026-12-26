@@ -100,6 +100,19 @@
     }
   ];
 
+  // Act IV lies under the forge. It belongs to a run only once its trapdoor is open (engine.getAreas)
+  var HOUSE_AREA = {
+    id: 'counting_house',
+    index: 3,
+    firstFloor: 13,
+    lastFloor: 15,
+    bossKind: 'bailiff',
+    bossCoins: 120, // the Smith's 80 and the Bailiff's own purse
+    unlockId: null,
+    finalVictory: true
+  };
+  var ALL_AREAS = AREAS.concat([HOUSE_AREA]);
+
   var SHOP = [
     {
       id: 'inn_rest',
@@ -197,7 +210,10 @@
     'Floor 9: The Ferry Crossing. Mooring posts jut from black channels where an iron bell waits.',
     'Floor 10: The Ash Forest. Charred trunks stand over knee-high dry grass; grey embers drift in the dusk.',
     'Floor 11: Deeper into the burn. Fresh boot-prints cross the ash—the crown\'s bounty hunters are out.',
-    'Floor 12: The Forge Clearing. Four water troughs ring a glowing anvil where the Shackle Smith waits.'
+    'Floor 12: The Forge Clearing. Four water troughs ring a glowing anvil where the Shackle Smith waits.',
+    'Floor 13: The Filing Vaults. Every village, every tree, and every unpaid ferry ride sits here in triplicate.',
+    'Floor 14: The Wax Foundry. A chute from the bog feeds iron filings straight into the boiling black tallow. Somebody borrowed the seal without reading the post.',
+    'Floor 15: The Audit Desk. One lamp, one desk, one chair, and three hundred villages in four stacks.'
   ];
 
   // Tunable Ash Forest & Shackle Smith numbers (all in one place)
@@ -426,6 +442,64 @@
       keep: ['order', 'orderCooldown', 'lastOrder', 'greeted'],
       look: { bg: '#3a2408', fg: '#ffd98a', arrow: '#ffb347', standIn: 'bounty' },
       desc: 'Leads the hunters. Calls an order one turn before it is carried out; a blow cuts it short.'
+    },
+    copyist: {
+      kind: 'copyist',
+      name: 'Copyist',
+      category: 'cursed',
+      glyph: 'Y',
+      hp: 24,
+      atk: 11,
+      speed: 100,
+      xp: 45,
+      keep: ['order', 'sealCooldown'],
+      look: { bg: '#2c2a22', fg: '#e8dcb0', arrow: '#d8c68a', standIn: 'wraith' },
+      desc: 'Backline clerk. Keeps away and stamps a wax seal on an ally one turn after raising the stamp; a blow cuts it short.'
+    },
+    pressman: {
+      kind: 'pressman',
+      name: 'Pressman',
+      category: 'human',
+      glyph: 'P',
+      hp: 42,
+      atk: 18,
+      slamDamage: 22,
+      speed: 100,
+      xp: 60,
+      keep: ['slamCooldown'],
+      look: { bg: '#2a1c18', fg: '#f0b48a', arrow: '#e08a5a', standIn: 'bounty' },
+      desc: 'Sturdy enforcer with an iron hand-stamp. Marks one tile, slams it a turn later and leaves an ink spill.'
+    },
+    seal_bearer: {
+      kind: 'seal_bearer',
+      name: 'Seal-Bearer',
+      category: 'human',
+      glyph: 'E',
+      hp: 44,
+      atk: 19,
+      splashDamage: 17,
+      speed: 75,
+      xp: 65,
+      keep: ['slamCooldown'],
+      look: { bg: '#1c1014', fg: '#ff9a8a', arrow: '#d8584a', standIn: 'drowned' },
+      desc: 'Slow ward in iron-black wax, two layers thick. Silver cracks it and fire melts it; then steel bites. Splashes hot wax that roots.'
+    },
+    bailiff: {
+      kind: 'bailiff',
+      name: 'Guardroom Bailiff',
+      category: 'human',
+      glyph: 'J',
+      hp: 230,
+      atk: 22,
+      stampDamage: 23,
+      boltDamage: 10,
+      candleDamage: 17,
+      speed: 100,
+      xp: 300,
+      isBoss: true,
+      keep: ['stampCooldown', 'boltCooldown', 'candleCooldown', 'refileCooldown', 'clerks'],
+      look: { bg: '#2a1a0c', fg: '#ffd98a', arrow: '#ffb347', standIn: 'smith_cool' },
+      desc: 'Keeps the stamp and both sides of the ledger. His wax seal comes back while a stack of duplicates still stands: burn them.'
     },
     cinder: {
       kind: 'cinder',
@@ -690,6 +764,57 @@
       forestOnly: true,
       summary: '+1 Armor; stepping onto freshly extinguished ash restores +1 stamina (once per tile).',
       effects: { armor: 1, ashSteppingStamina: 1 }
+    },
+    // Act IV. What each does is in office.js
+    {
+      id: 'red_ink_pin',
+      name: 'Red-Ink Ledger Pin',
+      slot: 'Badge',
+      slotKey: 'badge',
+      glyph: 'P',
+      officeOnly: true,
+      summary: '+3 damage to anyone behind a wax seal.',
+      effects: {}
+    },
+    {
+      id: 'dry_sleeve',
+      name: 'Dry Linen Sleeve',
+      slot: 'Badge',
+      slotKey: 'badge',
+      glyph: 'S',
+      officeOnly: true,
+      summary: '+6 Max HP; the first ink spill on each floor does not slow you.',
+      effects: { maxHp: 6 }
+    },
+    {
+      id: 'wax_scraper',
+      name: 'Wax-Scraper Blade',
+      slot: 'Heirloom',
+      slotKey: 'heirloom',
+      glyph: 'W',
+      officeOnly: true,
+      summary: 'Silver strikes strip one more layer of wax.',
+      effects: {}
+    },
+    {
+      id: 'brass_token',
+      name: 'Ferryman\'s Brass Token',
+      slot: 'Heirloom',
+      slotKey: 'heirloom',
+      glyph: 'O',
+      officeOnly: true,
+      summary: 'Once per floor it pays off a root or an ink spill for you.',
+      effects: {}
+    },
+    {
+      id: 'smith_file',
+      name: 'Village Smith\'s Marked File',
+      slot: 'Heirloom',
+      slotKey: 'heirloom',
+      glyph: 'F',
+      officeOnly: true,
+      summary: 'The first steel strike after a wax seal breaks makes the enemy lose a turn.',
+      effects: {}
     }
   ];
 
@@ -733,13 +858,13 @@
   }
 
   function getAreaByIndex(index, areasList) {
-    var list = areasList && areasList.length ? areasList : AREAS;
+    var list = areasList && areasList.length ? areasList : ALL_AREAS;
     if (typeof index !== 'number' || index < 0 || index >= list.length) return null;
     return list[index];
   }
 
   function getAreaForFloor(floor, areasList) {
-    var list = areasList && areasList.length ? areasList : AREAS;
+    var list = areasList && areasList.length ? areasList : ALL_AREAS;
     for (var i = 0; i < list.length; i++) {
       if (floor >= list[i].firstFloor && floor <= list[i].lastFloor) {
         return list[i];
@@ -781,6 +906,8 @@
     REWARD_COINS: REWARD_COINS,
     REWARD_GIFTS: REWARD_GIFTS,
     AREAS: AREAS,
+    HOUSE_AREA: HOUSE_AREA,
+    ALL_AREAS: ALL_AREAS,
     SHOP: SHOP,
     FLOOR_NOTES: FLOOR_NOTES,
     FOREST_CONFIG: FOREST_CONFIG,

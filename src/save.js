@@ -146,6 +146,9 @@
     (Content.MONSTERS[m.kind] && Content.MONSTERS[m.kind].keep || []).forEach(function (k) {
       if (m[k]) out[k] = m[k];
     });
+    ['wax', 'cracked', 'stagger'].forEach(function (k) {
+      if (m[k]) out[k] = m[k];
+    });
     if (m.summoned) out.summoned = true;
     if (m.guest) out.guest = true;
     if (m.reaching) out.reaching = m.reaching;
@@ -965,6 +968,10 @@
       (Content.MONSTERS[rawM.kind] && Content.MONSTERS[rawM.kind].keep || []).forEach(function (k) {
         if (typeof rawM[k] === 'string' || rawM[k] === true || isFiniteInt(rawM[k])) mon[k] = rawM[k];
       });
+      if (isFiniteInt(rawM.wax) && rawM.wax > 0) mon.wax = rawM.wax;
+      if (rawM.cracked) mon.cracked = true;
+      if (isFiniteInt(rawM.stagger) && rawM.stagger > 0) mon.stagger = rawM.stagger;
+      if (rawM.kind === 'bailiff') mon.aim = null;
       if (rawM.guest) mon.guest = true;
       if (typeof rawM.reaching === 'string') mon.reaching = rawM.reaching;
       if (rawM.summoned) {
@@ -1181,7 +1188,7 @@
         : 'prisoner';
     var restoredBossesSlain = isFiniteInt(data.bossesSlain) && data.bossesSlain >= 0
       ? data.bossesSlain
-      : (data.floor >= 10 || (data.status === 'village' && data.areaIndex >= 1))
+      : data.floor > 12 ? 3 : (data.floor >= 10 || (data.status === 'village' && data.areaIndex >= 1))
         ? 2
         : (data.floor >= 6 || data.status === 'village')
           ? 1
@@ -1451,6 +1458,7 @@
     if (data.meta && typeof data.meta === 'object') Object.assign(restored, copyMeta(data.meta));
 
     Engine.recomputeFov(restored);
+    Props.reopen(restored);
     return restored;
   }
 

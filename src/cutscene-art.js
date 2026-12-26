@@ -430,6 +430,17 @@
     }
   };
 
+  // Under the forge: an iron lid in the ash, lit from below
+  PAINTERS.trapdoor = function (r, id) {
+    return {
+      defs: radial(id + '-glow', [[0, '#ff9a3c', 0.75], [1, '#ff7a24', 0]]),
+      back: rect(0, 0, W, H, '#17130f'),
+      paint: stoneRows(r, 0, 0, W, H, 9, ['#26211c', '#2c2620', '#201b17']),
+      front: oval(780, 480, 380, 190, '#4a433c') + oval(780, 480, 360, 200, 'url(#' + id + '-glow)') +
+        path('M620 420 L920 420 L980 560 L570 560 Z', '#332d28', 'stroke="#ffb45a" stroke-width="5"') +
+        oval(776, 490, 34, 16, 'none', 'stroke="#8c8074" stroke-width="8"')
+    };
+  };
   var IDS = Object.keys(PAINTERS);
   // Moving layer laid over each still
   var MOTION = {

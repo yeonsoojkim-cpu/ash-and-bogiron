@@ -476,7 +476,7 @@
     var availableGear = [];
     for (var g = 0; g < Content.GEAR.length; g++) {
       var gearItem = Content.GEAR[g];
-      if (!gearItem.marshOnly && !gearItem.forestOnly && !ownedGear[gearItem.id] && !spawnedGearIds[gearItem.id]) {
+      if (!gearItem.marshOnly && !gearItem.forestOnly && !gearItem.officeOnly && !ownedGear[gearItem.id] && !spawnedGearIds[gearItem.id]) {
         availableGear.push(gearItem);
       }
     }

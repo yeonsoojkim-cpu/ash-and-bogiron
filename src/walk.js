@@ -10,7 +10,7 @@
   var GLIDE_MS = 120; // time on the way, soft at the end
   var GLIDE = {
     drowned: 130, wolf: 90, wraith: 120, slinger: 115, boss: 145, ferryman: 145, leech: 95,
-    toad: 135, wisp: 110, hound: 92, bounty: 115, cinder: 120, smith: 145
+    toad: 135, wisp: 110, hound: 92, bounty: 115, cinder: 120, smith: 145, bailiff: 145
   };
   var REST_MS = 200; // the legs' step from standing still
   var REST_KNEE = 0.6;
@@ -34,10 +34,14 @@
     hound: 27,
     boss: 30,
     ferryman: 24,
-    smith: 34
+    smith: 34,
+    copyist: 9,
+    pressman: 16,
+    seal: 15, // seal_bearer
+    bailiff: 29
   };
   var FLOATS = { wraith: true, wisp: true, cinder: true };
-  var BOSSES = { boss: true, ferryman: true, smith: true };
+  var BOSSES = { boss: true, ferryman: true, smith: true, bailiff: true };
   var FOUR_LEGS = { wolf: true, hound: true };
 
   // Even speed up to the knee, then a soft stop. Starts at full speed, so a key press shows at once.

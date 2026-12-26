@@ -38,6 +38,7 @@
   function getAreaId(map, floor) {
     if (map && typeof map.areaId === 'string' && map.areaId) return map.areaId;
     if (typeof floor === 'number') {
+      if (floor > 12) return 'counting_house';
       if (floor >= 10) return 'ash_forest';
       if (floor >= 6) return 'drowned_marsh';
     }
@@ -1255,6 +1256,8 @@
       for (var ry = r.y; ry < r.y + r.h; ry++) for (var rx = r.x; rx < r.x + r.w; rx++) itemSet[rx + ',' + ry] = true;
     });
 
+    // The Counting House stands its own furniture (office.js)
+    if (map.office) return { pieces: [], themes: [], areaId: areaId, isMarsh: false, isForest: false, isBoss: false };
     if (areaId === 'ash_forest') {
       return placeForestDecor(map, fl, rng, itemSet);
     }

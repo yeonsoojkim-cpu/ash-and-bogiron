@@ -3292,3 +3292,24 @@ html.reduced-motion .cutscene-text.beat-in,
 html.reduced-motion .title-embers i {
   animation: none;
 }
+
+/* True ending: the painting over the banner, and the story one paragraph at a time */
+.end-art {
+  display: block;
+  width: 100%;
+  max-height: 210px;
+  object-fit: cover;
+  border-radius: 4px;
+  margin-bottom: 8px;
+}
+
+.end-art.hidden {
+  display: none;
+}
+
+#end-overlay .end-flavor.end-story {
+  white-space: pre-line;
+  text-align: left;
+  text-wrap: pretty;
+  line-height: 1.5;
+}

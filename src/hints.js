@@ -151,6 +151,19 @@
     return { step: step, cooledTurns: boss.cooledTurns || 0, needSteel: p.blade !== 'steel' };
   }
 
+  // The same card for the Bailiff: wax off, steel on, and the stacks that keep feeding him
+  function getBailiffGuide(state) {
+    if (!state || state.status !== 'playing' || !state.map || !state.map.office) return null;
+    var boss = NS.Bailiff && NS.Bailiff.find(state);
+    if (!boss || !(boss.awake || Engine.isMonsterVisible(state, boss))) return null;
+    var p = state.player;
+    var stacks = state.map.office.stacks.filter(function (s) { return !s.burn && !s.gone; });
+    var baiting = (state.pendingBursts || []).some(function (b) {
+      return b.kind === 'candle_toss' && stacks.some(function (s) { return b.tiles.some(function (t) { return t.x === s.x && t.y === s.y; }); });
+    }) || stacks.some(function (s) { return Math.max(Math.abs(s.x - p.x), Math.abs(s.y - p.y)) === 1; });
+    return { step: baiting ? 3 : NS.Office.isWaxed(boss) ? 1 : 2, left: stacks.length };
+  }
+
   /**
    * Counts distinct visible living non-mist monsters that would be hit by
    * Hearthspark fire right now.
@@ -265,7 +278,7 @@
     if (causeKey === 'death.gas') {
       return { id: 'gas', key: 'tip.death_gas', params: {} };
     }
-    if (causeKey === 'death.ground_fire') {
+    if (causeKey === 'death.ground_fire' || causeKey === 'death.paper_fire') {
       return { id: 'ground_fire', key: 'tip.death_ground_fire', params: {} };
     }
     if (causeKey === 'death.wisp_burst') {
@@ -392,6 +405,7 @@
 
   NS.Hints = {
     getSmithGuide: getSmithGuide,
+    getBailiffGuide: getBailiffGuide,
     getEnemySwordHint: getEnemySwordHint,
     applyRunHints: applyRunHints,
     countVisibleEnemiesInFireCone: countVisibleEnemiesInFireCone,

@@ -45,7 +45,7 @@
     });
     var near = [];
     var later = [];
-    rng.shuffle(Content.GEAR.slice()).forEach(function (g) {
+    rng.shuffle(Content.GEAR.filter(function (g) { return !g.officeOnly; })).forEach(function (g) {
       if (out[g.id]) return;
       ((g.marshOnly && floor < 6) || (g.forestOnly && floor < 10) ? later : near).push(g.id);
     });

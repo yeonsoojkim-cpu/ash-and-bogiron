@@ -7,7 +7,7 @@ const mods=[...fs.readFileSync(dir+'/index.html','utf8').matchAll(/src\/([a-z0-9
 const NS=AshBogiron,E=NS.Engine,M=NS.MapGen;const MM=NS.Content.MONSTERS;eval(process.env.TUNE||'');const D=[[1,0],[-1,0],[0,1],[0,-1]];
 const mdist=(m,x,y)=>{const s=m.size||1;return Math.max(m.x-x,0,x-m.x-s+1)+Math.max(m.y-y,0,y-m.y-s+1)};
 const vis=(s,m)=>E.isMonsterVisible?E.isMonsterVisible(s,m):E.isVisible(s,m.x,m.y);
-const BF=s=>s.floor===5||s.floor===9||s.floor===12;let rs=1;const rnd=()=>(rs=(rs*48271)%2147483647)/2147483647;
+const BF=s=>s.floor===5||s.floor===9||s.floor===12||s.floor===15;let rs=1;const rnd=()=>(rs=(rs*48271)%2147483647)/2147483647;
 function path(s,goal,avoid,thru){const DD=rnd()<.5?D:D.slice().reverse();if(rnd()<.3)DD===D||DD.push(DD.shift());const p=s.player,mp=s.map,w=mp.width,prev=new Map([[p.y*w+p.x,null]]),q=[[p.x,p.y]];
  while(q.length){const [x,y]=q.shift();if((x!==p.x||y!==p.y)&&goal(x,y)){let k=y*w+x,l=k;while(prev.get(k)!==null){l=k;k=prev.get(k)}return[l%w-p.x,(l/w|0)-p.y]}
  for(const[a,b]of DD){const nx=x+a,ny=y+b,k=ny*w+nx;if(prev.has(k)||(NS.Props&&NS.Props.solidAt(mp,nx,ny))||(s.floor>5&&s.floor<10&&!thru&&mp.tiles[k]===M.TILE.WATER&&!p.gear.includes('waders'))||!M.isWalkableTile(mp.tiles[k])||(!thru&&E.monsterAt(s,nx,ny))||(avoid&&avoid(nx,ny)))continue;prev.set(k,y*w+x);q.push([nx,ny])}}return null}
@@ -15,11 +15,12 @@ let LK='',SAME=0,WIN=[],COM=0,COMS=0;function stalled(s){const k=s.floor+'|'+s.m
 // Which things on the floor the bot walks up to, and what it picks there. SKIP=kind,kind leaves some alone
 const SKIP=(process.env.SKIP||'').split(',');const tried={};
 function wantProp(s,ms){return NS.Props.list(s.map).find(q=>!q.used&&!SKIP.includes(q.kind)&&!tried[s.seed+s.floor+q.id]&&BOTWANT(s,q))||null}
-function BOTWANT(s,q){const p=s.player,h=p.hp/p.maxHp;const CU=NS.Curios&&NS.Curios.CONFIG.kinds[q.kind];if(CU)return process.env.CURIO!=='0'&&h>.5&&!(CU.needsTox&&p.toxicity<20);if(q.kind==='scale')return h>+(process.env.SCALEHP||.5);if(q.kind==='marfa')return h>.6;if(q.kind==='fare')return (p.coins||0)>=+(process.env.FAREMIN||0);if(q.kind==='captive')return process.env.CAPT==='key'?!!s.story.captainDead:p.potions>0;return false}
-function BOTPICK(s,o){if(NS.Curios&&NS.Curios.CONFIG.kinds[o.kind]){const g=process.env.CURIO==='gamble';return !g&&!o.choices[0].disabled?0:o.choices[1].disabled?-1:1}if(o.kind==='captive'&&process.env.CAPT==='key')return 1;const i=o.choices.findIndex(c=>!c.disabled);return i}
+function BOTWANT(s,q){const p=s.player,h=p.hp/p.maxHp;if(q.kind==='bog_post')return false;if(['trapdoor','audit_desk','cedar_drawer','dead_drawer','filing_cage'].includes(q.kind))return true;const CU=NS.Curios&&NS.Curios.CONFIG.kinds[q.kind];if(CU)return process.env.CURIO!=='0'&&h>.5&&!(CU.needsTox&&p.toxicity<20);if(q.kind==='scale')return h>+(process.env.SCALEHP||.5);if(q.kind==='marfa')return h>.6;if(q.kind==='fare')return (p.coins||0)>=+(process.env.FAREMIN||0);if(q.kind==='captive')return process.env.CAPT==='key'?!!s.story.captainDead:p.potions>0;return false}
+function BOTPICK(s,o){if(process.env.RELIC&&/drawer/.test(o.kind)){const k=o.choices.findIndex(c=>c.gearId===process.env.RELIC);if(k>=0)return k}if(NS.Curios&&NS.Curios.CONFIG.kinds[o.kind]){const g=process.env.CURIO==='gamble';return !g&&!o.choices[0].disabled?0:o.choices[1].disabled?-1:1}if(o.kind==='captive'&&process.env.CAPT==='key')return 1;const i=o.choices.findIndex(c=>!c.disabled);return i}
 function act(s){if(COM>0)COM--;else if(stalled(s)){COM=60;COMS++;WIN=[]}const p=s.player,st=E.getStats(p),ms=s.map.monsters.filter(m=>m.hp>0&&vis(s,m));
  const tr=new Set();for(const r of s.pendingRoots)for(const t of (r.tiles||[r]))tr.add(t.x+','+t.y);
  if(DODGE)for(const a of s.pendingAims||[])for(const t of a.tiles)tr.add(t.x+','+t.y);for(const b of s.pendingBursts||[])for(const t of b.tiles)tr.add(t.x+','+t.y);const FR=NS.ForestRules,mp0=s.map;if(FR&&mp0.fire)for(let y=p.y-7;y<=p.y+7;y++)for(let x=p.x-9;x<=p.x+9;x++)if(FR.hasFireAt(mp0,x,y)||FR.willGrassCatchAt(mp0,x,y))tr.add(x+','+y);
+ if(mp0.office){for(const q of mp0.office.shelves.concat(mp0.office.stacks))if(q.burn)for(const[a,b]of D)tr.add((q.x+a)+','+(q.y+b))}
  const bad=(x,y)=>tr.has(x+','+y);const W=M.TILE.WATER,inW=s.map.tiles[p.y*s.map.width+p.x]===W;
  if(!COM&&bad(p.x,p.y)&&!p.rootedTurns){const d=path(s,(x,y)=>!bad(x,y));if(d)return{type:'move',dx:d[0],dy:d[1]}}
  if(p.hp<p.maxHp*.45&&p.potions&&p.toxicity+st.potionTox<=st.toxThreshold+15)return{type:'potion'};
@@ -33,7 +34,8 @@ function act(s){if(COM>0)COM--;else if(stalled(s)){COM=60;COMS++;WIN=[]}const p=
  if(BOW&&p.crossbowLoaded){for(let i=1;i<=st.crossbowRange;i++){const x=p.x+p.facing.dx*i,y=p.y+p.facing.dy*i;if(!M.isWalkableTile(s.map.tiles[y*s.map.width+x]))break;const q=E.monsterAt(s,x,y);if(q&&!q.intangibleTurns){if(i>1||q.isBoss)return{type:'crossbow'};break}}}
  const t=adj[0]||ms.slice().sort((a,b)=>mdist(a,p.x,p.y)-mdist(b,p.x,p.y))[0];
  if(t&&p.stamina>=st.fireCost&&!inW&&!(FR&&FR.wouldFireCatchNearPlayer(s))&&!(t.kind==='hound')&&!(t.kind==='smith'&&!t.cooledTurns)&&!(NS.MarshRules&&NS.MarshRules.wouldFireHurtPlayerWithGas(s))){const hit=new Set(E.getFireConeTiles(s).map(c=>E.monsterAt(s,c.x,c.y)).filter(m=>m&&!m.intangibleTurns&&m.elite!=='smoldering'&&!(FR&&FR.isFireImmune&&FR.isFireImmune(m))).map(m=>m.id));if(hit.size>=2||(hit.size&&(boss||p.stamina>=st.fireCost+3)))return{type:'fire'}}
- if(t){const want=t.category==='beast'?'steel':'silver';if(mdist(t,p.x,p.y)<=2&&p.blade!==want)return{type:'swap_blade',blade:want};
+ if(mp0.office&&p.stamina>=st.fireCost&&E.getFireConeTiles(s).some(c=>mp0.office.stacks.some(q=>!q.burn&&!q.gone&&q.x===c.x&&q.y===c.y)))return{type:'fire'};
+ if(t){const want=t.category==='beast'||(s.floor>12&&t.category==='human')?'steel':'silver';if(mdist(t,p.x,p.y)<=2&&p.blade!==want)return{type:'swap_blade',blade:want};
   if(boss&&p.blade==='silver'&&p.oils&&!p.oilCharges.silver&&mdist(boss,p.x,p.y)<=3)return{type:'oil'}}
  if(adj[0]){for(const[a,b]of D)if(E.monsterAt(s,p.x+a,p.y+b)===adj[0])return{type:'move',dx:a,dy:b}}
  if(t&&!(t.fleeing)){if(mdist(t,p.x,p.y)===2&&!t.isBoss&&t.kind!=='slinger'&&t.kind!=='wisp'&&t.kind!=='toad'&&t.kind!=='bounty')return{type:'wait'};if(t.isBoss||mdist(t,p.x,p.y)<=6){const d=path(s,(x,y)=>mdist(t,x,y)===1,bad);if(d)return{type:'move',dx:d[0],dy:d[1]}}}
@@ -48,7 +50,7 @@ function act(s){if(COM>0)COM--;else if(stalled(s)){COM=60;COMS++;WIN=[]}const p=
  return d?{type:'move',dx:d[0],dy:d[1]}:{type:'wait'}}
 
 const stuckRuns=[],rooms={},gearN=[],deep=[],setsF={};const F={},add=(f,k,v)=>{const q=F[f]=F[f]||{n:0};q[k]=(q[k]||0)+v};let runs=0,win=0,perkEmpty=0,spent=0;const lvEnd=[],turnsEnd=[];
-for(let i=+(process.env.FROM||0);i<N;i++){WIN=[];COM=0;COMS=0;LK='';SAME=0;/*seeded*/rs=[...((process.env.PRE||'s')+'-'+i)].reduce((h,c)=>(h*31+c.charCodeAt(0))%2147483646,7)+1;let s=E.createGame((process.env.PRE||'s')+'-'+i,{unlocked:['kit_swordsman','kit_firekeeper','kit_crossbowman'],kit:process.env.KIT||'prisoner',difficulty:process.env.DIFF});let lt=0,lk=0;runs++;let last=1;let fs0={hp:42};
+for(let i=+(process.env.FROM||0);i<N;i++){WIN=[];COM=0;COMS=0;LK='';SAME=0;/*seeded*/rs=[...((process.env.PRE||'s')+'-'+i)].reduce((h,c)=>(h*31+c.charCodeAt(0))%2147483646,7)+1;let s=E.createGame((process.env.PRE||'s')+'-'+i,{unlocked:['kit_swordsman','kit_firekeeper','kit_crossbowman'],kit:process.env.KIT||'prisoner',trapdoor:process.env.ACT4==='1',difficulty:process.env.DIFF});let lt=0,lk=0;runs++;let last=1;let fs0={hp:42};
 for(let k=0;k<4500&&!['dead','victory'].includes(s.status);k++){
 if(s.status==='shrine2'){for(const c of [i%3,2,0])if(E.chooseShrine2(s,c,0).ok&&s.status!=='shrine2')break;if(s.status==='shrine2')E.chooseShrine2(s,0);continue}
 if(s.status==='strongroom'){const o=s.map.strongroom.relics,best='whetstone_gloves,boarhide_vest,bog_lantern,ash_cloak,charcoal_ward,flint_ring,salt_charm,silver_medallion,bog_boots,quenched_tongs,beaked_mask,waders'.split(',');const c=process.env.CHOICE==='best'?o.map((x,k)=>[best.indexOf(x),k]).sort((a,b)=>a[0]-b[0])[0][1]:i%o.length;const q=E.chooseStrongroom(s,c);if(!q.ok)throw Error(q.reason);rooms[s.floor]=(rooms[s.floor]||0)+1;continue}

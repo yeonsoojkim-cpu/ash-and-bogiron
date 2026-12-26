@@ -641,7 +641,7 @@
       var earlierRelics = [];
       for (var g = 0; g < Content.GEAR.length; g++) {
         var gDef = Content.GEAR[g];
-        if (!gDef.forestOnly && !ownedGear[gDef.id] && !spawnedGearIds[gDef.id]) {
+        if (!gDef.forestOnly && !gDef.officeOnly && !ownedGear[gDef.id] && !spawnedGearIds[gDef.id]) {
           earlierRelics.push(gDef);
         }
       }

@@ -10,7 +10,8 @@
   var Sites = NS.Sites || (req ? req('./sites.js') : null);
 
   // Tunable numbers. sure.cost: 'stamina' (one Hearthspark), 'oil', or a blade that must be drawn.
-  // Results: coins, hp, tox (change), cleanse, rise (a monster that climbs out)
+  // Results: coins, hp, tox (change), cleanse, rise (a monster that climbs out), unseal (melts wax
+  // within that many tiles). The Counting House places its own (office.js), so it has no pool
   var CONFIG = {
     perFloor: 2,
     minStartDistance: 5,
@@ -25,6 +26,7 @@
       sealed_coffin: { sure: { cost: 'silver', gives: { coins: 4 } }, chance: 0.6, good: { coins: 9 }, bad: { rise: 'drowned' } },
       rusted_strongbox: { sure: { cost: 'oil', gives: { coins: 12 } }, chance: 0.6, good: { coins: 8 }, bad: { hp: -4 } },
       toll_basket: { sure: { cost: 'steel', gives: { hp: 4, coins: 1 } }, chance: 0.6, good: { coins: 8 }, bad: { hp: -3, tox: 8 } },
+      tax_slips: { sure: { cost: 'stamina', gives: { coins: 5, unseal: 6 } }, chance: 0.6, good: { coins: 9 }, bad: { hp: -3 } },
       ash_jar: { sure: { cost: 'stamina', gives: { coins: 5 } }, chance: 0.6, good: { coins: 9 }, bad: { tox: 12 } }
     }
   };
@@ -61,6 +63,7 @@
   function describe(gives) {
     if (gives.cleanse) return { key: 'curio.gives.cleanse', params: {} };
     if (gives.rise) return { key: 'curio.gives.' + gives.rise, params: {} };
+    if (gives.unseal) return { key: 'curio.gives.unseal', params: { coins: gives.coins } };
     var kind = ['coins', 'hp', 'tox'].filter(function (k) { return gives[k]; }).map(function (k) {
       return k + (gives[k] < 0 ? '_down' : '');
     }).join('_');
@@ -100,6 +103,7 @@
       p.hp -= lost;
       if (lost) hooks.pushEvent(events, 'player_hit', { x: p.x, y: p.y, amount: lost, kind: 'curio', attackerId: null, fromX: prop.x, fromY: prop.y, flightTiles: 0 });
     }
+    if (gives.unseal) NS.Office.meltNear(state, prop.x, prop.y, gives.unseal, events, hooks);
     if (gives.rise) Sites.rise(state, gives.rise, prop.x, prop.y, 1, null, events, hooks);
   }
 

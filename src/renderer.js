@@ -72,6 +72,7 @@
 
   function getAreaId(map, floor) {
     if (map && map.areaId) return map.areaId;
+    if (floor > 12) return 'counting_house';
     if (floor >= 10) return 'ash_forest';
     if (floor >= 6) return 'drowned_marsh';
     return 'bog_ruins';
@@ -613,6 +614,10 @@
               );
             }
           }
+        } else if (ev.type === 'office_blow') {
+          var hotBlow = ev.kind === 'wax_splash' || ev.kind === 'candle_toss';
+          effects.slamBursts.push({ x: ev.x, y: ev.y, tiles: ev.tiles || [], hot: hotBlow, stamp: !hotBlow && ev.kind !== 'subpoena_side', start: now + foeLag, duration: reduced ? 240 : 420 });
+          if (!reduced && !hotBlow) effects.shake = { start: now + foeLag, duration: 180, mag: ev.kind === 'stamp_slam' ? 5 : 3 };
         } else if (ev.type === 'smith_slam') {
           effects.slamBursts.push({
             x: ev.x,
@@ -1433,10 +1438,20 @@
       return true;
     }
 
+    var houseFloor = 0;
+    var BURST_TAGS = { wax_splash: 'hud.pill_wax_warn', candle_toss: 'hud.pill_candle_warn', subpoena_side: 'hud.pill_subpoena_warn', press_slam: 'hud.pill_stamp_warn', stamp_slam: 'hud.pill_stamp_warn' };
+
+    // Swept limestone in the vaults, sooty stone in the foundry, oak boards in the study
+    function getHouseFloor(tx, ty) {
+      if (houseFloor === 14) return 't_foundry';
+      if (houseFloor === 15) return 't_study';
+      return (Math.floor(tx / TILE_TEXTURE_SPAN) + Math.floor(ty / TILE_TEXTURE_SPAN)) % 2 ? 't_vault_b' : 't_vault';
+    }
+
     function drawPaintedFloor(px, py, tx, ty, light, exploredOnly, wallAbove, areaMode) {
       var isMarsh = areaMode === true || areaMode === 'drowned_marsh';
       var isForest = areaMode === 'ash_forest';
-      var texName = isMarsh ? 't_marsh' : isForest ? 't_forest' : 't_floor';
+      var texName = isMarsh ? 't_marsh' : isForest ? 't_forest' : areaMode === 'counting_house' ? getHouseFloor(tx, ty) : 't_floor';
       if (!drawPaintedTileShaded(texName, px, py, tx, ty, light, exploredOnly, areaMode)) return false;
       if (wallAbove) {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
@@ -5119,6 +5134,20 @@
       };
     }
 
+    // The iron-wax seal on the ground around whoever wears one: whole at full strength, split when a layer is gone
+    function drawWaxSeal(m, x, y, now) {
+      var S = getSpritesApi();
+      var name = m.wax < (NS.Office ? NS.Office.waxCap(m) : 1) ? 'fx_wax_seal_cracked' : 'fx_wax_seal';
+      if (!S || !S.isReady(name)) return;
+      var size = m.isBoss ? 1.45 : 0.86;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(size, size * 0.5);
+      ctx.globalAlpha *= prefersReducedMotion() ? 0.95 : 0.86 + 0.14 * Math.sin(now * 0.004);
+      S.drawSingleSprite(ctx, name, 0, 0, { backingScale: backingScale });
+      ctx.restore();
+    }
+
     function drawMonsterEntity(item, camX, camY, now, state) {
       var m = item.monster;
       var mv = item.visual;
@@ -5171,11 +5200,14 @@
 
       var isMist = m.kind === 'wraith' && m.intangibleTurns > 0;
       var isSmithCooled = m.kind === 'smith' && NS.Smith && NS.Smith.isSmithCooled(m);
-      var isAiming = !corpse && (m.kind === 'slinger' || m.kind === 'toad' || m.kind === 'ferryman' || m.kind === 'bounty' || m.kind === 'smith' || !!lookOf(m.kind)) && !!(m.aim || m.order || m.windup);
+      var marked = !corpse && state.map.office ? NS.Office.findBurst(state, m) : null;
+      var isAiming = !!marked || !corpse && (m.kind === 'slinger' || m.kind === 'toad' || m.kind === 'ferryman' || m.kind === 'bounty' || m.kind === 'smith' || !!lookOf(m.kind)) && !!(m.aim || m.order || m.windup);
       var selected = S
         ? S.selectMonsterSprite(m.kind, {
             attacking: !corpse && (tr.pose === 'atk' || isAiming),
             enraged: enraged,
+            throwing: !corpse && (!!m.aim || !!marked && marked.kind === 'candle_toss'),
+            cracked: !corpse && m.kind === 'seal_bearer' && !(m.wax > 0),
             cooled: isSmithCooled
           })
         : { name: null, fallbackGlow: false };
@@ -5196,6 +5228,7 @@
           drawSoftShadow(footX + tr.dx * 0.35, footY, shadowRx, shadowRy, shadowAlpha);
 
           // Boss aura glow (Smith hot/cooled, Ferryman green P2, Boss 1 orange P2)
+          if (m.wax > 0 && !corpse) drawWaxSeal(m, footX + tr.dx, footY - 3, now);
           if (m.isBoss && (m.kind === 'smith' || enraged || selected.fallbackGlow)) {
             var pulse = reduced ? 0.85 : 0.72 + 0.28 * Math.sin(now * 0.008);
             var glowAlpha = (selected.fallbackGlow ? 0.42 : 0.3) * pulse * tr.alpha;
@@ -5208,7 +5241,7 @@
               rad.addColorStop(0, 'rgba(128, 204, 248, ' + (glowAlpha * 0.85).toFixed(2) + ')');
               rad.addColorStop(0.55, 'rgba(62, 134, 186, ' + (glowAlpha * 0.45).toFixed(2) + ')');
               rad.addColorStop(1, 'rgba(62, 134, 186, 0)');
-            } else if (m.kind === 'ferryman') {
+            } else if (m.kind === 'ferryman' || m.kind === 'bailiff') {
               rad.addColorStop(0, 'rgba(92, 245, 128, ' + glowAlpha.toFixed(2) + ')');
               rad.addColorStop(0.55, 'rgba(38, 178, 92, ' + (glowAlpha * 0.55).toFixed(2) + ')');
               rad.addColorStop(1, 'rgba(38, 178, 92, 0)');
@@ -5359,7 +5392,7 @@
         var existing = monsterVisuals[m.id];
 
         var facing = existing ? existing.facing : 1;
-        var aiming = !!m.aim && (m.kind === 'slinger' || m.kind === 'toad' || m.kind === 'ferryman' || m.kind === 'bounty' || m.kind === 'smith');
+        var aiming = !!m.aim && (m.kind === 'slinger' || m.kind === 'toad' || m.kind === 'ferryman' || m.kind === 'bounty' || m.kind === 'smith' || m.kind === 'bailiff');
         if (aiming && m.aim.dx !== 0) {
           facing = m.aim.dx > 0 ? 1 : -1;
         } else if (m.kind === 'ferryman' && m.stuckPost && m.stuckPost.x !== mcx) {
@@ -5422,7 +5455,7 @@
         if (emitBossEmbers) {
           if (now - existing.lastEmberAt >= 95) {
             existing.lastEmberAt = now;
-            var isFerryE = m.kind === 'ferryman';
+            var isFerryE = m.kind === 'ferryman' || m.kind === 'bailiff';
             spawnParticle({
               x: existing.worldX + 18 + Math.random() * 60,
               y: existing.worldY + 34 + Math.random() * 48,
@@ -5568,7 +5601,7 @@
         var isTongue = aim.kind === 'toad_tongue';
         var isHook = aim.kind === 'ferry_hook';
         var isBountyBolt = aim.kind === 'bounty_bolt';
-        var isShackle = aim.kind === 'smith_shackle';
+        var isShackle = aim.kind === 'smith_shackle' || aim.kind === 'subpoena';
         // 1. Softly pulsing tiles
         for (var vi = 0; vi < visTiles.length; vi++) {
           var vt = visTiles[vi];
@@ -6143,6 +6176,15 @@
         if (age < 0) continue;
         var fade = 1 - age;
         ctx.save();
+        var Sb = getSpritesApi();
+        if (sb.stamp && Sb && Sb.isReady('fx_stamp_burst')) {
+          ctx.save();
+          ctx.globalAlpha *= Math.min(1, fade * 1.6);
+          ctx.translate(sb.x * TILE_SIZE - camX + 24, sb.y * TILE_SIZE - camY + 26);
+          ctx.scale(0.6 + age * 0.5, 0.6 + age * 0.5);
+          Sb.drawSingleSprite(ctx, 'fx_stamp_burst', 0, 0, { backingScale: backingScale });
+          ctx.restore();
+        }
         for (var ti = 0; ti < sb.tiles.length; ti++) {
           var tp = sb.tiles[ti];
           var px = tp.x * TILE_SIZE - camX;
@@ -6264,7 +6306,7 @@
       var pulse = prefersReducedMotion() ? 0.78 : 0.5 + 0.45 * Math.sin(now * 0.011);
       ctx.save();
       for (var bi = 0; bi < bursts.length; bi++) {
-        var isSlam = bursts[bi].kind === 'smith_slam';
+        var isSlam = !!bursts[bi].kind; // everything but a wisp's fire
         var tiles = bursts[bi].tiles || [];
         for (var ti = 0; ti < tiles.length; ti++) {
           var tp = tiles[ti];
@@ -6302,7 +6344,7 @@
       ctx.save();
       for (var bi = 0; bi < bursts.length; bi++) {
         var br = bursts[bi];
-        var isSlam = br.kind === 'smith_slam';
+        var isSlam = !!br.kind;
         var tiles = br.tiles || [];
         var turns = br.turnsRemaining || 1;
         for (var ti = 0; ti < tiles.length; ti++) {
@@ -6329,7 +6371,7 @@
               px + TILE_SIZE / 2,
               py,
               py + TILE_SIZE,
-              t(lang, isSlam ? 'canvas.slam_warn' : 'canvas.burst_warn', { turns: turns }),
+              t(lang, isSlam ? BURST_TAGS[br.kind] || 'canvas.slam_warn' : 'canvas.burst_warn', { turns: turns }),
               isSlam ? '#4a1808' : '#0d3438',
               isSlam ? '#ffd670' : '#8afff5'
             );
@@ -7042,6 +7084,8 @@
           } else if (tile === MapGen.TILE.WALL) {
             ctx.fillStyle = isMarshMm
               ? (vis ? '#394c34' : '#222e20')
+              : map.office && NS.Office.isPaperWall(state, x, y)
+                ? (vis ? '#a07444' : '#6a5236')
               : isForestMm
                 ? (vis ? '#4a433d' : '#2b2724')
                 : (vis ? '#544a3d' : '#35312c');
@@ -7050,7 +7094,7 @@
           } else if (tile === MapGen.TILE.POST) {
             ctx.fillStyle = vis ? '#d4a66a' : '#876a44';
           } else if (tile === MapGen.TILE.TROUGH) {
-            ctx.fillStyle = vis ? '#56b4dc' : '#2d627a';
+            ctx.fillStyle = map.office ? (NS.Office.has(map.office.vats, x, y) ? '#7a2420' : '#8a6a44') : vis ? '#56b4dc' : '#2d627a';
           } else if (tile === MapGen.TILE.WATER) {
             ctx.fillStyle = vis ? '#1f5a6e' : '#13303d';
           } else {
@@ -7172,13 +7216,16 @@
         ? NS.I18n.resolveMonsterName(lang, boss.kind, boss.bossIndex, boss.name)
         : boss.name;
       var isP2 = boss.phase === 2;
-      var isFerryBar = boss.kind === 'ferryman';
+      var isFerryBar = boss.kind === 'ferryman' || boss.kind === 'bailiff'; // both turn green
       var isSmithBar = boss.kind === 'smith';
       var isSmithCooledBar = isSmithBar && NS.Smith && NS.Smith.isSmithCooled(boss);
       var titleText = isSmithBar
         ? bossName + ' — ' + (isSmithCooledBar
             ? t(lang, 'canvas.smith_bar_cooled', { turns: boss.cooledTurns })
             : t(lang, 'canvas.smith_bar_hot'))
+        : boss.kind === 'bailiff'
+          ? bossName + ' — ' + (boss.wax > 0 ? t(lang, 'canvas.bailiff_bar_waxed', { n: boss.wax }) : t(lang, 'canvas.bailiff_bar_bare')) +
+            (NS.Office.intactStacks(state) ? ' · ' + t(lang, 'canvas.bailiff_stacks', { left: NS.Office.intactStacks(state) }) : '')
         : isP2
           ? bossName + ' — ' + t(lang, 'canvas.boss_phase2')
           : bossName;
@@ -7263,6 +7310,7 @@
       var bossGuide = hintsEnabled && NS.Hints && NS.Hints.getSmithGuide ? NS.Hints.getSmithGuide(state) : null;
       var guideTroughs = !!bossGuide && bossGuide.step === 1;
 
+      houseFloor = state.floor;
       watchPace(now, state.map);
       syncBackingStore();
       var S = getSpritesApi();
@@ -7373,7 +7421,7 @@
 
             if (tile === MapGen.TILE.POST) {
               posts.push({ x: x, y: y, light: light, exploredOnly: !vis });
-            } else if (tile === MapGen.TILE.TROUGH) {
+            } else if (tile === MapGen.TILE.TROUGH && !map.office) {
               var trRec = troughMap[x + ',' + y];
               troughs.push({
                 x: x,
@@ -7385,7 +7433,9 @@
             }
             if (!paint) continue;
 
-            if (tile === MapGen.TILE.WALL && !isMarsh && !isForest) {
+            // A paper shelf is a wall to the rules and a piece of furniture to the eye
+            var shelf = tile === MapGen.TILE.WALL && !!map.office && NS.Office.isPaperWall(state, x, y);
+            if (tile === MapGen.TILE.WALL && !isMarsh && !isForest && !shelf) {
               var below = y + 1 < h ? map.tiles[i + w] : MapGen.TILE.WALL;
               if (!drawPaintedWall(px, py, x, y, light, !vis, below !== MapGen.TILE.WALL, areaId)) {
                 drawWall(px, py, light, !vis, hash);
@@ -7402,7 +7452,7 @@
               ctx.strokeRect(px + 0.5, py + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
             } else {
               // Marsh water/reeds and Forest grass/trees get plain ground here; their smooth shapes follow below
-              var wallAbove = !isMarsh && !isForest && y > 0 && map.tiles[i - w] === MapGen.TILE.WALL;
+              var wallAbove = !isMarsh && !isForest && y > 0 && map.tiles[i - w] === MapGen.TILE.WALL && !(map.office && NS.Office.isPaperWall(state, x, y - 1));
               if (!drawPaintedFloor(px, py, x, y, light, !vis, wallAbove, areaId)) {
                 if (isMarsh) drawMarshFloor(px, py, light, !vis, hash);
                 else if (isForest) drawForestFloor(px, py, light, !vis, hash);
@@ -7517,7 +7567,7 @@
       if (isForest) drawForestFireAndAshPiles(state, seenTiles, camX, camY, now);
 
       drawStrongroom(state, camX, camY);
-      NS.PropsDraw.drawGround(ctx, state, camX, camY, now);
+      NS.PropsDraw.drawGround(ctx, state, camX, camY, now, backingScale);
 
       // 2. Items in view
       for (var ii = 0; ii < map.items.length; ii++) {
@@ -8016,6 +8066,15 @@
           tagTop -= 17;
         } else if (mObj.kind === 'ferryman' && mObj.aim) {
           drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.hook_aim'), '#142f42', '#a8e2ff');
+          tagTop -= 17;
+        } else if (mObj.kind === 'copyist' && mObj.order) {
+          drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.sealing'), '#52180c', '#ffd98a');
+          tagTop -= 17;
+        } else if (mObj.kind === 'bailiff' && mObj.aim) {
+          drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.subpoena'), '#3d2810', '#ffe0a3');
+          tagTop -= 17;
+        } else if (mObj.wax > 0) {
+          drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.wax', { n: mObj.wax }), '#1a0f12', '#ff9a8a');
           tagTop -= 17;
         } else if (mObj.kind === 'captain' && mObj.order) {
           drawStateTag(inf.footX, tagTop, inf.bottomY, t(lang, 'canvas.order_' + mObj.order), '#52180c', '#ffd98a');

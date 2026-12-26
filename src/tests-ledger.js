@@ -319,12 +319,12 @@
       }
     },
     {
-      name: 'Ledger: all 35 lines render in English and Korean with nothing left unfilled',
+      name: 'Ledger: all 43 lines render in English and Korean with nothing left unfilled',
       run: function () {
         var keys = Object.keys(I18n.STRINGS.en).filter(function (k) {
           return k.indexOf('ledger.') === 0 && k.indexOf('ledger.theme.') !== 0;
         });
-        eq(keys.length, 35, 'line count');
+        eq(keys.length, 43, 'line count');
         var params = {
           count: 7,
           floor: 3,

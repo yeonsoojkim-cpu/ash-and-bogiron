@@ -147,10 +147,12 @@ const AMBIENCE = {
  dungeon:{drone:[55,.07],air:[260,.05],pop:'crackle',every:1.1},
  marsh:{drone:[49,.07],air:[500,.05],pop:'drip',every:1.8},
  forest:{drone:[65,.045],air:[900,.06],pop:'crackle',every:.7},
- village:{drone:[73,.025],air:[350,.03],pop:'crackle',every:.5}
+ village:{drone:[73,.025],air:[350,.03],pop:'crackle',every:.5},
+ house:{drone:[82,.025],air:[420,.025],pop:'crackle',every:2.2}
 };
 // Which bed and which footstep a place has; a boss floor keeps its own area's
 function placeFor(track, floor) {
+ if (floor > 12 && track !== 'village') return AMBIENCE[track] || track === 'boss' ? 'house' : null;
  if (track === 'boss') return floor >= 10 ? 'forest' : floor >= 6 ? 'marsh' : 'dungeon';
  return AMBIENCE[track] ? track : null;
 }
@@ -161,13 +163,14 @@ const EVENT_SFX = {
  slinger_aim:'aim', toad_aim:'aim', bounty_aim:'aim', wisp_mark:'aim',
  root_warn:'warning', ferry_hook_aim:'warning', flood_warn:'warning', smith_slam_warn:'warning', smith_shackle_aim:'warning',
  root_snap:'boom', gas_explode:'boom', wisp_burst:'boom', smith_slam:'boom', trough_burst:'boom',
+ office_mark:'warning', office_blow:'boom', copyist_order:'aim', wax_seal:'clank', wax_crack:'silver', paper_ignite:'fire',
  bell_ring:'bell', captain_order:'warning', boss_phase2:'roar',
  grass_ignite:'fire', flood_resolve:'splash', gas_rise:'hiss', summon:'summon'
 };
 // What the player did sounds at once; what the monsters answer comes a moment later.
 const DELAY = {hurt:.12, aim:.2, warning:.2, boom:.1, bell:.15, roar:.25, kill:.06, relic:.3, item:.05, levelup:.25, death:.2};
 // Quiet things give way when a lot happens in one turn.
-const ORDER = ['death','relic','warning','roar','hurt','boom','splash','summon','hiss','bell','levelup','kill','ring','slash','volley','chain','fire','crossbow','clank','sword','stairs','aim','potion','item','reload','swap','step'];
+const ORDER = ['death','relic','warning','roar','hurt','boom','splash','summon','hiss','bell','levelup','kill','ring','slash','volley','chain','fire','crossbow','clank','sword','silver','stairs','aim','potion','item','reload','swap','step'];
 const MAX_PER_TURN = 5;
 function soundsForTurn(events, action, acted) {
  const got = new Set(), list = events || [];

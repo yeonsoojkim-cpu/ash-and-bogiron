@@ -16,7 +16,8 @@
   var AREAS = {
     bog_ruins: { vis: [0.17, 0.22, 0.34], exp: [0.33, 0.41, 0.56], player: [1.02, 0.76, 0.46], reach: 1.0 },
     drowned_marsh: { vis: [0.40, 0.52, 0.55], exp: [0.33, 0.42, 0.50], player: [0.60, 0.50, 0.32], reach: 1.0 },
-    ash_forest: { vis: [0.42, 0.42, 0.50], exp: [0.33, 0.35, 0.44], player: [0.72, 0.52, 0.32], reach: 1.0 }
+    ash_forest: { vis: [0.42, 0.42, 0.50], exp: [0.33, 0.35, 0.44], player: [0.72, 0.52, 0.32], reach: 1.0 },
+    counting_house: { vis: [0.40, 0.36, 0.30], exp: [0.36, 0.35, 0.36], player: [0.86, 0.66, 0.42], reach: 1.0 }
   };
 
   var TORCH = { rgb: [1.30, 0.78, 0.34], r: 4.4 };
@@ -259,6 +260,8 @@
     function getScenery(state) {
       var map = state.map;
       var doorKey = state.isTutorial && state.tutorial ? String(state.tutorial.stepIndex) : '';
+      // Shelves burn down, braziers go out and the desk candle turns green
+      if (map.office) doorKey = [map.office.green, map.office.shelves.length, map.office.braziers.map(function (b) { return b.out > 0; })].join();
       if (scenery && scenery.map === map && scenery.doorKey === doorKey) return scenery;
       var w = map.width;
       var h = map.height;
@@ -325,6 +328,15 @@
             wy: p.y * TILE_SIZE + 28,
             ph: p.phase || 1
           });
+        }
+      }
+      var house = map.office;
+      if (house) {
+        house.decor.filter(function (d) { return d.lamp; }).concat(house.braziers.filter(function (b) { return !b.out; })).forEach(function (l) {
+          s.lights.push({ kind: 'lantern', def: { rgb: [1.05, 0.72, 0.38], r: 4.2 }, tx: l.x, ty: Math.min(h - 1, l.y + 1), wx: l.x * TILE_SIZE + 24, wy: l.y * TILE_SIZE + 10, ph: l.x });
+        });
+        if (house.desk) {
+          s.lights.push({ kind: 'lantern', def: house.green ? { rgb: [0.4, 1.05, 0.6], r: 7 } : { rgb: [1.1, 0.8, 0.45], r: 6 }, tx: house.desk.x, ty: house.desk.y + 1, wx: house.desk.x * TILE_SIZE + 24, wy: house.desk.y * TILE_SIZE, ph: 2 });
         }
       }
       var items = map.items || [];

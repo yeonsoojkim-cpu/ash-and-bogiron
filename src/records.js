@@ -197,7 +197,7 @@
       turns: mark.turns,
       difficulty: diff,
       kit: state.kit || 'prisoner',
-      victory: state.status === 'victory',
+      victory: state.status === 'victory' || !!(state.story && state.story.trapdoor), // a Floor 12 win stays one
       retries: num(state.retries),
       at: num(now)
     };

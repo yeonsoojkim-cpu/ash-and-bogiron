@@ -162,6 +162,14 @@
     return true;
   }
 
+  // A card the run cannot go on without comes back after a level-up or a reload
+  function reopen(state) {
+    var prop = list(state.map).filter(function (p) {
+      return !p.used && kinds[p.kind] && kinds[p.kind].must;
+    })[0];
+    return open(state, prop);
+  }
+
   function leave(state) {
     if (state.status !== 'prop') return false;
     var prop = pending(state);
@@ -188,7 +196,7 @@
     var prop = pending(state);
     state.status = 'playing';
     state.pendingProp = null;
-    kinds[prop.kind].choose(state, prop, pick.id, events, hooks);
+    kinds[prop.kind].choose(state, prop, pick.id, events, hooks, index);
     return true;
   }
 
@@ -248,6 +256,7 @@
     pending: pending,
     open: open,
     leave: leave,
+    reopen: reopen,
     getOffer: getOffer,
     choose: choose,
     odds: odds,

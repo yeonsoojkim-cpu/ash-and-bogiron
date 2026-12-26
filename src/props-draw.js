@@ -19,6 +19,20 @@
     rusted_strongbox: ['p_rusted_strongbox'],
     toll_basket: ['p_toll_basket'],
     ash_jar: ['p_ash_jar'],
+    trapdoor: ['p_trapdoor'],
+    cedar_drawer: ['d_drawer'],
+    dead_drawer: ['d_drawer'],
+    bog_post: ['d_bog_post'],
+    filing_cage: ['d_filing_cage'],
+    tax_slips: ['d_tax_slips'],
+    audit_desk: ['p_none'], // the desk is already there
+    shelf: ['d_shelf'],
+    shelf_burning: ['d_shelf_burning'],
+    stack: ['d_dup_stack'],
+    stack_burning: ['d_dup_stack_burning'],
+    brazier: ['d_brazier'],
+    brazier_out: ['d_brazier_out'],
+    desk: ['d_desk'],
     candle: ['p_candle'],
     candle_out: ['p_candle_out']
   };
@@ -191,7 +205,43 @@
     });
   }
 
-  function drawGround(ctx, state, camX, camY, now) {
+  function drawFlat(ctx, state, name, x, y, camX, camY, scale, centred) {
+    var s = seen(state, x, y);
+    if (!s || !NS.Sprites || !NS.Sprites.isReady(name)) return false;
+    ctx.save();
+    if (s === 1) ctx.globalAlpha = 0.4;
+    NS.Sprites.drawSingleSprite(ctx, name, x * TILE + 24 - camX, (centred ? y * TILE + 26 : (y + 1) * TILE) - camY, { backingScale: scale });
+    ctx.restore();
+    return s === 2;
+  }
+
+  // Counting House: vats, ink, ash, and the light under lamps, fires and the desk candle
+  function drawOffice(ctx, state, camX, camY, now, scale) {
+    var o = state.map.office;
+    o.vats.forEach(function (v) {
+      var wave = Math.floor(now / 900 + v.x * 0.37 + v.y * 0.61) % 2;
+      if (!drawFlat(ctx, state, wave ? 'd_wax_vat_b' : 'd_wax_vat', v.x, v.y, camX, camY, scale)) return;
+      if ((v.x + v.y) % 3 === 0) glow(ctx, v.x * TILE + 24 - camX, v.y * TILE + 24 - camY, 60, '255,84,40', 0.12);
+    });
+    o.ash.forEach(function (a) { drawFlat(ctx, state, a.stack ? 'd_dup_stack_ash' : 'd_shelf_ash', a.x, a.y, camX, camY, scale); });
+    o.ink.forEach(function (i) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, 0.35 + i.left * 0.16);
+      drawFlat(ctx, state, 'd_ink_spill', i.x, i.y, camX, camY, scale, true);
+      ctx.restore();
+    });
+    function light(x, y, r, rgb, a) {
+      if (seen(state, x, y) !== 2) return;
+      glow(ctx, x * TILE + 24 - camX, y * TILE + 30 - camY, r, rgb, a);
+    }
+    o.decor.forEach(function (d) { if (d.lamp) light(d.x, d.y, 150, '255,206,120', 0.26); });
+    o.braziers.forEach(function (b) { if (!b.out) light(b.x, b.y, 120, '255,140,54', 0.3); });
+    o.shelves.concat(o.stacks).forEach(function (s) { if (s.burn) light(s.x, s.y, 110, '255,120,40', 0.42); });
+    if (o.desk) light(o.desk.x, o.desk.y, 190, o.green ? '92,245,140' : '255,200,110', 0.26);
+  }
+
+  function drawGround(ctx, state, camX, camY, now, scale) {
+    if (state.map.office) drawOffice(ctx, state, camX, camY, now, scale);
     if (state.map.house) drawHouse(ctx, state, camX, camY);
     if (state.map.chapel) drawChapel(ctx, state, camX, camY);
     if (state.map.camp) drawCamp(ctx, state, camX, camY, now);
@@ -204,6 +254,17 @@
     }).map(function (p) {
       return { kind: p.kind === 'captive' && p.used ? 'captive_gone' : p.kind, x: p.x, y: p.y, used: p.used, prop: p };
     });
+    var o = state.map.office;
+    if (o) {
+      var put = function (kind, x, y) {
+        if (seen(state, x, y)) out.push({ kind: kind, x: x, y: y, plain: true });
+      };
+      o.shelves.forEach(function (s) { put(s.burn ? 'shelf_burning' : 'shelf', s.x, s.y); });
+      o.stacks.forEach(function (s) { if (!s.gone) put(s.burn ? 'stack_burning' : 'stack', s.x, s.y); });
+      o.braziers.forEach(function (b) { put(b.out ? 'brazier_out' : 'brazier', b.x, b.y); });
+      o.decor.forEach(function (d) { put(d.kind, d.wide === 2 && d.kind === 'bailiff_down' ? d.x + 0.5 : d.x, d.y); });
+      if (o.desk) put('desk', o.desk.x, o.desk.y);
+    }
     var v = state.map.vigil;
     (v ? v.candles : []).forEach(function (c) {
       if (seen(state, c.x, c.y)) out.push({ kind: c.lit ? 'candle' : 'candle_out', x: c.x, y: c.y, plain: true });
@@ -372,6 +433,28 @@
   }
 
   var SHAPES = {
+    // An iron lid in the ash, with light in its seams
+    trapdoor: function (ctx, used, now, prop, reduced) {
+      var p = reduced ? 0.6 : 0.5 + 0.25 * Math.sin(now * 0.003);
+      glow(ctx, 0, -14, 70, '255,140,54', 0.3 * p + 0.12);
+      ctx.fillStyle = '#6a625a';
+      ctx.beginPath();
+      ctx.ellipse(0, -12, 27, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,150,60,' + (0.55 + 0.4 * p) + ')';
+      ctx.fillRect(-19, -25, 38, 25);
+      ctx.fillStyle = '#2b2724';
+      ctx.fillRect(-17, -23, 34, 21);
+      ctx.fillStyle = '#3d3833';
+      ctx.fillRect(-17, -23, 34, 4);
+      ctx.strokeStyle = '#8c8074';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, -11, 5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#6f665d';
+      [[-14, -20], [12, -20], [-14, -6], [12, -6]].forEach(function (r) { ctx.fillRect(r[0], r[1], 2.5, 2.5); });
+    },
     tallow_saint: thing(14, 30, '#c9b98a', '#7f9468', '#5b6b48'),
     sealed_coffin: thing(38, 18, '#6b4f33', '#7d5d3d', '#17120f'),
     rusted_strongbox: thing(26, 18, '#7a4a30', '#8c5838', '#4a2a1a'),
@@ -448,6 +531,9 @@
       SHAPES[item.kind](ctx, item.used, now, item.prop, reduced);
     }
     ctx.restore();
+    if (item.kind === 'desk' && NS.Sprites && NS.Sprites.isReady('d_desk_candle')) {
+      NS.Sprites.drawSingleSprite(ctx, state.map.office.green ? 'd_desk_candle_green' : 'd_desk_candle', fx + 4, fy - 72, { backingScale: backingScale, alpha: lit ? 1 : 0.45 });
+    }
     if (item.prop && item.prop.relic && !item.used && lit) {
       return { gearId: item.prop.relic, x: fx - 24, y: fy - 62 };
     }

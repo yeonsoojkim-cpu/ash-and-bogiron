@@ -22,11 +22,12 @@
     minPackSpread: 7,
     riskyExtra: 1,
     easyFewer: 1,
-    floors: { 3: 1, 4: 1, 6: 2, 7: 2, 8: 2, 10: 4, 11: 4 },
+    floors: { 3: 1, 4: 1, 6: 2, 7: 2, 8: 2, 10: 4, 11: 4, 13: 3, 14: 3 },
     kinds: {
       bog_ruins: ['wolf', 'drowned'],
       drowned_marsh: ['drowned', 'wolf', 'leech'],
-      ash_forest: ['wolf', 'cinder', 'hound']
+      ash_forest: ['wolf', 'cinder', 'hound'],
+      counting_house: ['wraith', 'hound']
     }
   };
 
@@ -48,7 +49,7 @@
     var m;
     if (areaId === 'drowned_marsh') {
       m = Marsh.makeMarshMonster(kind, id, x, y, floor, false);
-    } else if (areaId === 'ash_forest') {
+    } else if (areaId === 'ash_forest' || areaId === 'counting_house') {
       m = Forest.makeForestMonster(kind, id, x, y, floor, false);
     } else {
       m = MapGen.makeMonster(kind, id, x, y, floor);
@@ -84,6 +85,8 @@
     for (var y = 1; y < h - 1; y++) {
       for (var x = 1; x < w - 1; x++) {
         var i = MapGen.idx(x, y, w);
+        // The quiet side room of the foundry stays quiet
+        if (map.office && map.office.room && x >= map.office.room.x && x < map.office.room.x + map.office.room.w && y <= map.office.room.y + map.office.room.h) continue;
         if (map.tiles[i] === MapGen.TILE.FLOOR && dist[i] >= CONFIG.minStartDist && !taken[x + ',' + y]) {
           free.push({ x: x, y: y });
         }

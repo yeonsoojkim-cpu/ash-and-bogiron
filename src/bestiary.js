@@ -19,7 +19,11 @@
     'bounty',
     'captain',
     'cinder',
-    'smith'
+    'smith',
+    'copyist',
+    'pressman',
+    'seal_bearer',
+    'bailiff'
   ];
 
   var META = {
@@ -106,6 +110,30 @@
       locKey: 'bestiary.loc.smith',
       attackKey: 'bestiary.attack.smith',
       tipKey: 'tip.death_smith'
+    },
+    copyist: {
+      kind: 'copyist',
+      locKey: 'bestiary.loc.copyist',
+      attackKey: 'bestiary.attack.copyist',
+      tipKey: 'tip.death_copyist'
+    },
+    pressman: {
+      kind: 'pressman',
+      locKey: 'bestiary.loc.pressman',
+      attackKey: 'bestiary.attack.pressman',
+      tipKey: 'tip.death_pressman'
+    },
+    seal_bearer: {
+      kind: 'seal_bearer',
+      locKey: 'bestiary.loc.seal_bearer',
+      attackKey: 'bestiary.attack.seal_bearer',
+      tipKey: 'tip.death_seal_bearer'
+    },
+    bailiff: {
+      kind: 'bailiff',
+      locKey: 'bestiary.loc.bailiff',
+      attackKey: 'bestiary.attack.bailiff',
+      tipKey: 'tip.death_bailiff'
     }
   };
 
@@ -214,6 +242,7 @@
       if (typeof spec.weakAtk === 'number') attackParams.knifeDamage = spec.weakAtk;
       if (typeof spec.reviveTurns === 'number') attackParams.reviveTurns = spec.reviveTurns;
       if (typeof spec.slamDamage === 'number') attackParams.slamDamage = spec.slamDamage;
+      ['splashDamage', 'stampDamage', 'candleDamage'].forEach(function (k) { if (typeof spec[k] === 'number') attackParams[k] = spec[k]; });
       if (typeof spec.shackleDamage === 'number') attackParams.shackleDamage = spec.shackleDamage;
       if (typeof spec.shackleMinRange === 'number') attackParams.shackleMin = spec.shackleMinRange;
       if (typeof spec.shackleMaxRange === 'number') attackParams.shackleMax = spec.shackleMaxRange;

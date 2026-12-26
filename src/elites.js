@@ -18,7 +18,7 @@
   var CONFIG = {
     enabled: true,
     // Floors left out (1 and the boss floors 5, 9, 12) never get elites
-    floors: { 2: 1, 3: 1, 4: 1, 6: 2, 7: 2, 8: 2, 10: 2, 11: 2 },
+    floors: { 2: 1, 3: 1, 4: 1, 6: 2, 7: 2, 8: 2, 10: 2, 11: 2, 13: 2, 14: 2 },
     easyFloors: { 2: 0 },
     // A leech's speed is reset every turn from the water around it, so hasted would do nothing;
     // an ember hound is already immune to fire, so smoldering would waste half its identity.

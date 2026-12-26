@@ -82,6 +82,12 @@
         return [melee, { raw: spec.hookDamage, kind: 'ranged' }];
       case 'smith':
         return [melee, { raw: forest.smithSlamDamage, kind: 'slam' }, { raw: forest.smithShackleDamage, kind: 'ranged' }];
+      case 'pressman':
+        return [melee, { raw: spec.slamDamage, kind: 'slam' }];
+      case 'seal_bearer':
+        return [melee, { raw: spec.splashDamage, kind: 'slam' }];
+      case 'bailiff':
+        return [melee, { raw: spec.stampDamage, kind: 'slam' }, { raw: spec.candleDamage, kind: 'slam' }, { raw: spec.boltDamage, kind: 'ranged' }];
       default:
         return [melee];
     }

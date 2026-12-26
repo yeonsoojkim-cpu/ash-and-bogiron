@@ -29,11 +29,11 @@
 
   var TESTS = [
     {
-      name: 'Cutscenes: all 4 classes x 4 stages produce valid scripts and portrait swaps',
+      name: 'Cutscenes: all 4 classes x 7 stages produce valid scripts and portrait swaps',
       run: function () {
         ok(Cutscenes, 'Cutscenes module loaded');
         eq(Cutscenes.KITS.length, 4, '4 classes');
-        eq(Cutscenes.STAGES.length, 4, '4 stages');
+        eq(Cutscenes.STAGES.length, 7, '7 stages');
         eq(Cutscenes.buildCutscene('not_a_stage', 'prisoner'), null, 'unknown stage returns null');
         eq(Cutscenes.buildCutscene('act1_start', 'mystery_kit').kit, 'prisoner', 'unknown kit falls back');
 
@@ -46,8 +46,8 @@
             eq(scene.id, stageId, 'id');
             eq(scene.kit, kit, 'kit');
             var isIntro = stageId === Cutscenes.INTRO_STAGE;
-            eq(scene.beats.length, isIntro ? 6 : 2, stageId + '/' + kit + ' beat count');
-            eq(!!scene.scenes, isIntro, 'only the opening has scenes');
+            eq(scene.beats.length, isIntro ? 6 : stageId === 'audit' ? 3 : 2, stageId + '/' + kit + ' beat count');
+            eq(!!scene.scenes, isIntro || stageId === 'trapdoor', 'only the opening and the trapdoor have scenes');
             if (isIntro) continue; // covered by the intro tests below
 
             if (stageId === 'act2_marsh') {
@@ -62,6 +62,13 @@
               eq(scene.beats[1].speaker, kit, 'forge beat 1 is player kit');
               eq(scene.beats[1].role, 'player', 'forge beat 1 player role');
               ok(scene.beats[0].portrait !== scene.beats[1].portrait, 'forge swaps portrait');
+            } else if (stageId === 'audit' || stageId === 'audit_turn') {
+              eq(scene.beats.map(function (b) { return b.role; }).join(), stageId === 'audit' ? 'boss,boss,player' : 'player,boss', stageId + ' speakers');
+              ok(scene.beats[0].portrait !== scene.beats[scene.beats.length - 1].portrait, stageId + ' swaps portrait');
+            } else if (stageId === 'trapdoor') {
+              eq(scene.beats[0].role, 'narrator', 'the narrator finds the trapdoor');
+              eq(scene.beats[1].role, 'player', 'then the hero speaks');
+              ok(scene.scenes[0].backdropImage, 'over its own painting');
             } else {
               eq(scene.beats[0].speaker, kit, stageId + ' beat 0 is player kit');
               eq(scene.beats[1].speaker, kit, stageId + ' beat 1 is player kit');
@@ -125,6 +132,7 @@
             }
             var sigEn = pairEn.join(' || ');
             var sigKo = pairKo.join(' || ');
+            if (stageId === 'audit_turn') continue; // the bog's terms are the same for everyone
             ok(!seenEn[sigEn], 'EN lines distinct per class for ' + stageId + '/' + kit);
             ok(!seenKo[sigKo], 'KO lines distinct per class for ' + stageId + '/' + kit);
             seenEn[sigEn] = true;

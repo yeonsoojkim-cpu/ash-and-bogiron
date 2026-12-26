@@ -18,6 +18,9 @@
     ruins: ['ruins.0', 'generic.0', 'ruins.1', 'generic.1', 'ruins.2', 'generic.2'],
     marsh: ['marsh.0', 'generic.0', 'marsh.1', 'generic.1', 'marsh.2', 'generic.2'],
     forest: ['forest.0', 'generic.0', 'forest.1', 'generic.1', 'forest.2', 'generic.2'],
+    vaults: ['vaults.0', 'vaults.1'],
+    foundry: ['foundry.0', 'foundry.1'],
+    audit: ['audit.0'],
     streak: 3,
     low_hp: 3,
     wrong_blade: 3,
@@ -94,8 +97,21 @@
     return true;
   }
 
+  // His own remarks in Act IV: once a floor each, and never squeezed out by the other lines
+  function note(state, key, params) {
+    var led = ensure(state);
+    if (state.isTutorial || led.fired[key]) return;
+    led.fired[key] = true;
+    led.total += 1;
+    NS.Engine.addLog(state, 'ledger.' + key, params || {}, 'ledger');
+  }
+
   function say(state, group, params) {
     var led = ensure(state);
+    if (group === 'death' && state.floor >= 13) {
+      note(state, 'audit.death', { floor: state.floor });
+      return true;
+    }
     var turn = group === 'death' ? state.turns : led.total;
     return write(state, group, (seedHash(state.seed) + turn) % VARIANTS[group], params);
   }
@@ -107,10 +123,10 @@
       return m.hp > 0;
     }).length;
     if (!count) return;
-    var area = state.floor >= 10 ? 'forest' : state.floor >= 6 ? 'marsh' : 'ruins';
+    var area = state.floor > 12 ? ['vaults', 'foundry', 'audit'][state.floor - 13] : state.floor >= 10 ? 'forest' : state.floor >= 6 ? 'marsh' : 'ruins';
     var pool = VARIANTS[area];
     // A lone boss: the one line whose English still reads right with a count of 1
-    var pick = count === 1 ? 'generic.2' : pool[(seedHash(state.seed) + state.floor) % pool.length];
+    var pick = count === 1 && area !== 'audit' ? 'generic.2' : pool[(seedHash(state.seed) + state.floor) % pool.length];
     // A themed floor gets its own notice instead
     var key = state.map.theme ? 'ledger.theme.' + state.map.theme : 'ledger.enter.' + pick;
     var led = state.ledger;
@@ -176,6 +192,7 @@
     MAX_PER_FLOOR: MAX_PER_FLOOR,
     onFloorEnter: onFloorEnter,
     onFloorLeave: onFloorLeave,
+    note: note,
     afterTurn: afterTurn,
     sanitize: sanitize
   };

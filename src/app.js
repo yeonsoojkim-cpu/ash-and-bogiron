@@ -178,6 +178,7 @@
 
       endOverlay: document.getElementById('end-overlay'),
       endBanner: document.getElementById('end-banner'),
+      endArt: document.getElementById('end-art'),
       endFlavor: document.getElementById('end-flavor'),
       endTipBox: document.getElementById('end-tip-box'),
       endTipText: document.getElementById('end-tip-text'),
@@ -233,6 +234,12 @@
     var lastScore = null; // table line of the run that just ended
     var retryReady = false;
     var cursesJustUnlocked = false;
+    var houseJustUnlocked = false;
+    // What a marked blow of the Counting House is called above the map (office.js, bailiff.js)
+    var HOUSE_PILLS = {
+      press_slam: 'hud.pill_stamp_warn', stamp_slam: 'hud.pill_stamp_warn', wax_splash: 'hud.pill_wax_warn',
+      candle_toss: 'hud.pill_candle_warn', subpoena_side: 'hud.pill_subpoena_warn'
+    };
     var previewSeed = generateRandomSeedLabel();
     var state = null;
     var helpOpen = false;
@@ -756,6 +763,8 @@
             ? t('bestiary.sword_smith')
             : selKind === 'bounty' || selKind === 'captain'
               ? t('bestiary.sword_steel_human')
+              : selKind === 'seal_bearer' || selKind === 'bailiff'
+                ? t('bestiary.sword_wax')
               : sel.sword === 'silver'
                 ? t('bestiary.sword_silver')
                 : t('bestiary.sword_steel');
@@ -1031,11 +1040,14 @@
     function renderEndScreen(animateMeritBar) {
       if (!state || (state.status !== 'dead' && state.status !== 'victory')) return;
       var isWin = state.status === 'victory';
-      var isForestWin = isWin && (state.victoryAreaId === 'ash_forest' || state.floor >= 10);
+      var isHouseWin = isWin && !!state.ending;
+      var isForestWin = isWin && !isHouseWin && (state.victoryAreaId === 'ash_forest' || state.floor >= 10);
       var isMarshWin = isWin && !isForestWin && (state.victoryAreaId === 'drowned_marsh' || state.floor >= 6);
       var contract = I18n.resolveContract(currentLang, state.contract);
 
-      els.endBanner.textContent = isForestWin
+      els.endBanner.textContent = isHouseWin
+        ? t('end.account_banner')
+        : isForestWin
         ? t('end.victory_forest_banner')
         : isMarshWin
           ? t('end.victory_marsh_banner')
@@ -1043,7 +1055,16 @@
             ? t('end.victory_banner')
             : t('end.death_banner');
       els.endBanner.className = 'end-banner ' + (isWin ? 'end-win' : 'end-loss');
-      els.endFlavor.textContent = isForestWin
+      if (els.endArt) els.endArt.classList.toggle('hidden', !isHouseWin);
+      if (isHouseWin && els.endArt && !els.endArt.getAttribute('src')) els.endArt.src = 'assets/intros/end_account_closed.webp';
+      var wonBelow = !isWin && NS.Office.hasWon(state);
+      els.endFlavor.classList.toggle('end-story', isHouseWin);
+      els.endFlavor.textContent = isHouseWin
+        ? [t('end.account_' + state.ending), t('end.account_flavor'), t('end.account_kit.' + kitNarrativeId(state.kit))]
+            .concat(NS.Bailiff.getEpilogues(state).map(function (id) { return t('end.account_hook.' + id); })).join('\n')
+        : wonBelow
+          ? t('end.house_death_flavor')
+        : isForestWin
         ? t('end.victory_forest_flavor') + ' ' + t('end.victory_forest_kit.' + kitNarrativeId(state.kit))
         : isMarshWin
           ? t('end.victory_marsh_flavor')
@@ -1127,6 +1148,9 @@
         })
         .concat(cursesJustUnlocked ? [t('end.curses_unlocked')] : [])
         .join(' · ');
+      var houseRow = houseJustUnlocked
+        ? '<div class="end-row end-row-full"><strong>' + escapeHtml(t('end.house_unlocked')) + '</strong></div>'
+        : '';
       var curseRow = curseText
         ? '<div class="end-row end-row-full"><span>' + escapeHtml(t('end.curses')) + '</span><strong>' + escapeHtml(curseText) + '</strong></div>'
         : '';
@@ -1189,6 +1213,7 @@
         '</strong></div>' +
         kitRow +
         curseRow +
+        houseRow +
         routesRow +
         causeRow;
 
@@ -1548,6 +1573,15 @@
       var box = document.getElementById('boss-guide');
       if (!box) return;
       var g = state && hintsEnabled ? NS.Hints.getSmithGuide(state) : null;
+      var b = state && hintsEnabled ? NS.Hints.getBailiffGuide(state) : null;
+      if (b) {
+        box.classList.remove('hidden');
+        var bHtml = '<div class="boss-guide-title">' + escapeHtml(t('boss.bailiff.title')) + '</div>' + [1, 2, 3].map(function (i) {
+          return '<div class="boss-guide-step' + (i === b.step ? ' now' : '') + '"><span>' + i + '</span><span>' + escapeHtml(t('boss.bailiff.' + i)) + '</span></div>';
+        }).join('') + '<div class="boss-guide-note">' + escapeHtml(t(b.left ? 'boss.bailiff.note' : 'boss.bailiff.done', { left: b.left })) + '</div>';
+        if (box.innerHTML !== bHtml) box.innerHTML = bHtml;
+        return;
+      }
       box.classList.toggle('hidden', !g);
       if (!g) return;
       var html = '<div class="boss-guide-title">' + escapeHtml(t('boss.smith.title')) + '</div>';
@@ -1906,6 +1940,15 @@
       startNewRun(chosenSeed, selectedDifficulty);
     }
 
+    // Act IV opens on runs after a first Floor 12 win; wins from before it existed count too
+    function knowsHouse(unlocked) {
+      var best = NS.Storage.loadBestRun();
+      var scores = NS.Records.loadScores();
+      return unlocked.indexOf(NS.Office.UNLOCK_ID) !== -1 || NS.Curses.isUnlocked() ||
+        !!(best && best.victory && best.floor >= 12) ||
+        scores.single.concat(scores.checkpoint).some(function (e) { return e.victory && e.cleared >= 12; });
+    }
+
     function startNewRun(explicitSeed, difficultyOverride) {
       cancelVillageDelay();
       clearCutsceneOverlay();
@@ -1923,7 +1966,7 @@
       var unlocked = NS.Storage.loadUnlocks();
       var kitId = NS.Progress ? NS.Progress.resolveStartingKit(selectedKit, unlocked).id : 'prisoner';
       selectedKit = kitId;
-      state = NS.Engine.createGame(chosenSeed, { unlocked: unlocked, difficulty: diff, kit: kitId, curses: getChosenCurses() });
+      state = NS.Engine.createGame(chosenSeed, { unlocked: unlocked, difficulty: diff, kit: kitId, curses: getChosenCurses(), trapdoor: knowsHouse(unlocked) });
       state.runId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
       state.checkpoints = checkpointsOn;
       NS.Records.clearCheckpoint();
@@ -2196,8 +2239,11 @@
       var areaId = curArea ? curArea.id : (state.floor >= 10 ? 'ash_forest' : state.floor >= 6 ? 'drowned_marsh' : 'bog_ruins');
       var isMarsh = areaId === 'drowned_marsh';
       var isForest = areaId === 'ash_forest';
+      var isHouse = areaId === 'counting_house';
       els.headerRuin.textContent = state.isTutorial
         ? t('tut.header_bar')
+        : isHouse
+        ? t('title.header_house', { first: curArea.firstFloor, last: curArea.lastFloor })
         : isForest
           ? t('title.header_forest', { first: curArea ? curArea.firstFloor : 10, last: curArea ? curArea.lastFloor : 12 })
           : isMarsh
@@ -2444,6 +2490,7 @@
           else if (aObj.kind === 'ferry_hook') playerHookAimed = true;
           else if (aObj.kind === 'bounty_bolt') playerBountyAimed = true;
           else if (aObj.kind === 'smith_shackle') playerShackleAimed = true;
+          else if (aObj.kind === 'subpoena') pills.push('<span class="pill pill-danger">' + escapeHtml(t('hud.pill_subpoena_warn')) + '</span>');
           else playerSlingerAimed = true;
         }
         if (playerSlingerAimed) {
@@ -2478,7 +2525,11 @@
         var hasWispBurst = false;
         var wispTurns = 1;
         for (var bi = 0; bi < state.pendingBursts.length; bi++) {
-          if (state.pendingBursts[bi].kind === 'smith_slam') {
+          var housePill = HOUSE_PILLS[state.pendingBursts[bi].kind];
+          if (housePill) {
+            var housePillHtml = '<span class="pill pill-danger">' + escapeHtml(t(housePill, { turns: state.pendingBursts[bi].turnsRemaining || 1 })) + '</span>';
+            if (pills.indexOf(housePillHtml) === -1) pills.push(housePillHtml);
+          } else if (state.pendingBursts[bi].kind === 'smith_slam') {
             hasSlamBurst = true;
             slamTurns = state.pendingBursts[bi].turnsRemaining || 1;
           } else {
@@ -2561,7 +2612,11 @@
             }
           }
         }
-        var legendItems = isSmithFloor
+        var legendItems = isHouse
+          ? (state.floor === curArea.lastFloor ? ['bailiff', 'copyist'] : state.floor === 14 ? ['seal_bearer', 'pressman', 'copyist'] : ['copyist', 'pressman'])
+              .map(function (k) { return [NS.Content.MONSTERS[k].glyph, 'monster.' + k + '.name']; })
+              .concat(state.floor === 13 ? [['R', 'legend.wraith'], ['U', 'legend.bounty']] : [], [['!', 'legend.potion'], ['%', 'legend.oil'], ['/', 'legend.bolts']])
+          : isSmithFloor
           ? [
               ['M', smithLegendKey],
               ['!', 'legend.potion'],
@@ -2898,7 +2953,11 @@
       if (!state.isTutorial && (state.status === 'dead' || state.status === 'victory') && !runRecorded) {
         runRecorded = true;
         cursesJustUnlocked = false;
-        if (state.status === 'victory' && state.difficulty !== 'easy' && state.floor >= NS.Curses.CURSE_CONFIG.unlockFloor) {
+        houseJustUnlocked = false;
+        var won = NS.Office.hasWon(state);
+        if (won && state.floor >= 12) houseJustUnlocked = !knowsHouse(NS.Storage.loadUnlocks());
+        if (won && state.floor >= 12) NS.Storage.grantUnlock(NS.Office.UNLOCK_ID);
+        if (won && state.difficulty !== 'easy' && state.floor >= NS.Curses.CURSE_CONFIG.unlockFloor) {
           cursesJustUnlocked = !NS.Curses.isUnlocked();
           NS.Storage.grantUnlock(NS.Curses.UNLOCK_ID);
         }
@@ -2916,7 +2975,7 @@
           NS.Records.clearCheckpoint();
         }
         var runRecord = {
-          victory: state.status === 'victory',
+          victory: won,
           difficulty: state.difficulty || 'normal',
           kit: state.kit || 'prisoner',
           seed: state.seed,
@@ -3054,7 +3113,8 @@
         persistCurrentRun();
       }
       updateHud();
-      if (state.floor !== prevFloor) {
+      // The trapdoor and the Bailiff's half-way turn come up in the middle of a floor
+      if (state.floor !== prevFloor || state.floor >= 12) {
         maybeOpenCutscene();
       }
     }
@@ -3127,6 +3187,7 @@
       if (res.ok) {
         persistCurrentRun();
         updateHud();
+        maybeOpenCutscene();
       }
     }
 

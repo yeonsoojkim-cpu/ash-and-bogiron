@@ -259,6 +259,12 @@
     var spec = NS.Content && NS.Content.MONSTERS[kind];
     var standIn = spec && spec.look && spec.look.standIn;
     if (standIn && !avail(kind)) return selectMonsterSprite(standIn, opts, isAvailableFn);
+    if (kind === 'bailiff') {
+      var pose = opts.throwing ? 'bailiff_throw' : attacking ? 'bailiff_atk' : enraged ? 'bailiff_rage' : kind;
+      return { name: avail(pose) ? pose : kind, fallbackGlow: enraged && pose !== 'bailiff_rage' };
+    }
+    // Armour that has burst open keeps that look in both poses
+    if (opts.cracked && avail(kind + '_cracked')) kind += '_cracked';
 
     if (attacking) {
       var atkName = kind + '_atk';
@@ -467,7 +473,7 @@
   function computeIdleTransform(kind, nowMs, opts) {
     opts = opts || {};
     var enraged = !!opts.enraged;
-    var isBossKind = kind === 'boss' || kind === 'ferryman' || kind === 'smith';
+    var isBossKind = kind === 'boss' || kind === 'ferryman' || kind === 'smith' || kind === 'bailiff';
     var basePose = isBossKind && enraged ? 'rage' : 'idle';
     if (opts.reducedMotion) {
       return {
@@ -607,7 +613,7 @@
     var nx = rawDx / len;
     var ny = rawDy / len;
 
-    var dist = (kind === 'wolf' || kind === 'hound') ? 16 : (kind === 'boss' || kind === 'ferryman' || kind === 'smith') ? 15 : 13;
+    var dist = (kind === 'wolf' || kind === 'hound') ? 16 : (kind === 'boss' || kind === 'ferryman' || kind === 'smith' || kind === 'bailiff') ? 15 : 13;
     var isVertical = Math.abs(nx) < 0.01 && Math.abs(ny) > 0.01;
     var leanSign = nx > 0.01 ? 1 : nx < -0.01 ? -1 : 0;
 
@@ -642,7 +648,7 @@
   // Lengths of one blow, and when its effects show. sinceLast: ms since this figure's last blow.
   // The hit shows at once; the draw-back is only the first few frames of the swing.
   function attackTiming(kind, sinceLast) {
-    var boss = kind === 'boss' || kind === 'ferryman' || kind === 'smith';
+    var boss = kind === 'boss' || kind === 'ferryman' || kind === 'smith' || kind === 'bailiff';
     var wind = kind === 'hunter' ? 34 : boss ? 70 : 50;
     var duration = wind + STRIKE_MS + HOLD_MS + 110;
     if (sinceLast >= 0 && sinceLast < QUICK_AGAIN_MS) {
@@ -720,7 +726,7 @@
 
   function computeDeathTransform(kind, elapsedMs, dir, opts) {
     opts = opts || {};
-    var isBossKind = kind === 'boss' || kind === 'ferryman' || kind === 'smith';
+    var isBossKind = kind === 'boss' || kind === 'ferryman' || kind === 'smith' || kind === 'bailiff';
     var durationMs =
       opts.durationMs > 0
         ? opts.durationMs

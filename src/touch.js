@@ -91,6 +91,7 @@
         return hasTile(patch, x, y);
       });
     });
+    if (NS.Office && NS.Office.hasInkAt(map, x, y)) return 'ink';
     return flooding ? 'flood' : null;
   }
 

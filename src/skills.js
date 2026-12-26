@@ -259,7 +259,7 @@
     hooks.addLog(state, 'log.skill_' + sk.id, {}, sk.id === 'ring' ? 'fire' : 'combat');
 
     if (sk.id === 'ring') {
-      hooks.burnTiles(state, events, tiles, { burnTurns: sk.burnTurns, damageMult: sk.damageMult, source: 'fire_spell' });
+      hooks.burnTiles(state, events, tiles, { burnTurns: sk.burnTurns, damageMult: sk.damageMult, source: 'fire_spell', ring: sk.radius || 1 });
       if (sk.push) {
         aim.targets.forEach(function (m) {
           if (wasHit(events, hitsFrom, m)) pushBack(state, m, away(m.x, p.x), away(m.y, p.y), events, hooks);
