@@ -41,18 +41,30 @@
   }
 
   // Service workers only exist on https pages and on the device itself (localhost)
-  function start(onReady) {
-    var nav = root.navigator;
-    if (!nav || !nav.serviceWorker || !root.isSecureContext || !/^http/.test(root.location.protocol)) return false;
+  function start(onReady, env) {
+    env = env || root; // tests hand in a stand-in page
+    var nav = env.navigator;
+    if (!nav || !nav.serviceWorker || !env.isSecureContext || !/^http/.test(env.location.protocol)) return false;
     nav.serviceWorker.addEventListener('message', function (ev) {
       if (!ev.data || ev.data.type !== 'offline_ready') return;
       try {
-        if (root.localStorage.getItem(READY_KEY)) return;
-        root.localStorage.setItem(READY_KEY, '1');
+        if (env.localStorage.getItem(READY_KEY)) return;
+        env.localStorage.setItem(READY_KEY, '1');
       } catch (err) {
         return;
       }
       onReady();
+    });
+    var sentTo = null;
+    function send(worker) {
+      if (!worker) return;
+      sentTo = worker;
+      worker.postMessage({ type: 'keep', files: listAll(env.document) });
+    }
+    // On a slow line a new release can take over after the list has gone to the old worker. The new one
+    // throws away the old copy, so it needs the list too.
+    nav.serviceWorker.addEventListener('controllerchange', function () {
+      if (sentTo && nav.serviceWorker.controller !== sentTo) send(nav.serviceWorker.controller);
     });
     nav.serviceWorker
       .register('sw.js', { updateViaCache: 'none' })
@@ -61,8 +73,8 @@
       })
       .then(function (reg) {
         // The game itself comes first: fetch the rest once it has settled
-        root.setTimeout(function () {
-          if (reg.active) reg.active.postMessage({ type: 'keep', files: listAll(root.document) });
+        env.setTimeout(function () {
+          send(reg.active);
         }, 4000);
       })
       .catch(function () {

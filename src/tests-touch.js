@@ -413,6 +413,58 @@
       }
     },
     {
+      name: 'Offline copy: a release that takes over late is given the file list too',
+      run: function () {
+        // Stand-ins that answer at once, so the whole start runs inside the test
+        var now = function (value) {
+          return {
+            then: function (f) {
+              var out = f(value);
+              return out && out.then ? out : now(out);
+            },
+            catch: function () {}
+          };
+        };
+        var heard = {};
+        var sent = [];
+        var worker = function (name) {
+          return {
+            postMessage: function (msg) {
+              sent.push(name + ':' + msg.type);
+            }
+          };
+        };
+        var reg = { active: worker('old') };
+        var sw = {
+          controller: reg.active,
+          ready: now(reg),
+          register: function () {
+            return now();
+          },
+          addEventListener: function (type, f) {
+            heard[type] = f;
+          }
+        };
+        var timers = [];
+        Offline.start(function () {}, {
+          navigator: { serviceWorker: sw },
+          isSecureContext: true,
+          location: { protocol: 'https:' },
+          document: { querySelectorAll: function () { return []; } },
+          setTimeout: function (f) {
+            timers.push(f);
+          }
+        });
+        heard.controllerchange(); // first visit: the worker claims the page before the list is due
+        ok(sent.length === 0, 'nothing is sent early');
+        timers[0]();
+        heard.controllerchange(); // same worker again
+        sw.controller = worker('new');
+        heard.controllerchange();
+        ok(sent.join() === 'old:keep,new:keep', 'sent: ' + sent.join());
+      }
+    },
+    {
       name: 'Touch: Strongroom can be walked to and opened by tapping any of its bars',
       run: function () {
         var s = room();
