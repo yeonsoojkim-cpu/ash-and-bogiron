@@ -26,7 +26,7 @@
     "heard.forest.herbalist": "Ash in the lungs, blisters on the ankles. The last one burned their own way out and didn't finish.",
     "heard.boss_captain.inn": "Word came down that a uniformed man in the camp still keeps the hunters on a short leash.",
     "heard.boss_captain.smith": "An officer who barks orders fights with other men's iron. Hit him before his mouth closes.",
-    "heard.boss_captain.herbalist": "Those dogs don't bite unless someone whistles. Last one listened to the horn too long.",
+    "heard.boss_captain.herbalist": "Those dogs don't bite unless someone whistles. Last one listened to the whistle too long.",
     "heard.boss_smith.inn": "The hammer stopped for an hour, then started up louder. Another supper went cold.",
     "heard.boss_smith.smith": "He caught the last one off the water troughs. I told you—water is the only thing he hates.",
     "heard.boss_smith.herbalist": "Steam burns deeper than a flame. Last one didn't step off the anvil's mark in time.",
