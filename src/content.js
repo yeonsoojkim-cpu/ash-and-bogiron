@@ -213,7 +213,7 @@
     'Floor 12: The Forge Clearing. Four water troughs ring a glowing anvil where the Shackle Smith waits.',
     'Floor 13: The Filing Vaults. Every village, every tree, and every unpaid ferry ride sits here in triplicate.',
     'Floor 14: The Wax Foundry. A chute from the bog feeds iron filings straight into the boiling black tallow. Somebody borrowed the seal without reading the post.',
-    'Floor 15: The Audit Desk. One lamp, one desk, one chair, and three hundred villages in four stacks.'
+    'Floor 15: The Audit Desk. One candle, one desk, one chair, and three hundred villages in four stacks.'
   ];
 
   // Tunable Ash Forest & Shackle Smith numbers (all in one place)
