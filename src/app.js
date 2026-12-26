@@ -18,6 +18,10 @@
     var lookKeyId = null; // monster picked with [L]
     var lookId = null; // monster being looked at
     var lookSeen = '';
+    var potionHover = false;
+    var potionArmed = null;
+    var phonePotionPreview = false;
+    var keyPacer = NS.Input && NS.Input.createKeyPacer ? NS.Input.createKeyPacer() : null;
     var I18n = NS.I18n;
 
     var els = {
@@ -66,6 +70,9 @@
 
       hpText: document.getElementById('hp-text'),
       hpFill: document.getElementById('hp-fill'),
+      hpGain: document.getElementById('hp-gain'),
+      hpSpent: document.getElementById('hp-spent'),
+      hpTrack: document.getElementById('hp-fill') ? document.getElementById('hp-fill').parentElement : null,
       staText: document.getElementById('sta-text'),
       staFill: document.getElementById('sta-fill'),
       toxText: document.getElementById('tox-text'),
@@ -2179,8 +2186,7 @@
       }
 
       // Bars
-      els.hpText.textContent = p.hp + ' / ' + p.maxHp;
-      els.hpFill.style.width = Math.max(0, Math.min(100, (p.hp / p.maxHp) * 100)) + '%';
+      updateHpBar();
 
       els.staText.textContent = p.stamina + ' / ' + p.maxStamina;
       els.staFill.style.width =
@@ -2277,6 +2283,12 @@
       els.fireCostLabel.textContent = t('hud.fire_cost', { cost: stats.fireCost });
       els.btnPotion.disabled = p.potions <= 0 || state.status !== 'playing';
       els.btnPotion.classList.toggle('low-health', NS.Look.potionWarns(state));
+      var potPv = p.potions > 0 && p.hp < p.maxHp ? NS.Look.potionPreview(state) : null;
+      els.btnPotion.title = potPv ? formatPotionText(potPv, false) : '';
+      if (potionArmed && (state.status !== 'playing' || p.potions <= 0 || p.hp >= p.maxHp || potionArmed.turnKey !== state.seed + '/' + state.turns)) {
+        clearPotionArm();
+      }
+      els.btnPotion.classList.toggle('btn-armed', !!potionArmed);
       els.btnOil.disabled = p.oils <= 0 || state.status !== 'playing';
       els.btnFire.disabled = p.stamina < stats.fireCost || state.status !== 'playing';
       if (els.btnSkill) {
@@ -2914,13 +2926,128 @@
       }, delayMs);
     }
 
+    function formatPotionText(pv, forConfirm) {
+      if (!pv) return '';
+      var netStr = (pv.netFromHp > 0 ? '+' : '') + pv.netFromHp;
+      if (pv.overLimit) {
+        if (pv.fatal) {
+          return t(forConfirm ? 'hud.potion_confirm_fatal' : 'hud.potion_preview_fatal', {
+            healed: pv.healed,
+            loss: pv.toxLoss,
+            kept: pv.keptHp,
+            max: pv.maxHp
+          });
+        }
+        return t(forConfirm ? 'hud.potion_confirm_toxic' : 'hud.potion_preview_toxic', {
+          healed: pv.healed,
+          loss: pv.toxLoss,
+          net: netStr,
+          kept: pv.keptHp,
+          max: pv.maxHp
+        });
+      }
+      return t('hud.potion_preview', {
+        healed: pv.healed,
+        kept: pv.keptHp,
+        max: pv.maxHp
+      });
+    }
+
+    function clearPotionArm() {
+      if (!potionArmed) return;
+      potionArmed = null;
+      if (els.btnPotion) els.btnPotion.classList.remove('btn-armed');
+      updateHpBar();
+    }
+
+    function updateHpBar() {
+      if (!state || !state.player) return;
+      var p = state.player;
+      var maxHp = Math.max(1, p.maxHp);
+      els.hpText.textContent = p.hp + ' / ' + p.maxHp;
+      var curPct = Math.max(0, Math.min(100, (p.hp / maxHp) * 100));
+      els.hpFill.style.width = curPct + '%';
+
+      var showPv =
+        (potionHover || !!potionArmed || phonePotionPreview) &&
+        state.status === 'playing' &&
+        p.potions > 0 &&
+        p.hp < p.maxHp;
+      var pv = showPv ? NS.Look.potionPreview(state) : null;
+      var gainLeft = curPct;
+      var gainWidth = 0;
+      var spentLeft = curPct;
+      var spentWidth = 0;
+
+      if (pv) {
+        var healedPct = Math.max(0, Math.min(100, (pv.healedHp / maxHp) * 100));
+        var keptPct = Math.max(0, Math.min(100, (pv.keptHp / maxHp) * 100));
+        gainLeft = curPct;
+        gainWidth = Math.max(0, healedPct - curPct);
+        if (pv.toxLoss > 0 && healedPct > 0) {
+          spentLeft = keptPct;
+          spentWidth = Math.max(0, healedPct - keptPct);
+        }
+      } else {
+        var toxSpent = NS.Look.playerToxicSpent ? NS.Look.playerToxicSpent(state) : 0;
+        if (toxSpent > 0 && p.hp > 0) {
+          var safeHp = Math.max(0, p.hp - toxSpent);
+          var safePct = Math.max(0, Math.min(100, (safeHp / maxHp) * 100));
+          spentLeft = safePct;
+          spentWidth = Math.max(0, curPct - safePct);
+        }
+      }
+
+      if (els.hpGain) {
+        els.hpGain.style.left = gainLeft + '%';
+        els.hpGain.style.width = gainWidth + '%';
+      }
+      if (els.hpSpent) {
+        els.hpSpent.style.left = spentLeft + '%';
+        els.hpSpent.style.width = spentWidth + '%';
+      }
+      if (els.hpTrack) {
+        var curTox = NS.Look.playerToxicSpent ? NS.Look.playerToxicSpent(state) : 0;
+        els.hpTrack.title = curTox > 0
+          ? t('hud.hp_tox_title', { loss: curTox, kept: Math.max(0, p.hp - curTox), max: p.maxHp })
+          : '';
+      }
+    }
+
+    function requestPotionAction() {
+      if (!state || state.status !== 'playing' || helpOpen || bestiaryOpen || villageTransitionPending || activeCutscene) return;
+      var p = state.player;
+      var isPhoneActive = !!(phone && phone.isOn());
+      if (!isPhoneActive && p.potions > 0 && p.hp < p.maxHp) {
+        var pv = NS.Look.potionPreview(state);
+        var turnKey = state.seed + '/' + state.turns;
+        if (pv && pv.overLimit) {
+          if (potionArmed && potionArmed.turnKey === turnKey) {
+            clearPotionArm();
+            dispatchAction({ type: 'potion' });
+            return;
+          }
+          potionArmed = { turnKey: turnKey };
+          if (els.btnPotion) els.btnPotion.classList.add('btn-armed');
+          updateHpBar();
+          updateLook();
+          return;
+        }
+      }
+      clearPotionArm();
+      dispatchAction({ type: 'potion' });
+    }
+
     // --- Look line: free, never spends a turn ---
     // The pointer wins while it rests on a monster; otherwise the one picked with [L].
     function updateLook() {
       if (getCurrentScreen() !== 'playing') {
         lookKeyId = null;
         lookId = null;
-        if (lookSeen !== '') els.lookLine.textContent = '';
+        if (lookSeen !== '') {
+          els.lookLine.textContent = '';
+          els.lookLine.classList.remove('warn');
+        }
         lookSeen = '';
         return;
       }
@@ -2932,9 +3059,20 @@
       lookId = target ? target.id : null;
 
       var p = state.player;
-      var seen = [currentLang, state.seed, state.turns, lookId, target && target.hp, p.hp, p.blade].join('|');
+      var potMode = potionArmed ? 'arm' : (potionHover && !target && p.potions > 0 && p.hp < p.maxHp ? 'hov' : '');
+      var seen = [currentLang, state.seed, state.turns, lookId, target && target.hp, p.hp, p.toxicity, p.blade, potMode].join('|');
       if (seen === lookSeen) return;
       lookSeen = seen;
+      if (potMode) {
+        var pv = NS.Look.potionPreview(state);
+        if (pv) {
+          els.lookLine.classList.remove('idle');
+          els.lookLine.classList.toggle('warn', !!pv.overLimit);
+          els.lookLine.textContent = formatPotionText(pv, potMode === 'arm');
+          return;
+        }
+      }
+      els.lookLine.classList.remove('warn');
       els.lookLine.classList.toggle('idle', !target);
       if (!target) {
         els.lookLine.textContent = t('look.idle');
@@ -2953,6 +3091,7 @@
 
     function dispatchAction(action) {
       if (!state || state.status !== 'playing' || helpOpen || bestiaryOpen || villageTransitionPending || activeCutscene) return;
+      clearPotionArm();
       if (state.isTutorial && NS.Tutorial) {
         if (tutSkipConfirmOpen) {
           tutSkipConfirmOpen = false;
@@ -3512,7 +3651,22 @@
       });
     }
     els.btnPotion.addEventListener('click', function () {
-      dispatchAction({ type: 'potion' });
+      requestPotionAction();
+    });
+    ['pointerenter', 'focus'].forEach(function (evName) {
+      els.btnPotion.addEventListener(evName, function () {
+        if (phone && phone.isOn()) return;
+        potionHover = true;
+        updateHpBar();
+        updateLook();
+      });
+    });
+    ['pointerleave', 'blur'].forEach(function (evName) {
+      els.btnPotion.addEventListener(evName, function () {
+        potionHover = false;
+        updateHpBar();
+        updateLook();
+      });
     });
     els.btnOil.addEventListener('click', function () {
       dispatchAction({ type: 'oil' });
@@ -3542,6 +3696,13 @@
     window.addEventListener('keydown', NS.Sound.unlock, true);
     document.addEventListener('visibilitychange', function () {
       NS.Sound.onHidden(document.hidden);
+      if (document.hidden && keyPacer) keyPacer.clear();
+    });
+    window.addEventListener('blur', function () {
+      if (keyPacer) keyPacer.clear();
+    });
+    window.addEventListener('keyup', function (ev) {
+      if (keyPacer) keyPacer.onKeyUp(ev.code || ev.key || '');
     });
     document.addEventListener('click', function (ev) {
       var b = ev.target.closest && ev.target.closest('button');
@@ -3660,6 +3821,18 @@
         handleShrine2Back();
         return;
       }
+      if (
+        !helpOpen &&
+        !bestiaryOpen &&
+        potionArmed &&
+        (ev.code === 'Escape' || ev.key === 'Escape') &&
+        !ev.isComposing
+      ) {
+        ev.preventDefault();
+        clearPotionArm();
+        updateLook();
+        return;
+      }
       // Arrow keys move a focused volume slider instead of the help tabs
       if (helpOpen && ev.target && ev.target.type === 'range' && /^(Arrow|Home|End|Tab)/.test(ev.code)) return;
       var screen = getCurrentScreen();
@@ -3759,7 +3932,29 @@
       } else if (mapped.type === 'cancel_route') {
         handleRouteCancel();
       } else if (mapped.type === 'action') {
-        dispatchAction(mapped.action);
+        if (mapped.action.type === 'potion') {
+          if (keyPacer) keyPacer.halt();
+          requestPotionAction();
+        } else if (mapped.action.type === 'move' && keyPacer && !(phone && phone.isOn())) {
+          var nowMs = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+          if (keyPacer.onKeyDown(ev.code || ev.key || '', mapped.action, !!ev.repeat, nowMs)) {
+            var moveFloor = state ? state.floor : -1;
+            var moveX = state && state.player ? state.player.x : -1;
+            var moveY = state && state.player ? state.player.y : -1;
+            dispatchAction(mapped.action);
+            if (
+              !state ||
+              state.status !== 'playing' ||
+              state.floor !== moveFloor ||
+              (state.player.x === moveX && state.player.y === moveY)
+            ) {
+              keyPacer.halt();
+            }
+          }
+        } else {
+          if (keyPacer) keyPacer.halt();
+          dispatchAction(mapped.action);
+        }
       }
     });
 
@@ -3800,6 +3995,7 @@
             return helpOpen || bestiaryOpen || scoresOpen || villageTransitionPending || !!activeCutscene || getCurrentScreen() !== 'playing';
           },
           act: dispatchAction,
+          setPotionPreview: function (v) { phonePotionPreview = !!v; updateHpBar(); },
           cycleBolt: handleCycleBolt,
           look: function (id) { lookPoint = null; lookKeyId = id; },
           lookNext: function () { lookPoint = null; lookKeyId = NS.Look.nextId(state, lookId); },
@@ -3816,6 +4012,40 @@
 
     // Animation loop (non-blocking)
     function tick(now) {
+      if (keyPacer) {
+        if (
+          !state ||
+          state.status !== 'playing' ||
+          helpOpen ||
+          bestiaryOpen ||
+          scoresOpen ||
+          villageTransitionPending ||
+          activeCutscene ||
+          (phone && phone.isOn())
+        ) {
+          keyPacer.clear();
+        } else {
+          var heldAction = keyPacer.tick(now);
+          if (heldAction) {
+            var beforeFloor = state.floor;
+            var beforeTurns = state.turns;
+            var beforeHp = state.player.hp;
+            var beforeX = state.player.x;
+            var beforeY = state.player.y;
+            dispatchAction(heldAction);
+            if (
+              !state ||
+              state.status !== 'playing' ||
+              state.floor !== beforeFloor ||
+              state.turns === beforeTurns ||
+              state.player.hp < beforeHp ||
+              (state.player.x === beforeX && state.player.y === beforeY)
+            ) {
+              keyPacer.halt();
+            }
+          }
+        }
+      }
       var onTitle = !els.titleOverlay.classList.contains('hidden');
       NS.Sound.setTrack(NS.Sound.trackFor(state, onTitle, state ? NS.Engine.getCurrentArea(state) : null));
       if (state) {

@@ -9,6 +9,7 @@
   var MapGen = NS.MapGen || (req ? req('./mapgen.js') : null);
   var Engine = NS.Engine || (req ? req('./engine.js') : null);
   var Elites = NS.Elites || (req ? req('./elites.js') : null);
+  var ForestRules = NS.ForestRules || (req ? req('./forest-rules.js') : null);
 
   var MAX_BLOWS = 999;
   var LOW_HEALTH_PERCENT = 35;
@@ -170,10 +171,68 @@
     return player.hp * 100 <= player.maxHp * LOW_HEALTH_PERCENT;
   }
 
-  // The hunter's own bar: once hurt, or while there is something in sight that could hurt
+  // Total health toxicity will drain before fading back to the safe threshold.
+  function pendingToxicityDamage(toxicity, stats) {
+    var tox = Math.max(0, Math.floor(toxicity || 0));
+    var thresh = stats && typeof stats.toxThreshold === 'number' ? stats.toxThreshold : 60;
+    var decay = Math.max(1, stats && typeof stats.toxDecay === 'number' ? stats.toxDecay : 3);
+    var total = 0;
+    while (tox > thresh) {
+      var excess = tox - thresh;
+      total += Math.max(2, Math.floor(excess / 10) + 1);
+      tox = Math.max(0, tox - decay);
+    }
+    return total;
+  }
+
+  function playerToxicSpent(state) {
+    if (!state || !state.player || !Engine) return 0;
+    return pendingToxicityDamage(state.player.toxicity, Engine.getStats(state.player));
+  }
+
+  // Total health burning will drain from a monster before the flames go out.
+  function monsterBurnSpent(monster) {
+    if (!monster || monster.hp <= 0 || (monster.burnTurns || 0) <= 0) return 0;
+    if (ForestRules && ForestRules.isFireImmune(monster)) return 0;
+    var ticks = monster.burnTurns;
+    if (monster.kind === 'smith') {
+      ticks = Math.min(ticks, monster.cooledTurns || 0);
+    }
+    var perTurn = Engine && Engine.BURN_DAMAGE ? Engine.BURN_DAMAGE : 3;
+    return Math.max(0, ticks) * perTurn;
+  }
+
+  // What drinking a potion right now really leaves you with after its toxicity finishes ticking.
+  function potionPreview(state) {
+    if (!state || !state.player || state.status !== 'playing' || !Engine) return null;
+    var p = state.player;
+    var stats = Engine.getStats(p);
+    var beforeToxDmg = pendingToxicityDamage(p.toxicity, stats);
+    var beforeKept = Math.max(0, p.hp - beforeToxDmg);
+    var healedHp = Math.min(p.maxHp, p.hp + stats.potionHeal);
+    var healed = healedHp - p.hp;
+    var afterTox = Math.min(stats.maxTox, p.toxicity + stats.potionTox);
+    var toxLoss = pendingToxicityDamage(afterTox, stats);
+    var keptHp = Math.max(0, healedHp - toxLoss);
+    return {
+      hp: p.hp,
+      maxHp: p.maxHp,
+      healed: healed,
+      healedHp: healedHp,
+      afterTox: afterTox,
+      toxLoss: toxLoss,
+      keptHp: keptHp,
+      netFromHp: keptHp - p.hp,
+      netGain: keptHp - beforeKept,
+      overLimit: afterTox > stats.toxThreshold,
+      fatal: keptHp <= 0 && toxLoss > 0
+    };
+  }
+
+  // The hunter's own bar: once hurt, while toxic, or while there is something in sight that could hurt
   function showPlayerBar(state) {
     if (!state || state.status === 'dead' || state.status === 'victory') return false;
-    return state.player.hp < state.player.maxHp || listVisible(state).length > 0;
+    return state.player.hp < state.player.maxHp || playerToxicSpent(state) > 0 || listVisible(state).length > 0;
   }
 
   function potionWarns(state) {
@@ -182,6 +241,10 @@
 
   NS.Look = {
     isLowHealth: isLowHealth,
+    pendingToxicityDamage: pendingToxicityDamage,
+    playerToxicSpent: playerToxicSpent,
+    monsterBurnSpent: monsterBurnSpent,
+    potionPreview: potionPreview,
     showPlayerBar: showPlayerBar,
     potionWarns: potionWarns,
     describe: describe,

@@ -211,6 +211,52 @@
     ctx.drawImage(img, 0, 0, srcW, bodySrc, -pivotX, -pivotY, w, bodySrc / ky);
   }
 
+  function isFloating(kind) {
+    return !!FLOATS[kind];
+  }
+
+  // Small foot dust and water splashes for a walking step; null when reduced-effects or floating.
+  function stepBurst(opts) {
+    if (!opts || opts.reducedMotion || opts.mode === 'off') return null;
+    if (FLOATS[opts.kind]) return null;
+    if (opts.mode === 'light' && !opts.isPlayer) return null;
+    var light = opts.mode === 'light';
+    if (opts.inWater) {
+      return {
+        type: 'splash',
+        count: opts.isPlayer ? (light ? 2 : 4) : 2,
+        colors: ['#a6dfe8', '#dcf6fa', '#69aab8'],
+        gravity: 165,
+        speedMin: 22,
+        speedMax: 54,
+        sizeMin: 1.5,
+        sizeMax: 2.8,
+        durMin: 170,
+        durMax: 300,
+        ring: !!(opts.isPlayer && !light)
+      };
+    }
+    var colors =
+      opts.areaId === 'ash_forest'
+        ? ['#999086', '#bdb4a8', '#6e6760']
+        : opts.areaId === 'drowned_marsh'
+          ? ['#778062', '#5c634b', '#939b7c']
+          : ['#9b8b74', '#756856', '#b8a88e'];
+    return {
+      type: 'dust',
+      count: opts.isPlayer ? (light ? 2 : 3) : 1,
+      colors: colors,
+      gravity: 26,
+      speedMin: 10,
+      speedMax: 28,
+      sizeMin: 1.6,
+      sizeMax: 3.0,
+      durMin: 160,
+      durMax: 280,
+      ring: false
+    };
+  }
+
   NS.Walk = {
     GLIDE_MS: GLIDE_MS,
     REST_MS: REST_MS,
@@ -226,6 +272,8 @@
     advance: advance,
     pose: pose,
     legsOf: legsOf,
+    isFloating: isFloating,
+    stepBurst: stepBurst,
     drawFigure: drawFigure
   };
 

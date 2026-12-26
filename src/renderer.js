@@ -394,6 +394,56 @@
       return Math.round(v * backingScale) / backingScale;
     }
 
+    function isTileWater(map, x, y) {
+      if (!map || !NS.MapGen || !NS.MapGen.inBounds(x, y, map.width, map.height)) return false;
+      return map.tiles[NS.MapGen.idx(x, y, map.width)] === NS.MapGen.TILE.WATER;
+    }
+
+    function spawnFootstepEffect(state, fromTx, fromTy, toTx, toTy, kind, now, isPlayer, size) {
+      if (!state || !state.map || !Walk || !Walk.stepBurst) return;
+      var inWater = isTileWater(state.map, toTx, toTy) || isTileWater(state.map, fromTx, fromTy);
+      var spec = Walk.stepBurst({
+        kind: kind,
+        inWater: inWater,
+        areaId: getAreaId(state.map, state.floor),
+        mode: visualSettings.mode,
+        reducedMotion: isReducedMotion(),
+        isPlayer: !!isPlayer
+      });
+      if (!spec) return;
+      var sz = size || 1;
+      var dx = Math.sign(toTx - fromTx);
+      var dy = Math.sign(toTy - fromTy);
+      var fx = (fromTx + sz * 0.5) * TILE_SIZE + dx * TILE_SIZE * 0.28;
+      var fy = (fromTy + sz) * TILE_SIZE - FOOT_OFFSET_Y + dy * TILE_SIZE * 0.22;
+      var baseAngle = dx > 0 ? -Math.PI * 0.78 : dx < 0 ? -Math.PI * 0.22 : -Math.PI * 0.5;
+      var spread = spec.type === 'splash' ? 0.65 : 0.45;
+      spawnBurstParticles(fx, fy, spec.count, now, {
+        angleMin: baseAngle - spread,
+        angleMax: baseAngle + spread,
+        speedMin: spec.speedMin,
+        speedMax: spec.speedMax,
+        gravity: spec.gravity,
+        sizeMin: spec.sizeMin,
+        sizeMax: spec.sizeMax,
+        durMin: spec.durMin,
+        durMax: spec.durMax,
+        spreadX: sz * 10,
+        spreadY: 3,
+        colors: spec.colors,
+        shape: 'circle'
+      });
+      if (spec.ring) {
+        effects.rings.push({
+          worldX: (toTx + 0.5) * TILE_SIZE,
+          worldY: (toTy + 1) * TILE_SIZE - FOOT_OFFSET_Y,
+          start: now,
+          duration: 280,
+          water: true
+        });
+      }
+    }
+
     // Moves the drawn hunter and the view on to this moment
     function sampleCamera(state, now) {
       var toX = state.player.x * TILE_SIZE;
@@ -404,11 +454,14 @@
       }
 
       Walk.noteTurn(stride, [state.floor, state.turns, state.player.x, state.player.y].join(), now);
+      var prevTx = Math.round(hunterWalk.toX / TILE_SIZE);
+      var prevTy = Math.round(hunterWalk.toY / TILE_SIZE);
       var jump = Math.abs(toX - hunterWalk.toX) + Math.abs(toY - hunterWalk.toY);
       if (!cam.initialized || cam.floor !== state.floor || isReducedMotion() || jump > 2 * TILE_SIZE) {
         snapCamera(state);
       } else if (jump > 0) {
         Walk.walkTo(hunterWalk, toX, toY, now, stride);
+        spawnFootstepEffect(state, prevTx, prevTy, state.player.x, state.player.y, 'hunter', now, true, 1);
       }
       Walk.advance(hunterWalk, now);
       // Walking on cuts the blow short
@@ -5370,7 +5423,12 @@
           if (reduced || jump > 2 * TILE_SIZE || !(existing.seenLastFrame || vis)) {
             Walk.place(existing, targetWx, targetWy);
           } else if (jump > 0) {
+            var prevMx = Math.round(existing.toX / TILE_SIZE);
+            var prevMy = Math.round(existing.toY / TILE_SIZE);
             Walk.walkTo(existing, targetWx, targetWy, now, stride, m.kind);
+            if (vis && !m.isBoss) {
+              spawnFootstepEffect(state, prevMx, prevMy, m.x, m.y, m.kind, now, false, sz);
+            }
             existing.dustSpawned = false;
             if (existing.attack && (existing.attack.tileX !== m.x || existing.attack.tileY !== m.y)) existing.attack = null;
           }
@@ -5462,8 +5520,21 @@
       ctx.fillRect(x - 1, y - 1, barW + 2, 7);
       ctx.fillStyle = '#140f0c';
       ctx.fillRect(x, y, barW, 5);
+      var fillW = Math.round(barW * Math.max(0, Math.min(1, p.hp / p.maxHp)));
       ctx.fillStyle = NS.Look.isLowHealth(p) ? '#ffb02e' : '#55d46a';
-      ctx.fillRect(x, y, Math.round(barW * Math.max(0, Math.min(1, p.hp / p.maxHp))), 5);
+      ctx.fillRect(x, y, fillW, 5);
+      var toxSpent = NS.Look.playerToxicSpent ? NS.Look.playerToxicSpent(state) : 0;
+      if (toxSpent > 0 && fillW > 0) {
+        var safeHp = Math.max(0, p.hp - toxSpent);
+        var safeW = Math.round(barW * (safeHp / p.maxHp));
+        if (safeW >= fillW) safeW = fillW - 1;
+        ctx.fillStyle = 'rgba(12, 14, 10, 0.62)';
+        ctx.fillRect(x + safeW, y, fillW - safeW, 5);
+        if (safeW > 0) {
+          ctx.fillStyle = 'rgba(220, 255, 160, 0.55)';
+          ctx.fillRect(x + safeW, y, 1, 5);
+        }
+      }
       ctx.restore();
     }
 
@@ -6833,12 +6904,22 @@
         active.push(r);
 
         var ease = 1 - (1 - u) * (1 - u);
-        var radius = prefersReducedMotion() ? 24 : 10 + ease * 36;
         var alpha = Math.max(0, 1 - u);
         var rx = r.worldX - camX;
         var ry = r.worldY - camY;
 
         ctx.save();
+        if (r.water) {
+          var wr = 5 + ease * 13;
+          ctx.strokeStyle = 'rgba(176, 232, 240, ' + (alpha * 0.45).toFixed(2) + ')';
+          ctx.lineWidth = 1.8 * (1 - u * 0.5);
+          ctx.beginPath();
+          ctx.ellipse(rx, ry, wr, wr * 0.48, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          continue;
+        }
+        var radius = prefersReducedMotion() ? 24 : 10 + ease * 36;
         ctx.strokeStyle = 'rgba(255, 215, 96, ' + (alpha * 0.45).toFixed(2) + ')';
         ctx.lineWidth = 6 * (1 - u * 0.5);
         ctx.beginPath();
@@ -7198,12 +7279,25 @@
       var trackH = 10;
       ctx.fillStyle = '#0c0907';
       ctx.fillRect(trackX, trackY, trackW, trackH);
+      var bossFillW = Math.round(trackW * ratio);
       ctx.fillStyle = isSmithBar
         ? (isSmithCooledBar ? '#4794c4' : '#e05824')
         : isP2
           ? (isFerryBar ? '#32b85c' : '#e04f26')
           : (isFerryBar ? '#3d8f96' : '#c96f2d');
-      ctx.fillRect(trackX, trackY, Math.round(trackW * ratio), trackH);
+      ctx.fillRect(trackX, trackY, bossFillW, trackH);
+      var bossBurnSpent = NS.Look && NS.Look.monsterBurnSpent ? NS.Look.monsterBurnSpent(boss) : 0;
+      if (bossBurnSpent > 0 && bossFillW > 0) {
+        var bossSafeHp = Math.max(0, boss.hp - bossBurnSpent);
+        var bossSafeW = Math.round(trackW * (bossSafeHp / boss.maxHp));
+        if (bossSafeW >= bossFillW) bossSafeW = bossFillW - 1;
+        ctx.fillStyle = 'rgba(18, 8, 6, 0.58)';
+        ctx.fillRect(trackX + bossSafeW, trackY, bossFillW - bossSafeW, trackH);
+        if (bossSafeW > 0) {
+          ctx.fillStyle = 'rgba(255, 190, 110, 0.55)';
+          ctx.fillRect(trackX + bossSafeW, trackY, 1, trackH);
+        }
+      }
 
       ctx.fillStyle = '#ffe599';
       ctx.fillRect(trackX + Math.round(trackW * NS.Curses.getBossPhaseThreshold(state)), trackY, 2, trackH);
@@ -7827,16 +7921,29 @@
           ctx.restore();
         }
 
-        // Health bar at feet for wounded non-boss monsters (always on top of sprites)
-        if (!mObj.isBoss && mObj.hp < mObj.maxHp) {
+        // Health bar at feet for wounded or burning non-boss monsters (always on top of sprites)
+        var monBurnSpent = !mObj.isBoss && NS.Look && NS.Look.monsterBurnSpent ? NS.Look.monsterBurnSpent(mObj) : 0;
+        if (!mObj.isBoss && (mObj.hp < mObj.maxHp || monBurnSpent > 0)) {
           var hpRatio = Math.max(0, mObj.hp / mObj.maxHp);
           var barW = TILE_SIZE - 12;
           var bx = Math.round(inf.footX - barW / 2);
           var by = Math.round(inf.footY + 1);
+          var fillW = Math.round(barW * hpRatio);
           ctx.fillStyle = '#140f0c';
           ctx.fillRect(bx, by, barW, 4);
           ctx.fillStyle = '#d65047';
-          ctx.fillRect(bx, by, Math.round(barW * hpRatio), 4);
+          ctx.fillRect(bx, by, fillW, 4);
+          if (monBurnSpent > 0 && fillW > 0) {
+            var monSafeHp = Math.max(0, mObj.hp - monBurnSpent);
+            var monSafeW = Math.round(barW * (monSafeHp / mObj.maxHp));
+            if (monSafeW >= fillW) monSafeW = fillW - 1;
+            ctx.fillStyle = '#5c1c15';
+            ctx.fillRect(bx + monSafeW, by, fillW - monSafeW, 4);
+            if (monSafeW > 0) {
+              ctx.fillStyle = 'rgba(255, 186, 102, 0.55)';
+              ctx.fillRect(bx + monSafeW, by, 1, 4);
+            }
+          }
         }
 
         // Small letter badge above the head so it doesn't cover the art

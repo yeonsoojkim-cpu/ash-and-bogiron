@@ -300,8 +300,54 @@
     return scroll ? { type: 'noop', preventDefault: true } : null;
   }
 
+  var HOLD_DELAY_MS = 220;
+  var HOLD_STEP_MS = 135;
+
+  // Steady walking pace for held movement keys on computers.
+  // Fresh presses always act immediately (0ms delay); OS key-repeat events are replaced by a steady tick.
+  function createKeyPacer(opts) {
+    var holdDelay = opts && typeof opts.holdDelayMs === 'number' ? opts.holdDelayMs : HOLD_DELAY_MS;
+    var stepMs = opts && typeof opts.stepMs === 'number' ? opts.stepMs : HOLD_STEP_MS;
+    var active = null; // { key, action, nextAt, halted }
+
+    return {
+      onKeyDown: function (keyId, action, repeat, now) {
+        if (!action || action.type !== 'move') return false;
+        if (repeat) return false;
+        active = {
+          key: keyId || '',
+          action: { type: 'move', dx: action.dx, dy: action.dy },
+          nextAt: now + holdDelay,
+          halted: false
+        };
+        return true;
+      },
+      onKeyUp: function (keyId) {
+        if (!active) return;
+        if (!keyId || active.key === keyId) active = null;
+      },
+      halt: function () {
+        if (active) active.halted = true;
+      },
+      clear: function () {
+        active = null;
+      },
+      tick: function (now) {
+        if (!active || active.halted || now < active.nextAt) return null;
+        active.nextAt = now + stepMs;
+        return active.action;
+      },
+      isHeld: function () {
+        return !!(active && !active.halted);
+      }
+    };
+  }
+
   NS.Input = {
-    mapKeyEvent: mapKeyEvent
+    HOLD_DELAY_MS: HOLD_DELAY_MS,
+    HOLD_STEP_MS: HOLD_STEP_MS,
+    mapKeyEvent: mapKeyEvent,
+    createKeyPacer: createKeyPacer
   };
 
   if (typeof module !== 'undefined' && module.exports) {
